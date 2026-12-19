@@ -20,6 +20,7 @@ import { CantinaGame } from './components/cantina/CantinaGame';
 import { LaCriptaGame } from './components/la-cripta/LaCriptaGame';
 import { UnoSobraGame } from './components/uno-sobra/UnoSobraGame';
 import { AdivinaComoPuedasGame } from './components/adivina-como-puedas/AdivinaComoPuedasGame';
+import { Top5ImposibleGame } from './components/top5-imposible/Top5ImposibleGame';
 import { Player, GameConfig, LPRPlayer, LaPeorRespuestaConfig } from './types';
 import { sessionRecovery } from './services/sessionRecovery';
 import { BackendConnectingModal } from './components/common/BackendConnectingModal';
@@ -60,6 +61,7 @@ type AppView =
   | 'UNO_SOBRA'
   | 'EL_PRECIO_JUSTO'
   | 'ADIVINA_COMO_PUEDAS'
+  | 'TOP_5_IMPOSIBLE'
   | 'BOMBA_LOCAL_SETUP'
   | 'BOMBA_LOCAL_GAME'
   | 'LPR_LOCAL_SETUP'
@@ -113,6 +115,9 @@ export default function App() {
       if ((activeSession.gameType as string) === 'adivina-como-puedas') {
         return 'ADIVINA_COMO_PUEDAS';
       }
+      if ((activeSession.gameType as string) === 'top-5-imposible') {
+        return 'TOP_5_IMPOSIBLE';
+      }
     }
 
     if (typeof window !== 'undefined') {
@@ -135,6 +140,7 @@ export default function App() {
       if (game === 'uno-sobra') return 'UNO_SOBRA';
       if (game === 'el-precio-justo') return 'EL_PRECIO_JUSTO';
       if (game === 'adivina-como-puedas') return 'ADIVINA_COMO_PUEDAS';
+      if (game === 'top-5-imposible') return 'TOP_5_IMPOSIBLE';
       if (room) {
         return 'PINTURILLO';
       }
@@ -185,6 +191,8 @@ export default function App() {
       setCurrentView('EL_PRECIO_JUSTO');
     } else if (gameId === 'adivina-como-puedas') {
       setCurrentView('ADIVINA_COMO_PUEDAS');
+    } else if (gameId === 'top-5-imposible') {
+      setCurrentView('TOP_5_IMPOSIBLE');
     }
   };
 
@@ -209,7 +217,8 @@ export default function App() {
       | 'cuanto-te-atreves'
       | 'uno-sobra'
       | 'el-precio-justo'
-      | 'adivina-como-puedas',
+      | 'adivina-como-puedas'
+      | 'top-5-imposible',
     code: string
   ) => {
     setUrlRoomCode(code);
@@ -227,6 +236,7 @@ export default function App() {
     else if (game === 'uno-sobra') setCurrentView('UNO_SOBRA');
     else if (game === 'el-precio-justo') setCurrentView('EL_PRECIO_JUSTO');
     else if (game === 'adivina-como-puedas') setCurrentView('ADIVINA_COMO_PUEDAS');
+    else if (game === 'top-5-imposible') setCurrentView('TOP_5_IMPOSIBLE');
   };
 
   return (
@@ -351,6 +361,14 @@ export default function App() {
       {/* 15. ADIVINA COMO PUEDAS (TEAM GUESSING PARTY GAME - SHARED & MULTI DEVICE) */}
       {currentView === 'ADIVINA_COMO_PUEDAS' && (
         <AdivinaComoPuedasGame
+          onBackToMenu={handleBackToMenu}
+          initialRoomCode={urlRoomCode}
+        />
+      )}
+
+      {/* 16. TOP 5 IMPOSIBLE (POPULAR ANSWERS STRATEGY GAME) */}
+      {currentView === 'TOP_5_IMPOSIBLE' && (
+        <Top5ImposibleGame
           onBackToMenu={handleBackToMenu}
           initialRoomCode={urlRoomCode}
         />

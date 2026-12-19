@@ -624,6 +624,57 @@ const GAMES: GameGuide[] = [
       },
     ],
   },
+  {
+    id: 'top-5-imposible',
+    name: 'Top 5 Imposible',
+    icon: '🏆',
+    tagline: 'Acierta la respuesta más popular que nadie más elija',
+    playersBadge: '2–10 Jugadores',
+    typeBadge: 'Individual o Equipos',
+    accent: {
+      primary: '#06B6D4',
+      contrastText: '#0a0f1d',
+      borderClass: 'border-[#06B6D4]/40',
+      glowColor: 'rgba(6, 182, 212, 0.18)',
+      titleColor: 'text-[#67E8F9]',
+      iconBg: 'bg-[#06B6D4]/15',
+      iconBorder: 'border-[#06B6D4]/35',
+      numberBg: 'rgba(6, 182, 212, 0.18)',
+      numberColor: '#67E8F9',
+      tagBg: 'bg-cyan-500/10',
+      tagBorder: 'border-cyan-500/30',
+      tagText: 'text-cyan-300',
+    },
+    rules: [
+      {
+        num: '01',
+        title: 'Regla de oro: si coincidís, cero puntos',
+        content: (
+          <p>
+            Todos responden en secreto a la misma pregunta de encuesta. Si <strong className="text-rose-300">dos o más jugadores</strong> eligen la misma respuesta (aunque usen sinónimos distintos o estén en el mismo equipo), <strong className="text-white">todos reciben 0 puntos</strong>.
+          </p>
+        ),
+      },
+      {
+        num: '02',
+        title: 'Popularidad sin repetidos',
+        content: (
+          <p>
+            Solo puntúan las respuestas únicas que estén dentro del ranking real (basado en datos de <strong className="text-cyan-300">ProtoQA, CC BY 4.0</strong>). Cuanto más alta esté en el ranking, más puntos ganas si nadie más la pensó.
+          </p>
+        ),
+      },
+      {
+        num: '03',
+        title: 'Varios dispositivos o un solo móvil',
+        content: (
+          <p>
+            Juega en modo <strong className="text-white">Varios dispositivos</strong> con respuestas simultáneas y secretas, o en <strong className="text-white">Un solo dispositivo</strong> pasando el turno con pantalla de espera para que nadie espíe.
+          </p>
+        ),
+      },
+    ],
+  },
 ];
 
 export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose, initialGame }) => {

@@ -16,6 +16,7 @@ import { CantinaServer } from './server/cantinaGameServer';
 // Optional server modules absent in this workspace snapshot:
 // fortunariumGameServer, laCriptaGameServer, cuantoTeAtrevesGameServer, unoSobraGameServer, elPrecioJustoGameServer
 import { AdivinaComoPuedasServer } from './server/adivinaComoPuedasGameServer';
+import { Top5ImposibleServer } from './server/top5ImposibleGameServer';
 import { roomRegistry } from './server/roomRegistry';
 import {
   ALL_CRIPTA_CHARACTER_IDS,
@@ -291,6 +292,7 @@ let cuantoTeAtrevesServer: any = null;
 let unoSobraServer: any = null;
 let elPrecioJustoServer: any = null;
 let adivinaComoPuedasServer: AdivinaComoPuedasServer;
+let top5ImposibleServer: Top5ImposibleServer;
 
 // Check room info by code
 app.get(['/api/rooms/:code', '/api/room/:code'], (req, res) => {
@@ -346,6 +348,10 @@ app.get(['/api/rooms/:code', '/api/room/:code'], (req, res) => {
   const adivinaInfo = adivinaComoPuedasServer?.getRoomInfo(code);
   if (adivinaInfo) {
     return res.json({ exists: true, room: adivinaInfo, code: adivinaInfo.code, gameType: adivinaInfo.gameType });
+  }
+  const top5Info = top5ImposibleServer?.getRoomInfo(code);
+  if (top5Info) {
+    return res.json({ exists: true, room: top5Info, code: top5Info.code, gameType: top5Info.gameType });
   }
   return res.status(404).json({ exists: false, message: 'NO SE HA ENCONTRADO ESA SALA' });
 });
@@ -424,6 +430,22 @@ app.post('/api/rooms/create', (req, res) => {
           isFull: false,
         },
       });
+    } else if (gameType === 'top-5-imposible') {
+      const room = top5ImposibleServer.createRoomDirect(normalizedPlayer, config);
+      return res.json({
+        success: true,
+        room: {
+          roomId: room.code,
+          roomCode: room.code,
+          code: room.code,
+          gameType: 'top-5-imposible',
+          hostId: room.hostId,
+          phase: room.phase,
+          playersCount: room.players.size,
+          maxPlayers: 10,
+          isFull: false,
+        },
+      });
     }
 
     return res.status(400).json({ success: false, message: 'Tipo de juego no soportado' });
@@ -455,6 +477,7 @@ app.post('/api/rooms/validate-join', (req, res) => {
     const unoSobraInfo = unoSobraServer?.getRoomInfo(code);
     const elPrecioJustoInfo = elPrecioJustoServer?.getRoomInfo(code);
     const adivinaInfo = adivinaComoPuedasServer?.getRoomInfo(code);
+    const top5Info = top5ImposibleServer?.getRoomInfo(code);
     const roomInfo =
       partyInfo ||
       pinturilloInfo ||
@@ -468,7 +491,8 @@ app.post('/api/rooms/validate-join', (req, res) => {
       cuantoInfo ||
       unoSobraInfo ||
       elPrecioJustoInfo ||
-      adivinaInfo;
+      adivinaInfo ||
+      top5Info;
 
     if (!roomInfo) {
       return res.status(404).json({ valid: false, message: 'NO SE HA ENCONTRADO ESA SALA' });
@@ -502,6 +526,8 @@ app.post('/api/rooms/validate-join', (req, res) => {
           ? 'EL PRECIO JUSTO'
           : roomInfo.gameType === 'adivina-como-puedas'
           ? 'ADIVINA COMO PUEDAS'
+          : roomInfo.gameType === 'top-5-imposible'
+          ? 'TOP 5 IMPOSIBLE'
           : 'ENTRE TOPOS';
       return res.status(400).json({
         valid: false,
@@ -554,6 +580,7 @@ async function startServer() {
   unoSobraServer = null;
   elPrecioJustoServer = null;
   adivinaComoPuedasServer = new AdivinaComoPuedasServer();
+  top5ImposibleServer = new Top5ImposibleServer();
 
   let vite: any = null;
   app.use('/assets', (req, res, next) => {
@@ -665,6 +692,10 @@ async function startServer() {
     } else if (pathname === '/ws/adivina-como-puedas') {
       adivinaComoPuedasServer.wss.handleUpgrade(request, socket, head, (ws) => {
         adivinaComoPuedasServer.wss.emit('connection', ws, request);
+      });
+    } else if (pathname === '/ws/top-5-imposible') {
+      top5ImposibleServer.wss.handleUpgrade(request, socket, head, (ws) => {
+        top5ImposibleServer.wss.emit('connection', ws, request);
       });
     } else if (pathname === '/ws/party' || pathname === '/ws') {
       partyGameServer.wss.handleUpgrade(request, socket, head, (ws) => {
