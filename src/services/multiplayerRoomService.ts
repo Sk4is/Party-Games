@@ -26,7 +26,8 @@ export type MultiplayerGameType =
   | 'la-cripta'
   | 'cuanto-te-atreves'
   | 'uno-sobra'
-  | 'el-precio-justo';
+  | 'el-precio-justo'
+  | 'adivina-como-puedas';
 
 export interface SharedRoomSummary {
   roomId: string;

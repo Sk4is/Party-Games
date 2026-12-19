@@ -17,7 +17,8 @@ export type SupportedGameType =
   | 'la-cripta'
   | 'cuanto-te-atreves'
   | 'uno-sobra'
-  | 'el-precio-justo';
+  | 'el-precio-justo'
+  | 'adivina-como-puedas';
 
 export interface ActiveSessionData {
   gameType: SupportedGameType;
@@ -112,9 +113,11 @@ export const sessionRecovery = {
           'cuanto-te-atreves',
           'uno-sobra',
           'el-precio-justo',
+          'adivina-como-puedas',
         ].includes(urlGame)
       ) {
         const playerId =
+          localStorage.getItem('fam2play_acp_player_id') ||
           localStorage.getItem('fam2play_la_cripta_player_id') ||
           localStorage.getItem('fam2play_fortunarium_player_id') ||
           localStorage.getItem('fam2play_cantina_player_id') ||

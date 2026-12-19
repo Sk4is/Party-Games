@@ -11,7 +11,8 @@ export type SupportedGameType =
   | 'la-cripta'
   | 'cuanto-te-atreves'
   | 'uno-sobra'
-  | 'el-precio-justo';
+  | 'el-precio-justo'
+  | 'adivina-como-puedas';
 
 interface RoomMeta {
   code: string;
@@ -24,7 +25,8 @@ interface RoomMeta {
     | 'la-cripta'
     | 'cuanto-te-atreves'
     | 'uno-sobra'
-    | 'el-precio-justo';
+    | 'el-precio-justo'
+    | 'adivina-como-puedas';
   createdAt: number;
 }
 
@@ -43,6 +45,7 @@ class RoomRegistry {
       | 'cuanto-te-atreves'
       | 'uno-sobra'
       | 'el-precio-justo'
+      | 'adivina-como-puedas'
   ) {
     const cleanCode = code.toUpperCase().trim();
     this.rooms.set(cleanCode, {

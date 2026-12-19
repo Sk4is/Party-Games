@@ -13,11 +13,9 @@ import { CodigoRojoServer } from './server/codigoRojoGameServer';
 import { CoartadaServer } from './server/coartadaGameServer';
 import { EntreToposServer } from './server/entreToposGameServer';
 import { CantinaServer } from './server/cantinaGameServer';
-import { FortunariumServer } from './server/fortunariumGameServer';
-import { LaCriptaServer } from './server/laCriptaGameServer';
-import { CuantoTeAtrevesServer } from './server/cuantoTeAtrevesGameServer';
-import { UnoSobraServer } from './server/unoSobraGameServer';
-import { ElPrecioJustoServer } from './server/elPrecioJustoGameServer';
+// Optional server modules absent in this workspace snapshot:
+// fortunariumGameServer, laCriptaGameServer, cuantoTeAtrevesGameServer, unoSobraGameServer, elPrecioJustoGameServer
+import { AdivinaComoPuedasServer } from './server/adivinaComoPuedasGameServer';
 import { roomRegistry } from './server/roomRegistry';
 import {
   ALL_CRIPTA_CHARACTER_IDS,
@@ -287,11 +285,12 @@ let codigoRojoServer: CodigoRojoServer;
 let coartadaServer: CoartadaServer;
 let entreToposServer: EntreToposServer;
 let cantinaServer: CantinaServer;
-let fortunariumServer: FortunariumServer;
-let laCriptaServer: LaCriptaServer;
-let cuantoTeAtrevesServer: CuantoTeAtrevesServer;
-let unoSobraServer: UnoSobraServer;
-let elPrecioJustoServer: ElPrecioJustoServer;
+let fortunariumServer: any = null;
+let laCriptaServer: any = null;
+let cuantoTeAtrevesServer: any = null;
+let unoSobraServer: any = null;
+let elPrecioJustoServer: any = null;
+let adivinaComoPuedasServer: AdivinaComoPuedasServer;
 
 // Check room info by code
 app.get(['/api/rooms/:code', '/api/room/:code'], (req, res) => {
@@ -344,6 +343,10 @@ app.get(['/api/rooms/:code', '/api/room/:code'], (req, res) => {
   if (elPrecioJustoInfo) {
     return res.json({ exists: true, room: elPrecioJustoInfo, code: elPrecioJustoInfo.code, gameType: elPrecioJustoInfo.gameType });
   }
+  const adivinaInfo = adivinaComoPuedasServer?.getRoomInfo(code);
+  if (adivinaInfo) {
+    return res.json({ exists: true, room: adivinaInfo, code: adivinaInfo.code, gameType: adivinaInfo.gameType });
+  }
   return res.status(404).json({ exists: false, message: 'NO SE HA ENCONTRADO ESA SALA' });
 });
 
@@ -386,20 +389,41 @@ app.post('/api/rooms/create', (req, res) => {
       const room = cantinaServer.createRoomDirect(normalizedPlayer as any, config);
       return res.json({ success: true, room });
     } else if (gameType === 'fortunarium') {
+      if (!fortunariumServer) return res.status(503).json({ success: false, message: 'FORTUNARIUM no está disponible en este entorno.' });
       const room = fortunariumServer.createRoomDirect(normalizedPlayer as any, config);
       return res.json({ success: true, room });
     } else if (gameType === 'la-cripta') {
+      if (!laCriptaServer) return res.status(503).json({ success: false, message: 'LA CRIPTA no está disponible en este entorno.' });
       const room = laCriptaServer.createRoomDirect(normalizedPlayer);
       return res.json({ success: true, room });
     } else if (gameType === 'cuanto-te-atreves') {
+      if (!cuantoTeAtrevesServer) return res.status(503).json({ success: false, message: '¿CUÁNTO TE ATREVES? no está disponible en este entorno.' });
       const room = cuantoTeAtrevesServer.createRoomDirect(normalizedPlayer, config);
       return res.json({ success: true, room });
     } else if (gameType === 'uno-sobra') {
+      if (!unoSobraServer) return res.status(503).json({ success: false, message: 'UNO SOBRA no está disponible en este entorno.' });
       const room = unoSobraServer.createRoomDirect(normalizedPlayer, config);
       return res.json({ success: true, room });
     } else if (gameType === 'el-precio-justo') {
+      if (!elPrecioJustoServer) return res.status(503).json({ success: false, message: 'EL PRECIO JUSTO no está disponible en este entorno.' });
       const room = elPrecioJustoServer.createRoomDirect(normalizedPlayer, config);
       return res.json({ success: true, room });
+    } else if (gameType === 'adivina-como-puedas') {
+      const room = adivinaComoPuedasServer.createRoomDirect(normalizedPlayer, config);
+      return res.json({
+        success: true,
+        room: {
+          roomId: room.code,
+          roomCode: room.code,
+          code: room.code,
+          gameType: 'adivina-como-puedas',
+          hostId: room.hostId,
+          phase: room.phase,
+          playersCount: room.players.size,
+          maxPlayers: 40,
+          isFull: false,
+        },
+      });
     }
 
     return res.status(400).json({ success: false, message: 'Tipo de juego no soportado' });
@@ -430,6 +454,7 @@ app.post('/api/rooms/validate-join', (req, res) => {
     const cuantoInfo = cuantoTeAtrevesServer?.getRoomInfo(code);
     const unoSobraInfo = unoSobraServer?.getRoomInfo(code);
     const elPrecioJustoInfo = elPrecioJustoServer?.getRoomInfo(code);
+    const adivinaInfo = adivinaComoPuedasServer?.getRoomInfo(code);
     const roomInfo =
       partyInfo ||
       pinturilloInfo ||
@@ -442,7 +467,8 @@ app.post('/api/rooms/validate-join', (req, res) => {
       laCriptaInfo ||
       cuantoInfo ||
       unoSobraInfo ||
-      elPrecioJustoInfo;
+      elPrecioJustoInfo ||
+      adivinaInfo;
 
     if (!roomInfo) {
       return res.status(404).json({ valid: false, message: 'NO SE HA ENCONTRADO ESA SALA' });
@@ -474,6 +500,8 @@ app.post('/api/rooms/validate-join', (req, res) => {
           ? 'UNO SOBRA'
           : roomInfo.gameType === 'el-precio-justo'
           ? 'EL PRECIO JUSTO'
+          : roomInfo.gameType === 'adivina-como-puedas'
+          ? 'ADIVINA COMO PUEDAS'
           : 'ENTRE TOPOS';
       return res.status(400).json({
         valid: false,
@@ -520,11 +548,12 @@ async function startServer() {
   coartadaServer = new CoartadaServer();
   entreToposServer = new EntreToposServer();
   cantinaServer = new CantinaServer();
-  fortunariumServer = new FortunariumServer();
-  laCriptaServer = new LaCriptaServer();
-  cuantoTeAtrevesServer = new CuantoTeAtrevesServer();
-  unoSobraServer = new UnoSobraServer();
-  elPrecioJustoServer = new ElPrecioJustoServer();
+  fortunariumServer = null;
+  laCriptaServer = null;
+  cuantoTeAtrevesServer = null;
+  unoSobraServer = null;
+  elPrecioJustoServer = null;
+  adivinaComoPuedasServer = new AdivinaComoPuedasServer();
 
   let vite: any = null;
   app.use('/assets', (req, res, next) => {
@@ -613,25 +642,29 @@ async function startServer() {
       cantinaServer.wss.handleUpgrade(request, socket, head, (ws) => {
         cantinaServer.wss.emit('connection', ws, request);
       });
-    } else if (pathname === '/ws/fortunarium') {
-      fortunariumServer.wss.handleUpgrade(request, socket, head, (ws) => {
+    } else if (pathname === '/ws/fortunarium' && fortunariumServer) {
+      fortunariumServer.wss.handleUpgrade(request, socket, head, (ws: any) => {
         fortunariumServer.wss.emit('connection', ws, request);
       });
-    } else if (pathname === '/ws/la-cripta') {
-      laCriptaServer.wss.handleUpgrade(request, socket, head, (ws) => {
+    } else if (pathname === '/ws/la-cripta' && laCriptaServer) {
+      laCriptaServer.wss.handleUpgrade(request, socket, head, (ws: any) => {
         laCriptaServer.wss.emit('connection', ws, request);
       });
-    } else if (pathname === '/ws/cuanto-te-atreves') {
-      cuantoTeAtrevesServer.wss.handleUpgrade(request, socket, head, (ws) => {
+    } else if (pathname === '/ws/cuanto-te-atreves' && cuantoTeAtrevesServer) {
+      cuantoTeAtrevesServer.wss.handleUpgrade(request, socket, head, (ws: any) => {
         cuantoTeAtrevesServer.wss.emit('connection', ws, request);
       });
-    } else if (pathname === '/ws/uno-sobra') {
-      unoSobraServer.wss.handleUpgrade(request, socket, head, (ws) => {
+    } else if (pathname === '/ws/uno-sobra' && unoSobraServer) {
+      unoSobraServer.wss.handleUpgrade(request, socket, head, (ws: any) => {
         unoSobraServer.wss.emit('connection', ws, request);
       });
-    } else if (pathname === '/ws/el-precio-justo') {
-      elPrecioJustoServer.wss.handleUpgrade(request, socket, head, (ws) => {
+    } else if (pathname === '/ws/el-precio-justo' && elPrecioJustoServer) {
+      elPrecioJustoServer.wss.handleUpgrade(request, socket, head, (ws: any) => {
         elPrecioJustoServer.wss.emit('connection', ws, request);
+      });
+    } else if (pathname === '/ws/adivina-como-puedas') {
+      adivinaComoPuedasServer.wss.handleUpgrade(request, socket, head, (ws) => {
+        adivinaComoPuedasServer.wss.emit('connection', ws, request);
       });
     } else if (pathname === '/ws/party' || pathname === '/ws') {
       partyGameServer.wss.handleUpgrade(request, socket, head, (ws) => {

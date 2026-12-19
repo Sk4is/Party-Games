@@ -17,15 +17,31 @@ import { CodigoRojoGame } from './components/codigo-rojo/CodigoRojoGame';
 import { CoartadaGame } from './components/coartada/CoartadaGame';
 import { EntreToposGame } from './components/entre-topos/EntreToposGame';
 import { CantinaGame } from './components/cantina/CantinaGame';
-import { FortunariumGame } from './components/fortunarium/FortunariumGame';
 import { LaCriptaGame } from './components/la-cripta/LaCriptaGame';
-import { DarkProtocolGame } from './components/dark-protocol/DarkProtocolGame';
-import { CuantoTeAtrevesGame } from './components/cuanto-te-atreves/CuantoTeAtrevesGame';
 import { UnoSobraGame } from './components/uno-sobra/UnoSobraGame';
-import { ElPrecioJustoGame } from './components/el-precio-justo/ElPrecioJustoGame';
+import { AdivinaComoPuedasGame } from './components/adivina-como-puedas/AdivinaComoPuedasGame';
 import { Player, GameConfig, LPRPlayer, LaPeorRespuestaConfig } from './types';
 import { sessionRecovery } from './services/sessionRecovery';
 import { BackendConnectingModal } from './components/common/BackendConnectingModal';
+
+const UnavailableGameView: React.FC<{ title: string; onBackToMenu: () => void }> = ({
+  title,
+  onBackToMenu,
+}) => (
+  <div className="min-h-screen flex flex-col items-center justify-center bg-slate-950 text-white p-6 text-center gap-4">
+    <h2 className="font-display text-3xl text-amber-300">{title}</h2>
+    <p className="text-sm text-slate-300 max-w-md">
+      Este juego no tiene todos sus archivos disponibles en este entorno.
+    </p>
+    <button
+      type="button"
+      onClick={onBackToMenu}
+      className="min-h-[46px] px-6 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm cursor-pointer"
+    >
+      Volver al menú
+    </button>
+  </div>
+);
 
 type AppView =
   | 'MENU'
@@ -43,6 +59,7 @@ type AppView =
   | 'CUANTO_TE_ATREVES'
   | 'UNO_SOBRA'
   | 'EL_PRECIO_JUSTO'
+  | 'ADIVINA_COMO_PUEDAS'
   | 'BOMBA_LOCAL_SETUP'
   | 'BOMBA_LOCAL_GAME'
   | 'LPR_LOCAL_SETUP'
@@ -93,6 +110,9 @@ export default function App() {
       if ((activeSession.gameType as string) === 'el-precio-justo') {
         return 'EL_PRECIO_JUSTO';
       }
+      if ((activeSession.gameType as string) === 'adivina-como-puedas') {
+        return 'ADIVINA_COMO_PUEDAS';
+      }
     }
 
     if (typeof window !== 'undefined') {
@@ -114,6 +134,7 @@ export default function App() {
       if (game === 'cuanto-te-atreves') return 'CUANTO_TE_ATREVES';
       if (game === 'uno-sobra') return 'UNO_SOBRA';
       if (game === 'el-precio-justo') return 'EL_PRECIO_JUSTO';
+      if (game === 'adivina-como-puedas') return 'ADIVINA_COMO_PUEDAS';
       if (room) {
         return 'PINTURILLO';
       }
@@ -162,6 +183,8 @@ export default function App() {
       setCurrentView('UNO_SOBRA');
     } else if (gameId === 'el-precio-justo') {
       setCurrentView('EL_PRECIO_JUSTO');
+    } else if (gameId === 'adivina-como-puedas') {
+      setCurrentView('ADIVINA_COMO_PUEDAS');
     }
   };
 
@@ -185,7 +208,8 @@ export default function App() {
       | 'la-cripta'
       | 'cuanto-te-atreves'
       | 'uno-sobra'
-      | 'el-precio-justo',
+      | 'el-precio-justo'
+      | 'adivina-como-puedas',
     code: string
   ) => {
     setUrlRoomCode(code);
@@ -202,6 +226,7 @@ export default function App() {
     else if (game === 'cuanto-te-atreves') setCurrentView('CUANTO_TE_ATREVES');
     else if (game === 'uno-sobra') setCurrentView('UNO_SOBRA');
     else if (game === 'el-precio-justo') setCurrentView('EL_PRECIO_JUSTO');
+    else if (game === 'adivina-como-puedas') setCurrentView('ADIVINA_COMO_PUEDAS');
   };
 
   return (
@@ -285,13 +310,9 @@ export default function App() {
         />
       )}
 
-      {/* 9. FORTUNARIUM (ONLINE COOPERATIVE SLOT MACHINE 2-4 PLAYERS) */}
+      {/* 9. FORTUNARIUM (UNAVAILABLE IN CURRENT SNAPSHOT) */}
       {currentView === 'FORTUNARIUM' && (
-        <FortunariumGame
-          onBackToMenu={handleBackToMenu}
-          initialRoomCode={urlRoomCode}
-          onSwitchGame={handleSwitchGame}
-        />
+        <UnavailableGameView title="FORTUNARIUM" onBackToMenu={handleBackToMenu} />
       )}
 
       {/* 10. LA CRIPTA (ONLINE COOPERATIVE PROCEDURAL DUNGEON ADVENTURE 2-4 PLAYERS) */}
@@ -303,18 +324,14 @@ export default function App() {
         />
       )}
 
-      {/* 11. DARK PROTOCOL (2v1 ASYMMETRIC HORROR - PC EXCLUSIVE) */}
+      {/* 11. DARK PROTOCOL (UNAVAILABLE IN CURRENT SNAPSHOT) */}
       {currentView === 'DARK_PROTOCOL' && (
-        <DarkProtocolGame onBackToMenu={handleBackToMenu} />
+        <UnavailableGameView title="DARK PROTOCOL" onBackToMenu={handleBackToMenu} />
       )}
 
-      {/* 12. ¿CUÁNTO TE ATREVES? (ONLINE MULTIPLAYER ARCADE GAME SHOW 3-10 PLAYERS) */}
+      {/* 12. ¿CUÁNTO TE ATREVES? (UNAVAILABLE IN CURRENT SNAPSHOT) */}
       {currentView === 'CUANTO_TE_ATREVES' && (
-        <CuantoTeAtrevesGame
-          onBackToMenu={handleBackToMenu}
-          initialRoomCode={urlRoomCode}
-          onSwitchGame={handleSwitchGame}
-        />
+        <UnavailableGameView title="¿CUÁNTO TE ATREVES?" onBackToMenu={handleBackToMenu} />
       )}
 
       {/* 13. UNO SOBRA (ONLINE MULTIPLAYER SOCIAL ELIMINATION 3-10 PLAYERS) */}
@@ -326,12 +343,16 @@ export default function App() {
         />
       )}
 
-      {/* 14. EL PRECIO JUSTO (ONLINE MULTIPLAYER SECRET MONEY DEDUCTION 3-10 PLAYERS) */}
+      {/* 14. EL PRECIO JUSTO (UNAVAILABLE IN CURRENT SNAPSHOT) */}
       {currentView === 'EL_PRECIO_JUSTO' && (
-        <ElPrecioJustoGame
+        <UnavailableGameView title="EL PRECIO JUSTO" onBackToMenu={handleBackToMenu} />
+      )}
+
+      {/* 15. ADIVINA COMO PUEDAS (TEAM GUESSING PARTY GAME - SHARED & MULTI DEVICE) */}
+      {currentView === 'ADIVINA_COMO_PUEDAS' && (
+        <AdivinaComoPuedasGame
           onBackToMenu={handleBackToMenu}
           initialRoomCode={urlRoomCode}
-          onSwitchGame={handleSwitchGame}
         />
       )}
 

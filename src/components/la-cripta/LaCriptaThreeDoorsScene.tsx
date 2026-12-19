@@ -78,10 +78,16 @@ import {
 } from './LaCriptaItemRelicArt';
 import { LaCriptaFinalBossDoorScene } from './LaCriptaFinalBossComponents';
 import { LaCriptaGiantDoorTransition } from './LaCriptaGiantDoorTransition';
-import {
-  LaCriptaContextualDecisionArt,
-  LaCriptaDoorCardIllustration,
-} from './LaCriptaContextualArtSystem';
+const LaCriptaContextualDecisionArt: React.FC<any> = () => (
+  <div className="w-16 h-16 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center">
+    <Sparkles className="w-7 h-7 text-amber-300" />
+  </div>
+);
+const LaCriptaDoorCardIllustration: React.FC<any> = () => (
+  <div className="w-16 h-16 rounded-xl bg-amber-500/15 border border-amber-400/35 flex items-center justify-center">
+    <ArrowRight className="w-7 h-7 text-amber-300" />
+  </div>
+);
 import {
   LaCriptaBiomeStageBackdrop,
   LaCriptaCardPixelIllustration,

@@ -573,6 +573,57 @@ const GAMES: GameGuide[] = [
       },
     ],
   },
+  {
+    id: 'adivina-como-puedas',
+    name: 'Adivina Como Puedas',
+    icon: '🎭',
+    tagline: 'Describe, haz mímica u onomatopeyas por equipos a contrarreloj',
+    playersBadge: '2–8 Equipos',
+    typeBadge: '1 o Varios Dispositivos',
+    accent: {
+      primary: '#F59E0B',
+      contrastText: '#0a0f1d',
+      borderClass: 'border-[#F59E0B]/40',
+      glowColor: 'rgba(245, 158, 11, 0.18)',
+      titleColor: 'text-[#FBBF24]',
+      iconBg: 'bg-[#F59E0B]/15',
+      iconBorder: 'border-[#F59E0B]/35',
+      numberBg: 'rgba(245, 158, 11, 0.18)',
+      numberColor: '#FBBF24',
+      tagBg: 'bg-amber-500/10',
+      tagBorder: 'border-amber-500/30',
+      tagText: 'text-amber-300',
+    },
+    rules: [
+      {
+        num: '01',
+        title: 'Mismo dispositivo o cada jugador en el suyo',
+        content: (
+          <p>
+            En modo <strong className="text-white">Mismo dispositivo</strong> el anfitrión añade jugadores y se pasa el móvil en cada turno. En modo <strong className="text-white">Varios dispositivos</strong> cada jugador se une con el código y solo quien da las pistas ve la palabra secreta.
+          </p>
+        ),
+      },
+      {
+        num: '02',
+        title: 'Describir, Mímica, Onomatopeyas o Aleatorio',
+        content: (
+          <p>
+            Elige un estilo fijo o <strong className="text-amber-300">Aleatorio</strong> para que cada nueva palabra cambie el reto automáticamente respetando las 9 categorías elegidas.
+          </p>
+        ),
+      },
+      {
+        num: '03',
+        title: 'Reloj sincronizado y bocina final',
+        content: (
+          <p>
+            Acierta todas las palabras posibles antes de que el reloj llegue a cero y suene la bocina. El servidor gestiona los turnos, la rotación justa de narradores y las puntuaciones de cada ronda.
+          </p>
+        ),
+      },
+    ],
+  },
 ];
 
 export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose, initialGame }) => {
