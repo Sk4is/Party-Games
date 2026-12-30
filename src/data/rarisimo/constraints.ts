@@ -1,0 +1,311 @@
+import type {
+  RarisimoQuestionRecord,
+  RarisimoValidationConstraints,
+} from '../../types/rarisimo';
+
+export const RARISIMO_SCORING_VERSION = 'rarisimo-scoring-v2';
+
+const ROOM_LABELS: Record<string, string> = {
+  cocina: 'suele encontrarse o usarse en una cocina doméstica (utensilio, electrodoméstico, menaje o accesorio de cocina)',
+  oficina: 'suele encontrarse o usarse en una oficina o escritorio de estudio',
+  metal: 'objeto cotidiano fabricado principalmente de metal',
+  vidrio: 'objeto cotidiano fabricado principalmente de vidrio o cristal',
+  circular: 'objeto cotidiano de forma circular o redonda',
+  transparent: 'objeto cotidiano transparente que deja pasar la luz',
+  plastico: 'objeto cotidiano fabricado habitualmente de plástico',
+};
+
+const CONTINENT_NAMES: Record<string, string> = {
+  africa: 'africa',
+  america: 'america',
+  sudamerica: 'sudamerica',
+  norteamerica: 'norteamerica',
+  asia: 'asia',
+  europa: 'europa',
+  oceania: 'oceania',
+  oceano: 'oceano',
+};
+
+/**
+ * Derives explicit, machine-readable semantic validation constraints for every
+ * procedurally generated RARÍSIMO question so local, external, and AI layers
+ * evaluate the EXACT same factual contract.
+ */
+export function deriveQuestionConstraints(
+  question: RarisimoQuestionRecord,
+): RarisimoValidationConstraints {
+  const tpl = question.templateId;
+  const [, subKey = 'all'] = question.configKey.split(':');
+  const letterMatch = question.constraintHint.match(/Empieza por la letra ([A-ZÑ])/i);
+  const letterConstraint = letterMatch ? letterMatch[1].toUpperCase() : undefined;
+
+  const base: RarisimoValidationConstraints = {
+    entityType: 'entidad general',
+    requiredAttributes: [],
+    letterConstraint,
+    acceptsOpenEntities: !question.isCompleteUniverse,
+    allowsCommonNames: true,
+    rarityRubricVersion: RARISIMO_SCORING_VERSION,
+  };
+
+  if (letterConstraint) {
+    base.requiredAttributes.push(`empieza por la letra ${letterConstraint} (ignorando artículos iniciales)`);
+  }
+
+  // ---- Everyday / Kitchen Objects ----
+  if (tpl === 'gen_object_property' || tpl === 'gen_object_letter') {
+    base.entityType = 'objeto cotidiano';
+    if (tpl === 'gen_object_property' && ROOM_LABELS[subKey]) {
+      base.requiredAttributes.push(ROOM_LABELS[subKey]);
+    } else {
+      base.requiredAttributes.push('objeto físico cotidiano reconocible');
+    }
+    base.ambiguityHints = [
+      'Aceptar electrodomésticos modernos y tradicionales, utensilios especializados y sinónimos regionales de España/LatAm o anglicismos comunes (p. ej. freidora de aire / freidora sin aceite / air fryer).',
+    ];
+    return base;
+  }
+
+  // ---- Animals ----
+  if (tpl.startsWith('ani_')) {
+    base.entityType = 'animal real';
+    base.ambiguityHints = [
+      'Aceptar nombres comunes, variantes melánicas o subespecies reales siempre que encajen con el hábitat/clase pedidos.',
+      'Ejemplo: "pantera negra" o "black panther" designa a un leopardo melánico (Panthera pardus) en África/Asia y a un jaguar melánico (Panthera onca) en América; usar SIEMPRE el contexto geográfico de la pregunta.',
+      'Rechazar animales que vivan de forma natural exclusivamente en otro continente.',
+    ];
+
+    if (tpl === 'ani_continent' && CONTINENT_NAMES[subKey]) {
+      base.geoScope = subKey;
+      base.requiredAttributes.push(`habita de forma natural en ${subKey}`);
+    } else if (tpl === 'ani_class') {
+      if (['mamifero', 'ave', 'reptil', 'invertebrado'].includes(subKey)) {
+        base.animalClass = subKey as RarisimoValidationConstraints['animalClass'];
+        base.requiredAttributes.push(`pertenece a la clase/grupo: ${subKey}`);
+      }
+    } else if (tpl === 'ani_trait') {
+      if (subKey === 'africa_mammal') {
+        base.animalClass = 'mamifero';
+        base.geoScope = 'africa';
+        base.requiredAttributes.push('mamífero real', 'habita de forma natural en África');
+      } else if (subKey === 'america_mammal') {
+        base.animalClass = 'mamifero';
+        base.geoScope = 'america';
+        base.requiredAttributes.push('mamífero real', 'habita de forma natural en América');
+      } else if (subKey === 'oceania_mammal') {
+        base.animalClass = 'mamifero';
+        base.geoScope = 'oceania';
+        base.requiredAttributes.push('mamífero real', 'originario o nativo de Oceanía');
+      } else if (subKey === 'marine_mammal') {
+        base.animalClass = 'mamifero';
+        base.geoScope = 'oceano';
+        base.requiredAttributes.push('mamífero real', 'vida marina u oceánica');
+      } else if (subKey === 'aqua_mammal') {
+        base.animalClass = 'mamifero';
+        base.requiredAttributes.push('mamífero real', 'acuático o semiacuático');
+      } else if (subKey === 'nocturnal_mammal') {
+        base.animalClass = 'mamifero';
+        base.requiredAttributes.push('mamífero real', 'hábitos nocturnos');
+      } else if (subKey === 'flying_bird') {
+        base.animalClass = 'ave';
+        base.requiredAttributes.push('ave real', 'capaz de vuelo activo natural');
+      } else if (subKey === 'aquatic') {
+        base.requiredAttributes.push('animal acuático o semiacuático');
+      } else if (subKey === 'nocturnal') {
+        base.requiredAttributes.push('animal principalmente nocturno');
+      } else if (subKey === 'venomous') {
+        base.requiredAttributes.push('animal venenoso');
+      } else if (subKey === 'can_fly') {
+        base.requiredAttributes.push('animal capaz de vuelo activo natural');
+      } else if (subKey === 'herbivore') {
+        base.requiredAttributes.push('animal herbívoro');
+      } else if (subKey === 'predator') {
+        base.requiredAttributes.push('animal depredador/cazador');
+      }
+    } else if (tpl === 'ani_flightless_birds') {
+      base.animalClass = 'ave';
+      base.requiredAttributes.push('ave real', 'no voladora');
+    }
+    return base;
+  }
+
+  // ---- Geography ----
+  if (tpl === 'geo_spain_provinces') {
+    base.entityType = 'provincia de España';
+    base.geoScope = 'espana';
+    base.acceptsOpenEntities = false;
+    base.requiredAttributes.push('una de las 50 provincias oficiales de España');
+    return base;
+  }
+  if (tpl.startsWith('geo_')) {
+    if (tpl === 'geo_rivers') {
+      base.entityType = 'río real';
+      if (subKey === 'espana') {
+        base.geoScope = 'espana';
+        base.requiredAttributes.push('río que discurre por España');
+      } else if (CONTINENT_NAMES[subKey]) {
+        base.geoScope = subKey;
+        base.requiredAttributes.push(`río ubicado en ${subKey}`);
+      }
+    } else if (tpl === 'geo_capital_continent') {
+      base.entityType = subKey.startsWith('cap_') ? 'ciudad capital' : 'ciudad real';
+      const cont = subKey.replace(/^cap_/, '');
+      if (CONTINENT_NAMES[cont]) {
+        base.geoScope = cont;
+        base.requiredAttributes.push(`ubicada en ${cont}`);
+      }
+    } else if (tpl === 'geo_landforms') {
+      base.entityType = 'montaña, volcán o cordillera';
+    } else if (tpl === 'geo_water_bodies') {
+      base.entityType = 'mar u océano';
+    } else if (tpl === 'geo_islands') {
+      base.entityType = 'isla o archipiélago';
+    } else {
+      base.entityType = 'país soberano o territorio nacional';
+      if (CONTINENT_NAMES[subKey]) base.geoScope = subKey;
+    }
+    return base;
+  }
+
+  // ---- History ----
+  if (tpl.startsWith('his_')) {
+    if (tpl === 'his_battles') {
+      base.entityType = 'batalla o conflicto histórico';
+      if (subKey === 'antiguedad') {
+        base.eraScope = 'antiguedad';
+        base.requiredAttributes.push('ocurrida en la Antigüedad (antes del siglo V d. C., ~476 d. C.)');
+      } else if (subKey === 'contemporanea') {
+        base.eraScope = 'contemporanea';
+        base.requiredAttributes.push('ocurrida en los siglos XIX o XX (1800–1999)');
+      }
+      return base;
+    }
+
+    base.entityType = 'personaje histórico real';
+    if (tpl === 'his_science_era') {
+      if (subKey === 'ancient_thinkers') {
+        base.eraScope = 'antiguedad';
+        base.requiredAttributes.push(
+          'científico, matemático, médico o filósofo de la Antigüedad (antes del 500 d. C.)',
+        );
+      } else if (subKey === 'modern_sci') {
+        base.eraScope = 'moderna-contemporanea';
+        base.requiredAttributes.push('científico o inventor desde el siglo XVII en adelante (nacimiento/obra >= 1500)');
+      } else if (subKey === 'pre1800_all') {
+        base.eraScope = 'pre1800';
+        base.requiredAttributes.push('personaje histórico anterior al año 1800');
+      }
+    } else if (tpl === 'his_era') {
+      base.eraScope = subKey;
+      base.requiredAttributes.push(`pertenece al período histórico: ${subKey}`);
+    } else if (tpl === 'his_domain') {
+      base.requiredAttributes.push(`destacó en el ámbito: ${subKey}`);
+    } else if (tpl === 'his_painters') {
+      base.entityType = 'pintor o pintora real';
+      if (subKey !== 'all') base.geoScope = subKey;
+    }
+    return base;
+  }
+
+  // ---- Videogames ----
+  if (tpl.startsWith('vg_')) {
+    base.entityType = 'videojuego oficial';
+    if (tpl === 'vg_decade') base.eraScope = subKey;
+    base.requiredAttributes.push('título oficial de videojuego real lanzado comercialmente o indie reconocido');
+    base.ambiguityHints = ['Aceptar títulos con apóstrofos omitidos o grafías sin acentos (p. ej. "kirbys epic yarn" -> "Kirby\'s Epic Yarn").'];
+    return base;
+  }
+
+  // ---- Cinema & TV ----
+  if (tpl.startsWith('cin_')) {
+    base.entityType = subKey.includes('series') ? 'serie de televisión' : 'película';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+
+  // ---- Science ----
+  if (tpl === 'sci_element_group' || tpl === 'sci_element_letter') {
+    base.entityType = 'elemento químico IUPAC';
+    if (subKey === 'all') base.acceptsOpenEntities = false;
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl === 'sci_space') {
+    base.entityType = 'cuerpo celeste o fenómeno astronómico';
+    return base;
+  }
+  if (tpl === 'sci_anatomy') {
+    base.entityType = 'estructura anatómica humana (hueso, órgano o músculo)';
+    return base;
+  }
+
+  // ---- Tech, Music, Sports, Food, Literature, Art, Mythology, Culture ----
+  if (tpl === 'tec_programming_languages') {
+    base.entityType = 'lenguaje de programación';
+    base.eraScope = subKey;
+    return base;
+  }
+  if (tpl.startsWith('tec_')) {
+    base.entityType = 'tecnología, dispositivo, software o concepto informático';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('mus_instrument')) {
+    base.entityType = 'instrumento musical';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl === 'mus_genre_region') {
+    base.entityType = 'género musical';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('spt_')) {
+    base.entityType = 'deporte o disciplina deportiva';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('foo_')) {
+    base.entityType = 'alimento, ingrediente o plato gastronómico';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl === 'lit_works') {
+    base.entityType = 'obra literaria';
+    return base;
+  }
+  if (tpl === 'lit_authors') {
+    base.entityType = 'escritor o escritora real';
+    return base;
+  }
+  if (tpl === 'art_works') {
+    base.entityType = 'obra de arte (pintura, escultura, arquitectura)';
+    return base;
+  }
+  if (tpl === 'art_painters_era') {
+    base.entityType = 'pintor o artista visual real';
+    return base;
+  }
+  if (tpl === 'myt_deities') {
+    base.entityType = 'deidad mitológica';
+    return base;
+  }
+  if (tpl === 'myt_creatures' || tpl === 'cul_mythology') {
+    base.entityType = 'criatura o ser mitológico';
+    return base;
+  }
+  if (tpl === 'cul_languages') {
+    base.entityType = 'idioma o lengua real';
+    return base;
+  }
+  if (tpl === 'cul_landmarks') {
+    base.entityType = 'monumento o sitio histórico real';
+    return base;
+  }
+  if (tpl === 'nat_plants_trees') {
+    base.entityType = 'planta, árbol o flor real';
+    return base;
+  }
+
+  return base;
+}

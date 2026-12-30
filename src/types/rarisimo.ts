@@ -232,7 +232,35 @@ export interface RarisimoClarificationCandidate {
   label: string;
 }
 
-export type RarisimoValidationSource = 'LOCAL' | 'WIKIDATA' | 'AI_VERIFIED';
+export type RarisimoValidationSource =
+  | 'LOCAL'
+  | 'SEMANTIC'
+  | 'WIKIDATA'
+  | 'AI_VERIFIED'
+  | 'HOST_APPROVED';
+
+export interface RarisimoValidationConstraints {
+  /** High-level semantic entity class expected by the question */
+  entityType: string;
+  /** Human-readable required attribute list evaluated by semantic/AI validators */
+  requiredAttributes: string[];
+  /** Geographic scope restriction (e.g. 'africa', 'espana', 'oceano') if any */
+  geoScope?: string;
+  /** Historical era restriction (e.g. 'antiguedad', 'edad-media', 'moderna') if any */
+  eraScope?: string;
+  /** Required starting letter (A-Z / Ñ) if any */
+  letterConstraint?: string;
+  /** Required animal taxonomic class if any */
+  animalClass?: 'mamifero' | 'ave' | 'reptil' | 'anfibio' | 'pez' | 'invertebrado';
+  /** True when open-ended real-world entities outside local list must be evaluated */
+  acceptsOpenEntities: boolean;
+  /** True when common names / regional Spanish aliases / English equivalents are accepted */
+  allowsCommonNames: boolean;
+  /** Guidance for disambiguating polysemous answers using question context */
+  ambiguityHints?: string[];
+  /** Scoring rubric version for deterministic rarity evaluation */
+  rarityRubricVersion: string;
+}
 
 export interface RarisimoMatchResult {
   status: RarisimoMatchStatus;
@@ -244,6 +272,18 @@ export interface RarisimoMatchResult {
   validationSource?: RarisimoValidationSource;
   sitelinksCount?: number;
   canonicalId?: string;
+  /** Semantic entity interpretation (e.g. "Leopardo melánico (África)") */
+  interpretedEntity?: string;
+  /** Known aliases matched/recognized for transparency and duplicate grouping */
+  recognizedAliases?: string[];
+  /** Calibrated confidence 0..1 when semantic/AI verification ran */
+  confidence?: number;
+  /** Concise internal evidence summary (never displays raw API names in normal UI) */
+  evidence?: string[];
+  /** True when a plausible answer may be submitted provisionally for review */
+  provisionalAllowed?: boolean;
+  /** Versioned scoring rubric identifier */
+  scoringVersion?: string;
 }
 
 export interface RarisimoConfig {
@@ -292,6 +332,8 @@ export interface RarisimoPendingFeedback {
   reason: string;
   candidates?: RarisimoClarificationCandidate[];
   originalSubmittedAt: number;
+  provisionalAllowed?: boolean;
+  interpretedEntity?: string;
 }
 
 export interface RarisimoOwnSubmission {
@@ -303,6 +345,9 @@ export interface RarisimoOwnSubmission {
   locked: true;
   validationSource?: RarisimoValidationSource;
   sitelinksCount?: number;
+  provisional?: boolean;
+  pendingStatus?: 'PENDING_ASYNC' | 'HOST_REVIEW';
+  interpretedEntity?: string;
 }
 
 export interface RarisimoRevealEntry {
@@ -313,7 +358,7 @@ export interface RarisimoRevealEntry {
   acceptedLabel: string | null;
   autoCorrected: boolean;
   correctedFrom?: string;
-  status: 'VALID' | 'MISSING';
+  status: 'VALID' | 'MISSING' | 'PENDING_REVIEW' | 'HOST_REJECTED';
   tier: RarisimoTierId | null;
   points: number;
   newTotalScore: number;
@@ -321,6 +366,24 @@ export interface RarisimoRevealEntry {
   sameAnswerCount: number;
   validationSource?: RarisimoValidationSource;
   sitelinksCount?: number;
+  reviewReason?: string;
+  interpretedEntity?: string;
+  reviewedByHost?: boolean;
+  evidenceSummary?: string;
+}
+
+export interface RarisimoReviewAuditRecord {
+  id: string;
+  round: number;
+  playerId: string;
+  playerName: string;
+  rawText: string;
+  decision: 'APPROVE' | 'REJECT';
+  tier?: RarisimoTierId;
+  pointsDelta: number;
+  note?: string;
+  reviewedBy: string;
+  reviewedAt: number;
 }
 
 export interface RarisimoRevealPayload {
@@ -340,6 +403,8 @@ export interface RarisimoRevealPayload {
   leaderChanged: boolean;
   awaitingHostAdvance: boolean;
   isLastRound: boolean;
+  pendingReviewCount?: number;
+  corrections?: RarisimoReviewAuditRecord[];
 }
 
 export interface RarisimoLeaderboardRow {
@@ -410,6 +475,8 @@ export interface RarisimoRoomState {
   catalogStats: RarisimoCatalogStats;
   notice?: { id: string; text: string; tone: 'info' | 'warn' | 'error' };
   matchId: string;
+  aiValidationEnabled?: boolean;
+  correctionLog?: RarisimoReviewAuditRecord[];
 }
 
 export type RarisimoClientMessage =
@@ -418,9 +485,19 @@ export type RarisimoClientMessage =
   | { type: 'UPDATE_CONFIG'; config: Partial<RarisimoConfig>; requestId?: string }
   | { type: 'START_GAME'; requestId?: string }
   | { type: 'SUBMIT_ANSWER'; text: string; requestId?: string }
+  | { type: 'SUBMIT_PROVISIONAL'; text: string; requestId?: string }
   | { type: 'CONFIRM_CLARIFICATION'; answerId: string; requestId?: string }
   | { type: 'CANCEL_CLARIFICATION'; requestId?: string }
   | { type: 'REPORT_MISSING_ANSWER'; text: string; note?: string; requestId?: string }
+  | {
+      type: 'HOST_REVIEW_ANSWER';
+      round: number;
+      targetPlayerId: string;
+      decision: 'APPROVE' | 'REJECT';
+      tier?: RarisimoTierId;
+      note?: string;
+      requestId?: string;
+    }
   | { type: 'SKIP_REVEAL'; requestId?: string }
   | { type: 'NEXT_ROUND'; requestId?: string }
   | { type: 'PLAY_AGAIN'; requestId?: string }

@@ -25,6 +25,7 @@ import {
   type RarisimoQuestionRecord,
   type RarisimoRevealEntry,
   type RarisimoRevealPayload,
+  type RarisimoReviewAuditRecord,
   type RarisimoRoomState,
   type RarisimoServerMessage,
   type RarisimoTierId,
@@ -37,8 +38,10 @@ import {
   toPublicQuestion,
 } from '../src/data/rarisimo/generator';
 import { matchRarisimoAnswer } from '../src/data/rarisimo/matcher';
-import { validateOpenAnswerWithWikidata } from './rarisimoWikidataValidator';
-import { interpretUnverifiedAnswerWithAI } from './rarisimoAiValidator';
+import { getCanonicalConceptKey } from '../src/data/rarisimo/semanticConcepts';
+import { validateAnswerHybrid } from './rarisimoHybridValidator';
+import { isAiValidationConfigured } from './rarisimoAiValidator';
+import { HOST_REVIEW_TIER_OPTIONS } from './rarisimoScoring';
 
 interface InternalPlayer extends RarisimoPlayer {
   ws: WebSocket | null;
@@ -54,6 +57,17 @@ interface AcceptedSubmission {
   submittedAt: number;
   validationSource?: RarisimoValidationSource;
   sitelinksCount?: number;
+  interpretedEntity?: string;
+  evidenceSummary?: string;
+}
+
+interface ProvisionalSubmission {
+  playerId: string;
+  rawText: string;
+  submittedAt: number;
+  reason: string;
+  status: 'PENDING_ASYNC' | 'HOST_REVIEW';
+  interpretedEntity?: string;
 }
 
 interface PendingClarification {
@@ -76,18 +90,23 @@ interface InternalRoom {
   phaseEndsAt: number;
   currentQuestion: RarisimoQuestionRecord | null;
   submissions: Map<string, AcceptedSubmission>;
+  provisionalSubmissions: Map<string, ProvisionalSubmission>;
   pendingClarifications: Map<string, PendingClarification>;
   pendingFeedback: Map<string, RarisimoPendingFeedback>;
   reportConfirmations: Map<string, { text: string; at: number }>;
   missingAnswerReports: RarisimoMissingAnswerReport[];
+  correctionLog: RarisimoReviewAuditRecord[];
+  revealHistory: Map<number, RarisimoRevealPayload>;
   usedConfigKeys: Set<string>;
   lastTemplateId: string | null;
   lastCategory: RarisimoCategoryId | null;
   lastReveal: RarisimoRevealPayload | null;
   finalLeaderboard: RarisimoLeaderboardRow[] | null;
   roundResolved: boolean;
+  resolvingRound: boolean;
   advancingRound: boolean;
   validatingPlayerIds: Set<string>;
+  inFlightValidations: Set<Promise<void>>;
   notice?: { id: string; text: string; tone: 'info' | 'warn' | 'error' };
   phaseTimer: ReturnType<typeof setTimeout> | null;
   cleanupTimer: ReturnType<typeof setTimeout> | null;
@@ -289,18 +308,23 @@ export class RarisimoServer {
       phaseEndsAt: 0,
       currentQuestion: null,
       submissions: new Map(),
+      provisionalSubmissions: new Map(),
       pendingClarifications: new Map(),
       pendingFeedback: new Map(),
       reportConfirmations: new Map(),
       missingAnswerReports: [],
+      correctionLog: [],
+      revealHistory: new Map(),
       usedConfigKeys: new Set(),
       lastTemplateId: null,
       lastCategory: null,
       lastReveal: null,
       finalLeaderboard: null,
       roundResolved: false,
+      resolvingRound: false,
       advancingRound: false,
       validatingPlayerIds: new Set(),
+      inFlightValidations: new Set(),
       phaseTimer: null,
       cleanupTimer: null,
       hostTransferTimer: null,
@@ -383,7 +407,9 @@ export class RarisimoServer {
   }
 
   private buildPublicStateForPlayer(room: InternalRoom, playerId: string): RarisimoRoomState {
-    const submittedIds = Array.from(room.submissions.keys());
+    const submittedIds = Array.from(
+      new Set([...room.submissions.keys(), ...room.provisionalSubmissions.keys()]),
+    );
     const players: RarisimoPlayer[] = Array.from(room.players.values())
       .sort((a, b) => a.joinedAt - b.joinedAt)
       .map((p) => ({
@@ -395,7 +421,7 @@ export class RarisimoServer {
         connected: p.connected,
         isHost: p.id === room.hostId,
         joinedAt: p.joinedAt,
-        hasSubmitted: room.submissions.has(p.id),
+        hasSubmitted: room.submissions.has(p.id) || room.provisionalSubmissions.has(p.id),
         rarityHits: { ...p.rarityHits },
         validCount: p.validCount,
         invalidCount: p.invalidCount,
@@ -404,6 +430,7 @@ export class RarisimoServer {
       }));
 
     const sub = room.submissions.get(playerId);
+    const prov = room.provisionalSubmissions.get(playerId);
     const ownSubmission: RarisimoOwnSubmission | null = sub
       ? {
           rawText: sub.rawText,
@@ -414,6 +441,18 @@ export class RarisimoServer {
           locked: true,
           validationSource: sub.validationSource ?? 'LOCAL',
           sitelinksCount: sub.sitelinksCount,
+          interpretedEntity: sub.interpretedEntity,
+        }
+      : prov
+      ? {
+          rawText: prov.rawText,
+          acceptedLabel: prov.rawText,
+          autoCorrected: false,
+          submittedAt: prov.submittedAt,
+          locked: true,
+          provisional: true,
+          pendingStatus: prov.status,
+          interpretedEntity: prov.interpretedEntity,
         }
       : null;
 
@@ -450,6 +489,8 @@ export class RarisimoServer {
       catalogStats: getRarisimoCatalogStats(),
       notice: room.notice,
       matchId: room.matchId,
+      aiValidationEnabled: isAiValidationConfigured(),
+      correctionLog: room.correctionLog.slice(-15),
     };
   }
 
@@ -544,14 +585,22 @@ export class RarisimoServer {
           this.sendError(ws, 'VALIDATION_ERROR', 'No se pudo comprobar ahora. Inténtalo de nuevo.', msg.requestId);
         });
         break;
+      case 'SUBMIT_PROVISIONAL':
+        this.handleSubmitProvisional(room, player, ws, msg.text, msg.requestId);
+        break;
       case 'CONFIRM_CLARIFICATION':
-        this.handleConfirmClarification(room, player, ws, msg.answerId, msg.requestId);
+        void this.handleConfirmClarification(room, player, ws, msg.answerId, msg.requestId).catch(() => {
+          this.sendError(ws, 'VALIDATION_ERROR', 'No se pudo confirmar ahora. Inténtalo de nuevo.', msg.requestId);
+        });
         break;
       case 'CANCEL_CLARIFICATION':
         this.handleCancelClarification(room, player);
         break;
       case 'REPORT_MISSING_ANSWER':
         this.handleReportMissingAnswer(room, player, msg.text, msg.note);
+        break;
+      case 'HOST_REVIEW_ANSWER':
+        this.handleHostReviewAnswer(room, player, ws, msg);
         break;
       case 'SKIP_REVEAL':
         if (player.id === room.hostId && room.phase === 'ROUND_REVEAL') {
@@ -744,11 +793,16 @@ export class RarisimoServer {
     room.lastReveal = null;
     room.finalLeaderboard = null;
     room.submissions.clear();
+    room.provisionalSubmissions.clear();
     room.pendingClarifications.clear();
     room.pendingFeedback.clear();
     room.reportConfirmations.clear();
+    room.correctionLog = [];
+    room.revealHistory.clear();
     room.validatingPlayerIds.clear();
+    room.inFlightValidations.clear();
     room.roundResolved = false;
+    room.resolvingRound = false;
     room.advancingRound = false;
 
     for (const p of room.players.values()) {
@@ -787,12 +841,15 @@ export class RarisimoServer {
     room.lastTemplateId = nextQuestion.templateId;
     room.lastCategory = nextQuestion.category;
     room.submissions.clear();
+    room.provisionalSubmissions.clear();
     room.pendingClarifications.clear();
     room.pendingFeedback.clear();
     room.reportConfirmations.clear();
     room.validatingPlayerIds.clear();
+    room.inFlightValidations.clear();
     room.lastReveal = null;
     room.roundResolved = false;
+    room.resolvingRound = false;
     room.advancingRound = false;
 
     for (const p of room.players.values()) {
@@ -826,9 +883,22 @@ export class RarisimoServer {
     this.broadcastState(room);
 
     room.phaseTimer = setTimeout(() => {
-      this.resolveRound(room);
+      void this.resolveRoundWhenReady(room);
     }, room.config.timerSeconds * 1000);
     room.phaseTimer.unref?.();
+  }
+
+  private async resolveRoundWhenReady(room: InternalRoom): Promise<void> {
+    if (room.roundResolved || room.resolvingRound) return;
+    // Wait up to 4s for in-flight hybrid validations so API latency never punishes players!
+    if (room.inFlightValidations.size > 0) {
+      const pending = Array.from(room.inFlightValidations);
+      await Promise.race([
+        Promise.allSettled(pending),
+        new Promise((r) => setTimeout(r, 4000)),
+      ]);
+    }
+    this.resolveRound(room);
   }
 
   private async handleSubmitAnswer(
@@ -842,7 +912,7 @@ export class RarisimoServer {
       this.sendError(ws, 'NOT_ACCEPTING', 'Ahora mismo no se aceptan respuestas.', requestId);
       return;
     }
-    if (room.submissions.has(player.id)) {
+    if (room.submissions.has(player.id) || room.provisionalSubmissions.has(player.id)) {
       this.sendError(ws, 'ALREADY_SUBMITTED', 'Ya enviaste y bloqueaste tu respuesta.', requestId);
       return;
     }
@@ -869,24 +939,25 @@ export class RarisimoServer {
         now,
         match.validationSource ?? 'LOCAL',
         match.sitelinksCount,
+        match.interpretedEntity,
+        match.evidence?.[0],
       );
       return;
     }
 
     if (match.status === 'NEEDS_CLARIFICATION' && match.candidates && match.candidates.length > 0) {
-      // Keep player's original submission timestamp!
       const prevClar = room.pendingClarifications.get(player.id);
       const originalSubmittedAt = prevClar?.originalSubmittedAt ?? now;
       room.pendingClarifications.set(player.id, {
         rawText,
         originalSubmittedAt,
         candidates: match.candidates,
-        reason: match.reason || 'Confirma qué respuesta querías decir:',
+        reason: match.reason || '¿Querías decir...?',
       });
       room.pendingFeedback.set(player.id, {
         status: 'NEEDS_CLARIFICATION',
         rawText,
-        reason: match.reason || 'Confirma qué respuesta querías decir:',
+        reason: match.reason || '¿Querías decir...?',
         candidates: match.candidates,
         originalSubmittedAt,
       });
@@ -895,105 +966,100 @@ export class RarisimoServer {
     }
 
     if (match.status === 'UNVERIFIED' && !question.isCompleteUniverse) {
-      // Open factual validation via live Wikidata API (only for non-closed catalogs)
       room.pendingClarifications.delete(player.id);
       room.pendingFeedback.delete(player.id);
       room.validatingPlayerIds.add(player.id);
       this.broadcastState(room);
 
-      let extMatch;
-      try {
-        extMatch = await validateOpenAnswerWithWikidata(question, rawText);
-
-        // Layer 3: Optional AI-assisted semantic interpretation ONLY when direct lookup returns UNVERIFIED.
-        // AI NEVER awards points blindly — its suggested canonical entity must pass deterministic Wikidata verification!
-        if (extMatch.status === 'UNVERIFIED') {
-          const aiHint = await interpretUnverifiedAnswerWithAI(question, rawText, player.id);
-          if (aiHint && aiHint.likelyValid && aiHint.canonicalName) {
-            const tryQueries = Array.from(
-              new Set([aiHint.canonicalName, aiHint.searchQueryEs, aiHint.searchQueryEn].filter((s) => s && s.length >= 2)),
-            );
-            for (const qText of tryQueries) {
-              const verified = await validateOpenAnswerWithWikidata(question, qText);
-              if (verified.status === 'VALID' && verified.answer) {
-                extMatch = {
-                  ...verified,
-                  autoCorrected: true,
-                  correctedFrom: rawText,
-                  validationSource: 'AI_VERIFIED',
-                };
-                break;
-              }
-              if (verified.status === 'INVALID') {
-                extMatch = verified;
-                break;
-              }
-            }
-          } else if (aiHint && !aiHint.likelyValid && aiHint.shortReasonEs) {
-            // Only provide friendly guidance without falsely marking unsupported guesses as confirmed fact
-            extMatch = {
-              status: 'UNVERIFIED' as const,
-              autoCorrected: false,
-              reason: aiHint.shortReasonEs,
-            };
-          }
+      const task = (async () => {
+        let extMatch;
+        try {
+          extMatch = await validateAnswerHybrid(question, rawText, { playerId: player.id });
+        } catch {
+          extMatch = {
+            status: 'UNVERIFIED' as const,
+            autoCorrected: false,
+            reason: 'Estamos comprobando tu respuesta.',
+            provisionalAllowed: true,
+          };
+        } finally {
+          room.validatingPlayerIds.delete(player.id);
         }
-      } catch {
-        extMatch = {
-          status: 'UNVERIFIED' as const,
-          autoCorrected: false,
-          reason: 'No hemos podido comprobarla. Prueba otra o solicita revisión.',
-        };
-      } finally {
-        room.validatingPlayerIds.delete(player.id);
-      }
 
-      // Guard against round resolution, reconnect/leave, or match reset while awaiting external lookup
-      if (
-        room.matchId !== matchId ||
-        room.phase !== 'QUESTION_ACTIVE' ||
-        room.roundResolved ||
-        room.currentQuestion?.id !== question.id ||
-        !room.players.has(player.id) ||
-        room.submissions.has(player.id)
-      ) {
-        return;
-      }
+        if (
+          room.matchId !== matchId ||
+          room.phase !== 'QUESTION_ACTIVE' ||
+          room.roundResolved ||
+          room.currentQuestion?.id !== question.id ||
+          !room.players.has(player.id) ||
+          room.submissions.has(player.id) ||
+          room.provisionalSubmissions.has(player.id)
+        ) {
+          return;
+        }
 
-      if (extMatch.status === 'VALID' && extMatch.answer) {
-        this.acceptSubmission(
-          room,
-          player,
-          rawText,
-          extMatch.answer,
-          extMatch.autoCorrected,
-          extMatch.correctedFrom,
-          now, // preserve original submission timestamp!
-          extMatch.validationSource ?? 'WIKIDATA',
-          extMatch.sitelinksCount,
-        );
-        return;
-      }
+        if (extMatch.status === 'VALID' && extMatch.answer) {
+          this.acceptSubmission(
+            room,
+            player,
+            rawText,
+            extMatch.answer,
+            extMatch.autoCorrected,
+            extMatch.correctedFrom,
+            now,
+            extMatch.validationSource ?? 'AI_VERIFIED',
+            extMatch.sitelinksCount,
+            extMatch.interpretedEntity,
+            extMatch.evidence?.[0],
+          );
+          return;
+        }
 
-      if (extMatch.status === 'INVALID') {
-        player.invalidCount += 1;
+        if (extMatch.status === 'NEEDS_CLARIFICATION' && extMatch.candidates && extMatch.candidates.length > 0) {
+          room.pendingClarifications.set(player.id, {
+            rawText,
+            originalSubmittedAt: now,
+            candidates: extMatch.candidates,
+            reason: extMatch.reason || '¿Querías decir...?',
+          });
+          room.pendingFeedback.set(player.id, {
+            status: 'NEEDS_CLARIFICATION',
+            rawText,
+            reason: extMatch.reason || '¿Querías decir...?',
+            candidates: extMatch.candidates,
+            originalSubmittedAt: now,
+            interpretedEntity: extMatch.interpretedEntity,
+          });
+          this.broadcastState(room);
+          return;
+        }
+
+        if (extMatch.status === 'INVALID') {
+          player.invalidCount += 1;
+          room.pendingFeedback.set(player.id, {
+            status: 'INVALID',
+            rawText,
+            reason: extMatch.reason || 'Esa respuesta no cumple la pregunta. Prueba otra.',
+            originalSubmittedAt: now,
+          });
+          this.broadcastState(room);
+          return;
+        }
+
         room.pendingFeedback.set(player.id, {
-          status: 'INVALID',
+          status: 'UNVERIFIED',
           rawText,
-          reason: extMatch.reason || 'Esa respuesta no cumple la pregunta. ¡Prueba otra!',
+          reason: extMatch.reason || 'Estamos comprobando tu respuesta.',
           originalSubmittedAt: now,
+          provisionalAllowed: extMatch.provisionalAllowed !== false,
+          interpretedEntity: extMatch.interpretedEntity,
         });
         this.broadcastState(room);
-        return;
-      }
+      })();
 
-      room.pendingFeedback.set(player.id, {
-        status: 'UNVERIFIED',
-        rawText,
-        reason: extMatch.reason || 'No hemos podido comprobarla. Prueba otra o solicita revisión.',
-        originalSubmittedAt: now,
-      });
-      this.broadcastState(room);
+      room.inFlightValidations.add(task);
+      void task.finally(() => room.inFlightValidations.delete(task));
+      await task;
       return;
     }
 
@@ -1002,8 +1068,9 @@ export class RarisimoServer {
       room.pendingFeedback.set(player.id, {
         status: 'UNVERIFIED',
         rawText,
-        reason: 'No hemos podido comprobarla. Prueba otra o solicita revisión.',
+        reason: 'Estamos comprobando tu respuesta.',
         originalSubmittedAt: now,
+        provisionalAllowed: true,
       });
       this.broadcastState(room);
       return;
@@ -1014,24 +1081,73 @@ export class RarisimoServer {
     room.pendingFeedback.set(player.id, {
       status: 'INVALID',
       rawText,
-      reason: match.reason || 'Esa respuesta no cumple la pregunta. ¡Prueba otra!',
+      reason: match.reason || 'Esa respuesta no cumple la pregunta. Prueba otra.',
       originalSubmittedAt: now,
     });
     this.broadcastState(room);
   }
 
-  private handleConfirmClarification(
+  /**
+   * Lets a player provisionally lock a plausible unresolved answer so they are
+   * NEVER unfairly penalized with 0 m due to lookup failures or network timeouts.
+   */
+  private handleSubmitProvisional(
+    room: InternalRoom,
+    player: InternalPlayer,
+    ws: WebSocket,
+    text: string,
+    requestId?: string,
+  ): void {
+    if (room.phase !== 'QUESTION_ACTIVE' || !room.currentQuestion || room.roundResolved) {
+      this.sendError(ws, 'NOT_ACCEPTING', 'Ahora mismo no se aceptan respuestas.', requestId);
+      return;
+    }
+    if (room.submissions.has(player.id) || room.provisionalSubmissions.has(player.id)) {
+      return;
+    }
+    const rawText = String(text || '').trim().slice(0, 80);
+    if (!rawText || rawText.length < 2 || room.currentQuestion.isCompleteUniverse) {
+      this.sendError(ws, 'INVALID_PROVISIONAL', 'Esa respuesta no admite envío provisional.', requestId);
+      return;
+    }
+
+    const prevFb = room.pendingFeedback.get(player.id);
+    const submittedAt = prevFb?.originalSubmittedAt ?? Date.now();
+    room.pendingClarifications.delete(player.id);
+    room.pendingFeedback.delete(player.id);
+    room.provisionalSubmissions.set(player.id, {
+      playerId: player.id,
+      rawText,
+      submittedAt,
+      reason: 'Pendiente de revisión al finalizar la ronda.',
+      status: 'HOST_REVIEW',
+      interpretedEntity: prevFb?.interpretedEntity,
+    });
+    player.hasSubmitted = true;
+
+    const connectedPlayers = Array.from(room.players.values()).filter((p) => p.connected);
+    const allSubmitted =
+      connectedPlayers.length > 0 &&
+      connectedPlayers.every((p) => room.submissions.has(p.id) || room.provisionalSubmissions.has(p.id));
+    if (allSubmitted) {
+      void this.resolveRoundWhenReady(room);
+    } else {
+      this.broadcastState(room);
+    }
+  }
+
+  private async handleConfirmClarification(
     room: InternalRoom,
     player: InternalPlayer,
     ws: WebSocket,
     answerId: string,
     requestId?: string,
-  ): void {
+  ): Promise<void> {
     if (room.phase !== 'QUESTION_ACTIVE' || !room.currentQuestion) {
       this.sendError(ws, 'NOT_ACCEPTING', 'El tiempo de respuesta terminó.', requestId);
       return;
     }
-    if (room.submissions.has(player.id)) return;
+    if (room.submissions.has(player.id) || room.provisionalSubmissions.has(player.id)) return;
 
     const pending = room.pendingClarifications.get(player.id);
     if (!pending) {
@@ -1039,11 +1155,21 @@ export class RarisimoServer {
       return;
     }
 
-    const allowed = pending.candidates.some((c) => c.answerId === answerId);
-    const answer = allowed
-      ? room.currentQuestion.answers.find((a) => a.id === answerId)
-      : undefined;
+    const candidate = pending.candidates.find((c) => c.answerId === answerId);
+    if (!candidate) {
+      this.sendError(ws, 'INVALID_CANDIDATE', 'Opción de confirmación inválida.', requestId);
+      return;
+    }
 
+    // AI-suggested disambiguation candidate -> route back through full hybrid validation!
+    if (answerId.startsWith('ai_cand_')) {
+      room.pendingClarifications.delete(player.id);
+      room.pendingFeedback.delete(player.id);
+      await this.handleSubmitAnswer(room, player, ws, candidate.label, requestId);
+      return;
+    }
+
+    const answer = room.currentQuestion.answers.find((a) => a.id === answerId);
     if (!answer) {
       this.sendError(ws, 'INVALID_CANDIDATE', 'Opción de confirmación inválida.', requestId);
       return;
@@ -1052,7 +1178,6 @@ export class RarisimoServer {
     room.pendingClarifications.delete(player.id);
     room.pendingFeedback.delete(player.id);
 
-    // Preserve the original submission timestamp!
     this.acceptSubmission(
       room,
       player,
@@ -1061,12 +1186,122 @@ export class RarisimoServer {
       true,
       pending.rawText,
       pending.originalSubmittedAt,
+      'LOCAL',
+      undefined,
+      answer.label,
     );
   }
 
   private handleCancelClarification(room: InternalRoom, player: InternalPlayer): void {
     room.pendingClarifications.delete(player.id);
     room.pendingFeedback.delete(player.id);
+    this.broadcastState(room);
+  }
+
+  /**
+   * Authoritative, audited host review for PENDING_REVIEW entries on ROUND_REVEAL.
+   * Updates scores, ranks, leader, and broadcasts a transparent correction notice to all players!
+   */
+  private handleHostReviewAnswer(
+    room: InternalRoom,
+    player: InternalPlayer,
+    ws: WebSocket,
+    msg: Extract<RarisimoClientMessage, { type: 'HOST_REVIEW_ANSWER' }>,
+  ): void {
+    if (player.id !== room.hostId) {
+      this.sendError(ws, 'NOT_HOST', 'Solo el anfitrión puede resolver respuestas pendientes.', msg.requestId);
+      return;
+    }
+    const reveal = room.revealHistory.get(msg.round) ?? (room.lastReveal?.round === msg.round ? room.lastReveal : null);
+    if (!reveal) {
+      this.sendError(ws, 'ROUND_NOT_FOUND', 'No se encontró esa ronda para revisar.', msg.requestId);
+      return;
+    }
+    const entry = reveal.entries.find((e) => e.playerId === msg.targetPlayerId);
+    const targetPlayer = room.players.get(msg.targetPlayerId);
+    if (!entry || !targetPlayer || (entry.status !== 'PENDING_REVIEW' && entry.status !== 'HOST_REJECTED' && !entry.reviewedByHost)) {
+      this.sendError(ws, 'NOT_REVIEWABLE', 'Esa respuesta no admite revisión.', msg.requestId);
+      return;
+    }
+
+    const oldPoints = entry.points;
+    let newPoints = 0;
+    let nextTier: RarisimoTierId | undefined;
+
+    if (msg.decision === 'APPROVE') {
+      const requested = msg.tier && HOST_REVIEW_TIER_OPTIONS.includes(msg.tier) ? msg.tier : 'CURIOSA';
+      nextTier = requested;
+      newPoints = RARISIMO_TIERS[requested].points;
+    }
+
+    const delta = newPoints - oldPoints;
+    if (entry.status === 'VALID' && entry.tier) {
+      targetPlayer.rarityHits[entry.tier] = Math.max(0, (targetPlayer.rarityHits[entry.tier] ?? 0) - 1);
+      targetPlayer.validCount = Math.max(0, targetPlayer.validCount - 1);
+    }
+
+    targetPlayer.score = Math.max(0, targetPlayer.score + delta);
+
+    if (msg.decision === 'APPROVE' && nextTier) {
+      entry.status = 'VALID';
+      entry.acceptedLabel = entry.rawText;
+      entry.tier = nextTier;
+      entry.points = newPoints;
+      entry.validationSource = 'HOST_APPROVED';
+      entry.reviewedByHost = true;
+      entry.reviewReason = msg.note ? String(msg.note).trim().slice(0, 120) : 'Aprobada en revisión.';
+      targetPlayer.validCount += 1;
+      targetPlayer.rarityHits[nextTier] = (targetPlayer.rarityHits[nextTier] ?? 0) + 1;
+      if (tierRank(nextTier) > tierRank(targetPlayer.bestTier)) {
+        targetPlayer.bestTier = nextTier;
+        targetPlayer.bestPoints = newPoints;
+      }
+    } else {
+      entry.status = 'HOST_REJECTED';
+      entry.acceptedLabel = null;
+      entry.tier = null;
+      entry.points = 0;
+      entry.reviewedByHost = true;
+      entry.reviewReason = msg.note ? String(msg.note).trim().slice(0, 120) : 'Rechazada en revisión.';
+    }
+
+    entry.newTotalScore = targetPlayer.score;
+
+    const audit: RarisimoReviewAuditRecord = {
+      id: randomUUID(),
+      round: msg.round,
+      playerId: targetPlayer.id,
+      playerName: targetPlayer.name,
+      rawText: entry.rawText,
+      decision: msg.decision,
+      tier: nextTier,
+      pointsDelta: delta,
+      note: entry.reviewReason,
+      reviewedBy: player.name,
+      reviewedAt: Date.now(),
+    };
+    room.correctionLog.push(audit);
+    reveal.corrections = [...(reveal.corrections ?? []), audit];
+    reveal.pendingReviewCount = reveal.entries.filter((e) => e.status === 'PENDING_REVIEW').length;
+
+    // Recalculate authoritative leaderboard cleanly while preserving laneIndex!
+    const roundPts = new Map<string, number>();
+    const prevScores = new Map<string, number>();
+    for (const row of reveal.leaderboard) {
+      const rp = reveal.entries.find((e) => e.playerId === row.playerId)?.points ?? 0;
+      roundPts.set(row.playerId, rp);
+      prevScores.set(row.playerId, row.previousScore);
+    }
+    reveal.leaderboard = this.buildLeaderboard(room, roundPts, undefined, prevScores);
+    if (room.phase === 'FINAL_RESULTS') {
+      room.finalLeaderboard = this.buildLeaderboard(room, new Map());
+    }
+
+    const noticeText =
+      msg.decision === 'APPROVE'
+        ? `Revisión aplicada: «${entry.rawText}» de ${targetPlayer.name} aprobada (+${newPoints} m).`
+        : `Revisión aplicada: «${entry.rawText}» de ${targetPlayer.name} rechazada.`;
+    this.setNotice(room, noticeText, 'info');
     this.broadcastState(room);
   }
 
@@ -1112,6 +1347,8 @@ export class RarisimoServer {
     submittedAt: number,
     validationSource: RarisimoValidationSource = 'LOCAL',
     sitelinksCount?: number,
+    interpretedEntity?: string,
+    evidenceSummary?: string,
   ): void {
     room.submissions.set(player.id, {
       playerId: player.id,
@@ -1122,14 +1359,18 @@ export class RarisimoServer {
       submittedAt,
       validationSource,
       sitelinksCount,
+      interpretedEntity,
+      evidenceSummary,
     });
     player.hasSubmitted = true;
 
     const connectedPlayers = Array.from(room.players.values()).filter((p) => p.connected);
-    const allSubmitted = connectedPlayers.length > 0 && connectedPlayers.every((p) => room.submissions.has(p.id));
+    const allSubmitted =
+      connectedPlayers.length > 0 &&
+      connectedPlayers.every((p) => room.submissions.has(p.id) || room.provisionalSubmissions.has(p.id));
 
     if (allSubmitted) {
-      this.resolveRound(room);
+      void this.resolveRoundWhenReady(room);
     } else {
       this.broadcastState(room);
     }
@@ -1233,6 +1474,7 @@ export class RarisimoServer {
 
   private resolveRound(room: InternalRoom): void {
     if (room.roundResolved || !room.currentQuestion) return;
+    room.resolvingRound = true;
     room.roundResolved = true;
     room.advancingRound = false;
     room.validatingPlayerIds.clear();
@@ -1259,11 +1501,12 @@ export class RarisimoServer {
     const previousLeaderId =
       previousLeaderIds.size > 0 ? Array.from(previousLeaderIds)[0] : null;
 
-    // Count how many players gave each canonical answer (for informational reveal badge ONLY).
+    // Count how many players gave each canonical entity (including cross-language synonyms!).
     // IMPORTANT: Identical valid answers are allowed and BOTH earn their FULL rarity score!
     const canonicalCounts = new Map<string, number>();
     for (const sub of room.submissions.values()) {
-      canonicalCounts.set(sub.answer.id, (canonicalCounts.get(sub.answer.id) ?? 0) + 1);
+      const key = getCanonicalConceptKey(sub.answer.label);
+      canonicalCounts.set(key, (canonicalCounts.get(key) ?? 0) + 1);
     }
 
     const roundPointsByPlayer = new Map<string, number>();
@@ -1271,6 +1514,7 @@ export class RarisimoServer {
 
     for (const p of allPlayers) {
       const sub = room.submissions.get(p.id);
+      const prov = room.provisionalSubmissions.get(p.id);
       if (sub) {
         const pts = sub.answer.points; // FULL rarity points — NEVER cancelled by duplicates!
         p.score += pts;
@@ -1281,6 +1525,7 @@ export class RarisimoServer {
           p.bestPoints = pts;
         }
         roundPointsByPlayer.set(p.id, pts);
+        const dupKey = getCanonicalConceptKey(sub.answer.label);
 
         entries.push({
           playerId: p.id,
@@ -1295,9 +1540,29 @@ export class RarisimoServer {
           points: pts,
           newTotalScore: p.score,
           submittedAt: sub.submittedAt,
-          sameAnswerCount: canonicalCounts.get(sub.answer.id) ?? 1,
+          sameAnswerCount: canonicalCounts.get(dupKey) ?? 1,
           validationSource: sub.validationSource ?? 'LOCAL',
           sitelinksCount: sub.sitelinksCount,
+          interpretedEntity: sub.interpretedEntity,
+          evidenceSummary: sub.evidenceSummary,
+        });
+      } else if (prov) {
+        roundPointsByPlayer.set(p.id, 0);
+        entries.push({
+          playerId: p.id,
+          playerName: p.name,
+          playerAvatar: p.avatar,
+          rawText: prov.rawText,
+          acceptedLabel: prov.rawText,
+          autoCorrected: false,
+          status: 'PENDING_REVIEW',
+          tier: null,
+          points: 0,
+          newTotalScore: p.score,
+          submittedAt: prov.submittedAt,
+          sameAnswerCount: 1,
+          reviewReason: prov.reason,
+          interpretedEntity: prov.interpretedEntity,
         });
       } else {
         roundPointsByPlayer.set(p.id, 0);
@@ -1347,6 +1612,7 @@ export class RarisimoServer {
       !!newLeaderId &&
       previousLeaderIds.size > 0 &&
       !previousLeaderIds.has(newLeaderId);
+    const pendingReviewCount = entries.filter((e) => e.status === 'PENDING_REVIEW').length;
 
     room.lastReveal = {
       round: room.round,
@@ -1369,7 +1635,10 @@ export class RarisimoServer {
       leaderChanged,
       awaitingHostAdvance: false,
       isLastRound: room.round >= room.config.totalRounds,
+      pendingReviewCount,
+      corrections: [],
     };
+    room.revealHistory.set(room.round, room.lastReveal);
 
     const now = Date.now();
     // Synchronized 3-second ascent cinematic before revealing complete player results!
@@ -1378,6 +1647,7 @@ export class RarisimoServer {
     room.phaseEndsAt = now + RARISIMO_ASCENT_MS;
     room.pendingFeedback.clear();
     room.pendingClarifications.clear();
+    room.resolvingRound = false;
     this.broadcastState(room);
 
     room.phaseTimer = setTimeout(() => {

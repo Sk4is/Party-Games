@@ -16,6 +16,7 @@ import {
   RARISIMO_TIERS,
   formatMeters,
   type RarisimoRoomState,
+  type RarisimoTierId,
 } from '../../types/rarisimo';
 
 interface RarisimoRevealViewProps {
@@ -23,21 +24,37 @@ interface RarisimoRevealViewProps {
   playerId: string;
   peekTower: boolean;
   onTogglePeekTower: () => void;
+  onHostReviewAnswer?: (
+    round: number,
+    targetPlayerId: string,
+    decision: 'APPROVE' | 'REJECT',
+    tier?: RarisimoTierId,
+  ) => void;
   onNextRound?: () => void;
   onSkipReveal: () => void;
 }
+
+const HOST_TIER_CHOICES: { id: RarisimoTierId; label: string }[] = [
+  { id: 'EVIDENTE', label: '10 m' },
+  { id: 'CONOCIDA', label: '20 m' },
+  { id: 'CURIOSA', label: '35 m' },
+  { id: 'INUSUAL', label: '55 m' },
+  { id: 'EXTRAORDINARIA', label: '80 m' },
+];
 
 export const RarisimoRevealView: React.FC<RarisimoRevealViewProps> = ({
   state,
   playerId,
   peekTower,
   onTogglePeekTower,
+  onHostReviewAnswer,
   onNextRound,
   onSkipReveal,
 }) => {
   const reveal = state.lastReveal;
   const isHost = state.hostId === playerId;
   const [advanceClicked, setAdvanceClicked] = useState(false);
+  const [selectedTierByPlayer, setSelectedTierByPlayer] = useState<Record<string, RarisimoTierId>>({});
 
   useEffect(() => {
     setAdvanceClicked(false);
@@ -104,15 +121,30 @@ export const RarisimoRevealView: React.FC<RarisimoRevealViewProps> = ({
       {!peekTower && (
         <main className="pointer-events-auto fixed inset-x-0 top-[82px] sm:top-[90px] bottom-[84px] sm:bottom-[88px] z-20 overflow-y-auto px-3 sm:px-6 pb-4">
           <div className="max-w-3xl mx-auto space-y-2.5">
+            {/* Transparent correction audit notice */}
+            {reveal.corrections && reveal.corrections.length > 0 && (
+              <div className="rounded-xl border border-sky-300/50 bg-[#082036]/88 backdrop-blur-md px-3.5 py-2 text-[11px] font-bold text-sky-100 shadow-lg">
+                Revisión aplicada: {reveal.corrections[reveal.corrections.length - 1].playerName} · «
+                {reveal.corrections[reveal.corrections.length - 1].rawText}» (
+                {reveal.corrections[reveal.corrections.length - 1].decision === 'APPROVE'
+                  ? `aprobada +${reveal.corrections[reveal.corrections.length - 1].pointsDelta} m`
+                  : 'rechazada'}
+                )
+              </div>
+            )}
+
             {/* Sorted Complete Standings for ALL 1–10 Players */}
             {reveal.leaderboard.map((row, idx) => {
               const entry = entryByPlayer.get(row.playerId);
               const tier = entry?.tier ? RARISIMO_TIERS[entry.tier] : null;
               const isRarisimo = entry?.tier === 'RARISIMO';
-              const isZeroAdvance = row.roundPoints <= 0;
+              const isPendingReview = entry?.status === 'PENDING_REVIEW';
+              const isHostRejected = entry?.status === 'HOST_REJECTED';
+              const isZeroAdvance = row.roundPoints <= 0 && !isPendingReview;
               const isMe = row.playerId === playerId;
               const climbed = row.rankDelta > 0;
               const dropped = row.rankDelta < 0;
+              const chosenTier = selectedTierByPlayer[row.playerId] ?? 'CURIOSA';
 
               return (
                 <article
@@ -179,7 +211,15 @@ export const RarisimoRevealView: React.FC<RarisimoRevealViewProps> = ({
                               ¡LÍDER!
                             </span>
                           )}
-                          {tier && !isZeroAdvance ? (
+                          {isPendingReview ? (
+                            <span className="px-1.5 py-0.5 rounded-md bg-sky-500/25 border border-sky-300/45 text-sky-200 text-[10px] font-black">
+                              PENDIENTE DE REVISIÓN
+                            </span>
+                          ) : isHostRejected ? (
+                            <span className="px-1.5 py-0.5 rounded-md bg-rose-900/70 text-rose-200 text-[10px] font-bold">
+                              NO APROBADA
+                            </span>
+                          ) : tier && !isZeroAdvance ? (
                             <span
                               className="px-1.5 py-0.5 rounded-md text-[10px] font-black tracking-wide"
                               style={{ background: tier.badgeBg, color: tier.color }}
@@ -194,17 +234,71 @@ export const RarisimoRevealView: React.FC<RarisimoRevealViewProps> = ({
                         </div>
 
                         <div className="text-sm sm:text-base font-black text-white truncate mt-0.5">
-                          {isZeroAdvance
+                          {isPendingReview
+                            ? entry?.rawText
+                            : isHostRejected
+                            ? entry?.rawText ?? '—'
+                            : isZeroAdvance
                             ? entry?.acceptedLabel ?? 'Sin avance esta ronda.'
                             : entry?.acceptedLabel ?? '—'}
                         </div>
 
-                        {isZeroAdvance ? (
-                          <div className="text-[10px] sm:text-[11px] text-slate-300/80 mt-0.5">
-                            Sin avance esta ronda.
+                        {isPendingReview ? (
+                          <div className="mt-1.5 space-y-1.5">
+                            <div className="text-[11px] text-sky-200/90">
+                              Respuesta guardada para revisión justa (no se considera error).
+                            </div>
+                            {isHost && onHostReviewAnswer && (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <select
+                                  aria-label="Seleccionar rareza"
+                                  value={chosenTier}
+                                  onChange={(e) =>
+                                    setSelectedTierByPlayer((prev) => ({
+                                      ...prev,
+                                      [row.playerId]: e.target.value as RarisimoTierId,
+                                    }))
+                                  }
+                                  className="px-2 py-1 rounded-lg bg-[#0d1f36] border border-sky-300/40 text-[11px] font-bold text-white"
+                                >
+                                  {HOST_TIER_CHOICES.map((opt) => (
+                                    <option key={opt.id} value={opt.id}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onHostReviewAnswer(reveal.round, row.playerId, 'APPROVE', chosenTier)
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-[11px] font-black cursor-pointer"
+                                >
+                                  Aprobar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onHostReviewAnswer(reveal.round, row.playerId, 'REJECT')
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-rose-500/80 hover:bg-rose-400 text-white text-[11px] font-black cursor-pointer"
+                                >
+                                  Rechazar
+                                </button>
+                              </div>
+                            )}
                           </div>
-                        ) : (entry?.autoCorrected && entry.correctedFrom) || (entry?.sameAnswerCount ?? 0) > 1 ? (
+                        ) : isZeroAdvance ? (
+                          <div className="text-[10px] sm:text-[11px] text-slate-300/80 mt-0.5">
+                            {isHostRejected ? 'No cumple la pregunta.' : 'Sin avance esta ronda.'}
+                          </div>
+                        ) : (entry?.autoCorrected && entry.correctedFrom) ||
+                          (entry?.sameAnswerCount ?? 0) > 1 ||
+                          entry?.reviewedByHost ? (
                           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] sm:text-[11px] mt-0.5">
+                            {entry?.reviewedByHost && (
+                              <span className="text-sky-300 font-bold">Aprobada en revisión</span>
+                            )}
                             {entry?.autoCorrected && entry.correctedFrom && (
                               <span className="text-sky-300 inline-flex items-center gap-1">
                                 <CheckCircle2 className="w-3 h-3 shrink-0" />
@@ -226,9 +320,9 @@ export const RarisimoRevealView: React.FC<RarisimoRevealViewProps> = ({
                     <div className="text-right shrink-0 tabular-nums">
                       <div
                         className="font-display text-2xl sm:text-3xl leading-none"
-                        style={{ color: !isZeroAdvance && tier ? tier.color : '#64748b' }}
+                        style={{ color: isPendingReview ? '#7dd3fc' : !isZeroAdvance && tier ? tier.color : '#64748b' }}
                       >
-                        +{formatMeters(row.roundPoints)}
+                        {isPendingReview ? '?' : `+${formatMeters(row.roundPoints)}`}
                       </div>
                       <div className="text-[11px] font-bold text-violet-200/90 mt-1">
                         Total: <span className="text-white">{formatMeters(row.score)}</span>

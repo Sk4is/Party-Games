@@ -13,6 +13,7 @@ import {
   type RarisimoConfig,
   type RarisimoRoomState,
   type RarisimoServerMessage,
+  type RarisimoTierId,
 } from '../types/rarisimo';
 
 const PLAYER_ID_KEY = 'fam2play_rarisimo_player_id';
@@ -343,6 +344,35 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
     [sendRaw],
   );
 
+  const submitProvisional = useCallback(
+    (text: string) => {
+      setError(null);
+      sendRaw({ type: 'SUBMIT_PROVISIONAL', text, requestId: makeRequestId() });
+    },
+    [sendRaw],
+  );
+
+  const hostReviewAnswer = useCallback(
+    (
+      round: number,
+      targetPlayerId: string,
+      decision: 'APPROVE' | 'REJECT',
+      tier?: RarisimoTierId,
+      note?: string,
+    ) => {
+      sendRaw({
+        type: 'HOST_REVIEW_ANSWER',
+        round,
+        targetPlayerId,
+        decision,
+        tier,
+        note,
+        requestId: makeRequestId(),
+      });
+    },
+    [sendRaw],
+  );
+
   const confirmClarification = useCallback(
     (answerId: string) => {
       sendRaw({ type: 'CONFIRM_CLARIFICATION', answerId, requestId: makeRequestId() });
@@ -431,6 +461,8 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
     updateConfig,
     startGame,
     submitAnswer,
+    submitProvisional,
+    hostReviewAnswer,
     confirmClarification,
     cancelClarification,
     reportMissingAnswer,

@@ -6,6 +6,8 @@ import type {
 } from '../../types/rarisimo';
 import { HISTORY_FIGURES } from './datasetsCultureTech';
 import { HISTORICAL_BATTLES } from './datasetsExpanded';
+import { collapseAccidentalRepeats, resolveSemanticConcept } from './semanticConcepts';
+import { RARISIMO_SCORING_VERSION } from './constraints';
 
 const LEADING_ARTICLES = /^(el|la|los|las|un|una|unos|unas)\s+/;
 
@@ -84,6 +86,28 @@ const GLOBAL_EQUIVALENCES: Record<string, string> = {
   'saxo': 'saxofon',
   'mejico': 'mexico',
   'tungsteno': 'wolframio',
+  'air fryer': 'freidora de aire',
+  'airfryer': 'freidora de aire',
+  'freidora aire': 'freidora de aire',
+  'freidora sin aceite': 'freidora de aire',
+  'tupper': 'taper',
+  'tupperware': 'taper',
+  'fiambrera': 'taper',
+  'escurridor': 'colador',
+  'pava': 'hervidor',
+  'hervidor electrico': 'hervidor',
+  'tetera electrica': 'hervidor',
+  'juguera': 'licuadora',
+  'minipimer': 'batidora',
+  'batidora de mano': 'batidora',
+  'turmix': 'batidora',
+  'abrelatas': 'abridor de latas',
+  'sartencita': 'sarten',
+  'comal': 'plancha de cocina',
+  'saco de dormir': 'bolsa de dormir',
+  'sea lion': 'leon marino',
+  'polar bear': 'oso polar',
+  'black panther': 'pantera negra',
 };
 
 export function normalizeRarisimoText(raw: string): string {
@@ -92,7 +116,8 @@ export function normalizeRarisimoText(raw: string): string {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .replace(/['’`´"“”«»()[\]{}]/g, ' ')
+    .replace(/['’`´]/g, '')
+    .replace(/["“”«»()[\]{}]/g, ' ')
     .replace(/[.,;:!?¿¡/\\|_+*=~@#%^&<>]/g, ' ')
     .replace(/[-–—]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -380,10 +405,12 @@ export function matchRarisimoAnswer(
       status: 'INVALID',
       autoCorrected: false,
       reason: eraMistake,
+      validationSource: 'LOCAL',
     };
   }
 
-  // 2. Exact alias or regional synonym match
+  // 2. Exact alias, regional synonym, or collapsed-letter match
+  const collapsedInput = collapseAccidentalRepeats(normInput);
   for (const ans of question.answers) {
     const canonVariants = new Set<string>([
       ...expandVariants(normalizeRarisimoText(ans.label)),
@@ -400,9 +427,40 @@ export function matchRarisimoAnswer(
           answer: ans,
           autoCorrected: diffLabel,
           correctedFrom: diffLabel ? trimmed : undefined,
+          validationSource: 'LOCAL',
+          interpretedEntity: ans.label,
+          recognizedAliases: ans.aliases,
+          confidence: 1,
+          scoringVersion: RARISIMO_SCORING_VERSION,
         };
       }
     }
+    if (collapsedInput !== normInput) {
+      const canonCollapsed = new Set<string>(
+        Array.from(canonVariants).map((cv) => collapseAccidentalRepeats(cv)),
+      );
+      if (canonCollapsed.has(collapsedInput)) {
+        return {
+          status: 'VALID',
+          answer: ans,
+          autoCorrected: true,
+          correctedFrom: trimmed,
+          validationSource: 'LOCAL',
+          interpretedEntity: ans.label,
+          recognizedAliases: ans.aliases,
+          confidence: 0.96,
+          scoringVersion: RARISIMO_SCORING_VERSION,
+        };
+      }
+    }
+  }
+
+  // 2b. Context-sensitive semantic concept & cross-language resolution
+  // (e.g. "pantera negra" -> African melanistic leopard vs American melanistic jaguar;
+  //  "freidora de aire" / "freidora sin aceite" / "air fryer"; wrong-continent checks)
+  const semantic = resolveSemanticConcept(question, trimmed);
+  if (semantic) {
+    return semantic;
   }
 
   // 3. Conservative fuzzy matching (Damerau-Levenshtein) with strict ambiguity & confusable guardrails
@@ -538,12 +596,15 @@ export function matchRarisimoAnswer(
       status: 'INVALID',
       autoCorrected: false,
       reason: 'Esa respuesta no cumple la pregunta. ¡Prueba otra!',
+      validationSource: 'LOCAL',
     };
   }
 
   return {
     status: 'UNVERIFIED',
     autoCorrected: false,
-    reason: 'No hemos podido comprobarla. Prueba otra o solicita revisión.',
+    reason: 'Estamos comprobando tu respuesta.',
+    provisionalAllowed: true,
+    scoringVersion: RARISIMO_SCORING_VERSION,
   };
 }

@@ -344,7 +344,14 @@ async function runTests() {
     const violatesLetter = !!letterRule && letterRule[1].toUpperCase() !== 'Z';
     const expectedMissStatus =
       qRec.isCompleteUniverse || violatesLetter ? 'INVALID' : 'UNVERIFIED';
-    assert.equal(fbState.pendingFeedback?.status, expectedMissStatus, `Expected ${expectedMissStatus} for ${qRec.configKey}`);
+    if (active1.aiValidationEnabled) {
+      assert.ok(
+        fbState.pendingFeedback?.status === 'INVALID' || fbState.pendingFeedback?.status === 'UNVERIFIED',
+        `Expected INVALID or UNVERIFIED for ${qRec.configKey} with AI active, got ${fbState.pendingFeedback?.status}`,
+      );
+    } else {
+      assert.equal(fbState.pendingFeedback?.status, expectedMissStatus, `Expected ${expectedMissStatus} for ${qRec.configKey}`);
+    }
     const fbReasonLower = (fbState.pendingFeedback?.reason ?? '').toLowerCase();
     assert.ok(
       !fbReasonLower.includes('wikidata') && !fbReasonLower.includes('catálogo curado') && !fbReasonLower.includes('sitelink'),

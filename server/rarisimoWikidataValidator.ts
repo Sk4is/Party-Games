@@ -6,6 +6,8 @@ import {
   type RarisimoTierId,
 } from '../src/types/rarisimo';
 import { getCanonicalLetter, normalizeRarisimoText, stripLeadingArticle } from '../src/data/rarisimo/matcher';
+import { RARISIMO_SCORING_VERSION } from '../src/data/rarisimo/constraints';
+import { calibrateTierFromSitelinks } from './rarisimoScoring';
 
 const WIKIDATA_API = 'https://www.wikidata.org/w/api.php';
 const USER_AGENT = 'FAM2PLAY-Rarisimo/2.0 (party trivia validation; contact: app@fam2play.local)';
@@ -38,20 +40,7 @@ function getCache(key: string): RarisimoMatchResult | null {
   return entry.result;
 }
 
-/**
- * Calibrated, defensible rarity scoring for dynamically verified entities
- * using Wikimedia sitelinks count as an objective cross-language familiarity proxy.
- *
- * IMPORTANT: Never awards 100 pts (RARÍSIMO) simply because an entity was missing
- * from the local catalog — 100 pts remains reserved for editorially calibrated jewels.
- */
-export function calibrateTierFromSitelinks(sitelinksCount: number): RarisimoTierId {
-  if (sitelinksCount >= 95) return 'EVIDENTE';
-  if (sitelinksCount >= 55) return 'CONOCIDA';
-  if (sitelinksCount >= 28) return 'CURIOSA';
-  if (sitelinksCount >= 14) return 'INUSUAL';
-  return 'EXTRAORDINARIA';
-}
+export { calibrateTierFromSitelinks };
 
 interface WikidataEntity {
   id: string;
@@ -569,7 +558,24 @@ function verifyEntityAgainstQuestion(entity: WikidataEntity, question: RarisimoQ
     }
 
     if (tpl === 'ani_letter') {
-      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal verificado en Wikidata' };
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal' };
+    }
+
+    if (tpl === 'ani_continent') {
+      const habitatTerms: Record<string, RegExp> = {
+        africa: /(áfrica|africa|africano|african|sabana|savanna|sáhara|sahara|madagascar|congo|kalahari|serengueti)/i,
+        america: /(américa|america|americano|american|neotropical|amazonas|amazon|andes|patagonia|mexico|brasil|brazil|peru|canadá|canada)/i,
+        asia: /(asia|asiático|asian|india|china|siberia|himalaya|borneo|sumatra|japón|japan)/i,
+        europa: /(europa|europe|europeo|european|ibérico|iberico|alpes|alps|mediterráneo|mediterranean)/i,
+        oceania: /(oceanía|oceania|australia|australian|nueva zelanda|new zealand|tasmania|marsupial)/i,
+        oceano: /(marino|marine|océano|ocean|cetáceo|cetacean|pinniped|pinnípedo|pelágico|pelagic|sea|whale|dolphin|shark|tiburón|foca|morsa)/i,
+      };
+      const rx = habitatTerms[subKey];
+      if (rx && rx.test(desc)) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal verificado por hábitat' };
+      }
+      // Do NOT reject animals simply because Wikidata description omits continent!
+      return { outcome: 'SKIP' };
     }
   }
 
@@ -684,6 +690,46 @@ function verifyEntityAgainstQuestion(entity: WikidataEntity, question: RarisimoQ
     return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Criatura mitológica' };
   }
 
+  // ---------- EVERYDAY & KITCHEN OBJECTS (Previously completely missing!) ----------
+  if (tpl === 'gen_object_property' || tpl === 'gen_object_letter') {
+    const isObjectType =
+      /\b(electrodoméstico|appliance|utensilio|utensil|herramienta|tool|recipiente|container|cookware|kitchenware|menaje|cuchillo|knife|olla|pot|sartén|pan|freidora|fryer|batidora|blender|mixer|horno|oven|tostadora|toaster|cafetera|coffee maker|nevera|refrigerator|tableware|vajilla|cubertería|cutlery|dispositivo|device|instrumento de|furniture|mueble|objeto|object|stationery|papelería)\b/i.test(
+        desc,
+      );
+    if (!isObjectType) return { outcome: 'SKIP' };
+
+    if (tpl === 'gen_object_property' && subKey === 'cocina') {
+      const isKitchenSpecific =
+        /\b(cocina|kitchen|cook|cooking|culinar|hornear|baking|freír|fry|fryer|freidora|alimento|food|café|coffee|té|tea|mesa|tableware|cutlery|cubertería|vajilla|electrodoméstico|appliance|utensilio)\b/i.test(
+          desc,
+        );
+      if (isKitchenSpecific) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Objeto o electrodoméstico de cocina' };
+      }
+      return { outcome: 'SKIP' };
+    }
+    if (tpl === 'gen_object_property' && subKey === 'oficina') {
+      const isOffice = /\b(oficina|office|escritorio|desk|papelería|stationery|escribir|writing|papel|paper|ordenador|computer)\b/i.test(desc);
+      if (isOffice) return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Objeto de oficina' };
+      return { outcome: 'SKIP' };
+    }
+    if (tpl === 'gen_object_letter') {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Objeto cotidiano' };
+    }
+    return { outcome: 'SKIP' };
+  }
+
+  // ---------- OPEN TECHNOLOGY & LETTER TEMPLATES ----------
+  if ((tpl === 'tec_kind' || tpl === 'tec_letter') && /\b(software|hardware|dispositivo|device|protocolo|protocol|computadora|computer|red|network|sistema operativo|operating system|tecnología|technology|app|aplicación|navegador|browser)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Tecnología' };
+  }
+  if (tpl === 'mus_instrument_letter' && (isTypeMatch(entity, INSTRUMENT_TYPES) || desc.includes('instrumento musical') || desc.includes('musical instrument'))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Instrumento musical' };
+  }
+  if (tpl === 'sci_element_letter' && /\b(elemento químico|chemical element)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Elemento químico' };
+  }
+
   return { outcome: 'SKIP' };
 }
 
@@ -729,7 +775,9 @@ export async function validateOpenAnswerWithWikidata(
       const res: RarisimoMatchResult = {
         status: 'UNVERIFIED',
         autoCorrected: false,
-        reason: 'No hemos podido comprobarla. Prueba otra o solicita revisión.',
+        reason: 'Estamos comprobando tu respuesta.',
+        provisionalAllowed: true,
+        scoringVersion: RARISIMO_SCORING_VERSION,
       };
       setCache(cacheKey, res);
       return res;
@@ -806,7 +854,9 @@ export async function validateOpenAnswerWithWikidata(
     const res: RarisimoMatchResult = {
       status: 'UNVERIFIED',
       autoCorrected: false,
-      reason: 'No hemos podido comprobarla. Prueba otra o solicita revisión.',
+      reason: 'Estamos comprobando tu respuesta.',
+      provisionalAllowed: true,
+      scoringVersion: RARISIMO_SCORING_VERSION,
     };
     setCache(cacheKey, res);
     return res;
@@ -814,7 +864,9 @@ export async function validateOpenAnswerWithWikidata(
     return {
       status: 'UNVERIFIED',
       autoCorrected: false,
-      reason: 'No hemos podido comprobarla. Prueba otra o solicita revisión.',
+      reason: 'Estamos comprobando tu respuesta.',
+      provisionalAllowed: true,
+      scoringVersion: RARISIMO_SCORING_VERSION,
     };
   }
 }

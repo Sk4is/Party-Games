@@ -56,6 +56,8 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
     updateConfig,
     startGame,
     submitAnswer,
+    submitProvisional,
+    hostReviewAnswer,
     confirmClarification,
     cancelClarification,
     reportMissingAnswer,
@@ -232,6 +234,7 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
               onFocusPlayer={handleFocusPlayer}
               onKeyboardOffsetChange={setKeyboardOffsetPx}
               onSubmitAnswer={submitAnswer}
+              onSubmitProvisional={submitProvisional}
               onConfirmClarification={confirmClarification}
               onCancelClarification={cancelClarification}
               onReportMissingAnswer={reportMissingAnswer}
@@ -246,6 +249,7 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
               playerId={playerId}
               peekTower={peekTower}
               onTogglePeekTower={handleTogglePeekTower}
+              onHostReviewAnswer={hostReviewAnswer}
               onNextRound={nextRound}
               onSkipReveal={skipReveal}
             />

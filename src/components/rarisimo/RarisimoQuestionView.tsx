@@ -27,6 +27,7 @@ interface RarisimoQuestionViewProps {
   onFocusPlayer: (playerId: string) => void;
   onKeyboardOffsetChange?: (offsetPx: number) => void;
   onSubmitAnswer: (text: string) => void;
+  onSubmitProvisional?: (text: string) => void;
   onConfirmClarification: (answerId: string) => void;
   onCancelClarification: () => void;
   onReportMissingAnswer: (text: string) => void;
@@ -42,6 +43,7 @@ export const RarisimoQuestionView: React.FC<RarisimoQuestionViewProps> = ({
   onFocusPlayer,
   onKeyboardOffsetChange,
   onSubmitAnswer,
+  onSubmitProvisional,
   onConfirmClarification,
   onCancelClarification,
   onReportMissingAnswer,
@@ -221,11 +223,11 @@ export const RarisimoQuestionView: React.FC<RarisimoQuestionViewProps> = ({
         style={{ bottom: `${keyboardOffsetPx}px` }}
       >
         <div className="pointer-events-auto w-full max-w-2xl space-y-2">
-          {/* Friendly Checking Indicator (NEVER says "Wikidata"!) */}
+          {/* Friendly Checking Indicator (ZERO technical jargon!) */}
           {isValidating && (
             <div className="rounded-2xl border border-violet-300/50 bg-[#12072b]/88 backdrop-blur-xl px-4 py-2 flex items-center gap-2.5 text-xs sm:text-sm font-bold text-violet-100 shadow-xl">
               <Loader2 className="w-4 h-4 text-fuchsia-300 animate-spin shrink-0" />
-              <span>Comprobando respuesta…</span>
+              <span>Estamos comprobando tu respuesta.</span>
             </div>
           )}
 
@@ -234,7 +236,7 @@ export const RarisimoQuestionView: React.FC<RarisimoQuestionViewProps> = ({
             <div className="rounded-2xl border border-amber-300/60 bg-[#1b0e04]/90 backdrop-blur-xl px-3.5 py-2.5 shadow-xl space-y-2">
               <div className="text-xs font-extrabold text-amber-200 flex items-center gap-1.5">
                 <AlertCircle className="w-4 h-4 text-amber-300 shrink-0" />
-                <span>{feedback.reason}</span>
+                <span>{feedback.reason || '¿Querías decir...?'}</span>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {feedback.candidates.slice(0, 3).map((cand) => (
@@ -258,21 +260,32 @@ export const RarisimoQuestionView: React.FC<RarisimoQuestionViewProps> = ({
             </div>
           )}
 
-          {/* Friendly Unable-to-Verify Banner (zero technical wording) */}
+          {/* Unresolved but plausible answer -> allow provisional submission instead of unfair 0 m! */}
           {!submitted && feedback?.status === 'UNVERIFIED' && (
-            <div className="rounded-2xl border border-sky-300/50 bg-[#07182c]/90 backdrop-blur-xl px-3.5 py-2 flex items-center justify-between gap-2.5 shadow-xl">
+            <div className="rounded-2xl border border-sky-300/55 bg-[#07182c]/92 backdrop-blur-xl px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-xl">
               <span className="text-xs font-bold text-sky-100 leading-snug">
-                No hemos podido comprobarla. Prueba otra o solicita revisión.
+                {feedback.reason || 'Estamos comprobando tu respuesta.'} Puedes probar otra o enviarla para revisión.
               </span>
-              <button
-                type="button"
-                disabled={reportedText === feedback.rawText}
-                onClick={handleReport}
-                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-500/25 hover:bg-sky-500/40 border border-sky-300/40 disabled:opacity-50 text-[11px] font-bold text-white cursor-pointer"
-              >
-                <Flag className="w-3 h-3 text-amber-300" />
-                {reportedText === feedback.rawText ? 'Enviada' : 'Revisar'}
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {feedback.provisionalAllowed !== false && onSubmitProvisional && (
+                  <button
+                    type="button"
+                    onClick={() => onSubmitProvisional(feedback.rawText)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-slate-950 text-[11px] font-black cursor-pointer"
+                  >
+                    Enviar para revisión
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={reportedText === feedback.rawText}
+                  onClick={handleReport}
+                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-50 text-[11px] font-bold text-white cursor-pointer"
+                >
+                  <Flag className="w-3 h-3 text-amber-300" />
+                  {reportedText === feedback.rawText ? 'Enviada' : 'Avisar'}
+                </button>
+              </div>
             </div>
           )}
 
@@ -309,15 +322,27 @@ export const RarisimoQuestionView: React.FC<RarisimoQuestionViewProps> = ({
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-9 h-9 rounded-xl bg-emerald-500/25 border border-emerald-300/50 flex items-center justify-center shrink-0">
-                  <Lock className="w-4 h-4 text-emerald-300" />
+                <span
+                  className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
+                    submitted.provisional
+                      ? 'bg-sky-500/25 border-sky-300/50'
+                      : 'bg-emerald-500/25 border-emerald-300/50'
+                  }`}
+                >
+                  <Lock className={`w-4 h-4 ${submitted.provisional ? 'text-sky-300' : 'text-emerald-300'}`} />
                 </span>
                 <div className="min-w-0">
-                  <div className="text-[11px] font-black uppercase tracking-wider text-emerald-300 flex items-center gap-1">
+                  <div
+                    className={`text-[11px] font-black uppercase tracking-wider flex items-center gap-1 ${
+                      submitted.provisional ? 'text-sky-300' : 'text-emerald-300'
+                    }`}
+                  >
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    {submitted.autoCorrected
+                    {submitted.provisional
+                      ? 'Guardada para revisión'
+                      : submitted.autoCorrected
                       ? `Entendido como: ${submitted.acceptedLabel}`
-                      : '¡Correcto!'}
+                      : '¡Correcto! Respuesta registrada.'}
                   </div>
                   <div className="text-sm sm:text-base font-black text-white truncate">
                     {submitted.acceptedLabel}
