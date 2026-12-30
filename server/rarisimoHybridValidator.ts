@@ -7,6 +7,7 @@ import {
   stripLeadingArticle,
 } from '../src/data/rarisimo/matcher';
 import {
+  validateOpenAnswerWithWikidata,
   validateOpenAnswerWithWikidataDetailed,
 } from './rarisimoWikidataValidator';
 import {
@@ -89,7 +90,7 @@ export async function validateAnswerHybrid(
   const trimmed = String(rawInput || '').trim().slice(0, 80);
   const normAnswer = normalizeRarisimoText(trimmed);
   const constraints = deriveQuestionConstraints(question);
-  const constraintList = constraints.requiredConditions;
+  const constraintList = constraints.requiredAttributes;
 
   const emitTelemetry = (
     res: RarisimoMatchResult,
@@ -103,7 +104,7 @@ export async function validateAnswerHybrid(
       configKey: question.configKey,
       templateId: question.templateId,
       category: question.category,
-      targetEntityType: constraints.targetEntityType,
+      targetEntityType: constraints.entityType,
       constraints: constraintList,
       normalizedAnswer: normAnswer,
       entityResolution: res.interpretedEntity ?? res.answer?.label ?? null,

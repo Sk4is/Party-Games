@@ -4,7 +4,6 @@ import path from 'path';
 import fs from 'fs';
 import dotenv from 'dotenv';
 import { GoogleGenAI, Type } from '@google/genai';
-import { createServer as createViteServer } from 'vite';
 import spanishWordsRaw from 'an-array-of-spanish-words';
 import { PinturilloServer } from './server/pinturilloGameServer';
 import { PartyGameServer } from './server/partyGameServer';
@@ -72,14 +71,29 @@ const defaultAllowedOrigins = [
 
 const allowedOriginsSet = new Set([...defaultAllowedOrigins, ...customOrigins]);
 
-function isOriginAllowed(origin: string | undefined): boolean {
+function getRequestHost(headers: { host?: string; 'x-forwarded-host'?: string | string[] }): string {
+  const fwd = headers['x-forwarded-host'];
+  const raw = Array.isArray(fwd) ? fwd[0] : fwd;
+  if (raw) {
+    return raw.split(',')[0].trim().toLowerCase();
+  }
+  return (headers.host || '').trim().toLowerCase();
+}
+
+function isOriginAllowed(origin: string | undefined, requestHost?: string): boolean {
   if (!origin) return true; // Server-to-server, curl, health checks, direct connections
   if (allowedOriginsSet.has(origin)) return true;
   if (allowedOriginsSet.has('*')) return true;
 
   try {
     const parsed = new URL(origin);
-    const hostname = parsed.hostname;
+    const hostname = parsed.hostname.toLowerCase();
+    const originHost = parsed.host.toLowerCase();
+
+    // Always allow true same-origin requests on any published or custom domain
+    if (requestHost && (originHost === requestHost || hostname === requestHost.split(':')[0])) {
+      return true;
+    }
 
     // Allow localhost and local loopback IPs on any port
     if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '0.0.0.0') {
@@ -91,8 +105,12 @@ function isOriginAllowed(origin: string | undefined): boolean {
       return true;
     }
 
-    // Allow Google Cloud / AI Studio preview iframe origins
-    if (hostname.endsWith('.googleusercontent.com') || hostname.endsWith('.run.app')) {
+    // Allow Google Cloud / AI Studio preview & published origins
+    if (
+      hostname.endsWith('.googleusercontent.com') ||
+      hostname.endsWith('.run.app') ||
+      hostname.endsWith('.ai.studio')
+    ) {
       return true;
     }
   } catch {
@@ -105,7 +123,7 @@ function isOriginAllowed(origin: string | undefined): boolean {
 // CORS middleware
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  if (origin && isOriginAllowed(origin)) {
+  if (origin && isOriginAllowed(origin, getRequestHost(req.headers))) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS, PATCH');
@@ -628,8 +646,18 @@ async function startServer() {
   });
 
   const httpServer = http.createServer(app);
+  const distPath = fs.existsSync(path.join(process.cwd(), 'dist', 'index.html'))
+    ? path.join(process.cwd(), 'dist')
+    : (typeof __dirname !== 'undefined' ? __dirname : path.join(process.cwd(), 'dist'));
+  const isRunningBuiltBundle =
+    (typeof __filename !== 'undefined' && __filename.endsWith('.cjs')) ||
+    Boolean(process.argv[1] && process.argv[1].endsWith('.cjs'));
+  const isProduction =
+    process.env.NODE_ENV === 'production' ||
+    (isRunningBuiltBundle && fs.existsSync(path.join(distPath, 'index.html')));
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (!isProduction) {
+    const { createServer: createViteServer } = await import('vite');
     vite = await createViteServer({
       server: {
         middlewareMode: true,
@@ -641,10 +669,18 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = fs.existsSync(path.join(process.cwd(), 'dist', 'index.html'))
-      ? path.join(process.cwd(), 'dist')
-      : (typeof __dirname !== 'undefined' ? __dirname : path.join(process.cwd(), 'dist'));
     app.use(express.static(distPath));
+
+    // Return proper 404s for unknown API routes and missing assets instead of HTML fallback
+    app.use('/api', (req, res) => {
+      console.warn(`[API 404] ${req.method} ${req.originalUrl}`);
+      res.status(404).json({ error: 'API endpoint not found', path: req.originalUrl });
+    });
+    app.use('/assets', (req, res) => {
+      console.warn(`[Asset 404] ${req.originalUrl}`);
+      res.status(404).type('text/plain').send('Asset not found');
+    });
+
     app.get('*', (req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
@@ -663,8 +699,9 @@ async function startServer() {
     }
 
     const origin = request.headers.origin;
-    if (origin && !isOriginAllowed(origin)) {
-      console.warn(`[WebSocket Upgrade] Rejected forbidden origin: ${origin}`);
+    const requestHost = getRequestHost(request.headers);
+    if (origin && !isOriginAllowed(origin, requestHost)) {
+      console.warn(`[WebSocket Upgrade] Rejected forbidden origin: ${origin} (host: ${requestHost}, url: ${request.url})`);
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();
       return;
@@ -734,12 +771,13 @@ async function startServer() {
         partyGameServer.wss.emit('connection', ws, request);
       });
     } else {
+      console.warn(`[WebSocket Upgrade] Unknown or unavailable path: ${pathname}`);
       socket.destroy();
     }
   });
 
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Server running on http://0.0.0.0:${PORT}`);
+    console.log(`Server running on http://0.0.0.0:${PORT} (mode=${isProduction ? 'production' : 'development'})`);
   });
 }
 

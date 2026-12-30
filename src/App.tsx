@@ -10,23 +10,125 @@ import { sessionRecovery } from './services/sessionRecovery';
 import { BackendConnectingModal } from './components/common/BackendConnectingModal';
 import { ConnectionStatusBanner } from './components/common/ConnectionStatusBanner';
 
-const PlayerSetup = lazy(() => import('./components/PlayerSetup').then((m) => ({ default: m.PlayerSetup })));
-const LaBombaGame = lazy(() => import('./components/LaBombaGame').then((m) => ({ default: m.LaBombaGame })));
-const BombaOnlineContainer = lazy(() => import('./components/bomba/BombaOnlineContainer').then((m) => ({ default: m.BombaOnlineContainer })));
-const LaPeorRespuestaSetup = lazy(() => import('./components/LaPeorRespuestaSetup').then((m) => ({ default: m.LaPeorRespuestaSetup })));
-const LaPeorRespuestaGame = lazy(() => import('./components/LaPeorRespuestaGame').then((m) => ({ default: m.LaPeorRespuestaGame })));
-const LPROnlineContainer = lazy(() => import('./components/lpr/LPROnlineContainer').then((m) => ({ default: m.LPROnlineContainer })));
-const PinturilloGame = lazy(() => import('./components/pinturillo/PinturilloGame').then((m) => ({ default: m.PinturilloGame })));
-const PalabraSecretaGame = lazy(() => import('./components/palabra-secreta/PalabraSecretaGame').then((m) => ({ default: m.PalabraSecretaGame })));
-const CodigoRojoGame = lazy(() => import('./components/codigo-rojo/CodigoRojoGame').then((m) => ({ default: m.CodigoRojoGame })));
-const CoartadaGame = lazy(() => import('./components/coartada/CoartadaGame').then((m) => ({ default: m.CoartadaGame })));
-const EntreToposGame = lazy(() => import('./components/entre-topos/EntreToposGame').then((m) => ({ default: m.EntreToposGame })));
-const CantinaGame = lazy(() => import('./components/cantina/CantinaGame').then((m) => ({ default: m.CantinaGame })));
-const LaCriptaGame = lazy(() => import('./components/la-cripta/LaCriptaGame').then((m) => ({ default: m.LaCriptaGame })));
-const UnoSobraGame = lazy(() => import('./components/uno-sobra/UnoSobraGame').then((m) => ({ default: m.UnoSobraGame })));
-const AdivinaComoPuedasGame = lazy(() => import('./components/adivina-como-puedas/AdivinaComoPuedasGame').then((m) => ({ default: m.AdivinaComoPuedasGame })));
-const Top5ImposibleGame = lazy(() => import('./components/top5-imposible/Top5ImposibleGame').then((m) => ({ default: m.Top5ImposibleGame })));
-const RarisimoGame = lazy(() => import('./components/rarisimo/RarisimoGame').then((m) => ({ default: m.RarisimoGame })));
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  label: string,
+  loader: () => Promise<{ default: T }>
+) {
+  return lazy(async () => {
+    try {
+      return await loader();
+    } catch (firstError) {
+      console.warn(`[FAM2PLAY] Retrying lazy load for ${label}...`, firstError);
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      try {
+        return await loader();
+      } catch (secondError) {
+        console.error(`[FAM2PLAY] Failed to load module ${label}:`, secondError);
+        throw secondError;
+      }
+    }
+  });
+}
+
+interface GameErrorBoundaryState {
+  hasError: boolean;
+  errorMessage: string;
+}
+
+interface GameErrorBoundaryProps {
+  viewKey: string;
+  onBackToMenu: () => void;
+  children: React.ReactNode;
+}
+
+class GameErrorBoundary extends React.Component<
+  GameErrorBoundaryProps,
+  GameErrorBoundaryState
+> {
+  declare props: GameErrorBoundaryProps;
+  declare setState: (
+    nextState: Partial<GameErrorBoundaryState>
+  ) => void;
+  state: GameErrorBoundaryState = { hasError: false, errorMessage: '' };
+
+  static getDerivedStateFromError(error: Error): GameErrorBoundaryState {
+    return {
+      hasError: true,
+      errorMessage: error?.message || 'Error inesperado al cargar el juego.',
+    };
+  }
+
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    console.error(`[FAM2PLAY][ErrorBoundary] Failed rendering view "${this.props.viewKey}":`, error, info.componentStack);
+  }
+
+  componentDidUpdate(prevProps: { viewKey: string }) {
+    if (prevProps.viewKey !== this.props.viewKey && this.state.hasError) {
+      this.setState({ hasError: false, errorMessage: '' });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen flex flex-col items-center justify-center bg-slate-950 text-white p-6 text-center gap-4">
+          <h2 className="font-display text-3xl text-rose-400">No se pudo cargar el juego</h2>
+          <p className="text-sm text-slate-300 max-w-md">
+            Ocurrió un problema al abrir este juego en el navegador. Puedes reintentar o recargar la página para obtener la última versión.
+          </p>
+          <p className="text-xs font-mono text-slate-500 max-w-md break-words">
+            {this.state.errorMessage}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false, errorMessage: '' })}
+              className="min-h-[44px] px-5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm cursor-pointer"
+            >
+              Reintentar
+            </button>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="min-h-[44px] px-5 rounded-2xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-sm cursor-pointer border border-slate-700"
+            >
+              Recargar página
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ hasError: false, errorMessage: '' });
+                this.props.onBackToMenu();
+              }}
+              className="min-h-[44px] px-5 rounded-2xl bg-transparent hover:bg-slate-900 text-slate-300 font-bold text-sm cursor-pointer border border-slate-700"
+            >
+              Volver al menú
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+const PlayerSetup = lazyWithRetry('PlayerSetup', () => import('./components/PlayerSetup').then((m) => ({ default: m.PlayerSetup })));
+const LaBombaGame = lazyWithRetry('LaBombaGame', () => import('./components/LaBombaGame').then((m) => ({ default: m.LaBombaGame })));
+const BombaOnlineContainer = lazyWithRetry('BombaOnlineContainer', () => import('./components/bomba/BombaOnlineContainer').then((m) => ({ default: m.BombaOnlineContainer })));
+const LaPeorRespuestaSetup = lazyWithRetry('LaPeorRespuestaSetup', () => import('./components/LaPeorRespuestaSetup').then((m) => ({ default: m.LaPeorRespuestaSetup })));
+const LaPeorRespuestaGame = lazyWithRetry('LaPeorRespuestaGame', () => import('./components/LaPeorRespuestaGame').then((m) => ({ default: m.LaPeorRespuestaGame })));
+const LPROnlineContainer = lazyWithRetry('LPROnlineContainer', () => import('./components/lpr/LPROnlineContainer').then((m) => ({ default: m.LPROnlineContainer })));
+const PinturilloGame = lazyWithRetry('PinturilloGame', () => import('./components/pinturillo/PinturilloGame').then((m) => ({ default: m.PinturilloGame })));
+const PalabraSecretaGame = lazyWithRetry('PalabraSecretaGame', () => import('./components/palabra-secreta/PalabraSecretaGame').then((m) => ({ default: m.PalabraSecretaGame })));
+const CodigoRojoGame = lazyWithRetry('CodigoRojoGame', () => import('./components/codigo-rojo/CodigoRojoGame').then((m) => ({ default: m.CodigoRojoGame })));
+const CoartadaGame = lazyWithRetry('CoartadaGame', () => import('./components/coartada/CoartadaGame').then((m) => ({ default: m.CoartadaGame })));
+const EntreToposGame = lazyWithRetry('EntreToposGame', () => import('./components/entre-topos/EntreToposGame').then((m) => ({ default: m.EntreToposGame })));
+const CantinaGame = lazyWithRetry('CantinaGame', () => import('./components/cantina/CantinaGame').then((m) => ({ default: m.CantinaGame })));
+const LaCriptaGame = lazyWithRetry('LaCriptaGame', () => import('./components/la-cripta/LaCriptaGame').then((m) => ({ default: m.LaCriptaGame })));
+const UnoSobraGame = lazyWithRetry('UnoSobraGame', () => import('./components/uno-sobra/UnoSobraGame').then((m) => ({ default: m.UnoSobraGame })));
+const AdivinaComoPuedasGame = lazyWithRetry('AdivinaComoPuedasGame', () => import('./components/adivina-como-puedas/AdivinaComoPuedasGame').then((m) => ({ default: m.AdivinaComoPuedasGame })));
+const Top5ImposibleGame = lazyWithRetry('Top5ImposibleGame', () => import('./components/top5-imposible/Top5ImposibleGame').then((m) => ({ default: m.Top5ImposibleGame })));
+const RarisimoGame = lazyWithRetry('RarisimoGame', () => import('./components/rarisimo/RarisimoGame').then((m) => ({ default: m.RarisimoGame })));
 
 const GameLoadingFallback: React.FC = () => (
   <div className="min-h-screen flex flex-col items-center justify-center bg-[#040716] text-slate-200 gap-3 px-6">
@@ -269,6 +371,7 @@ export default function App() {
         <MainMenu onSelectGame={handleSelectGame} />
       )}
 
+      <GameErrorBoundary viewKey={currentView} onBackToMenu={handleBackToMenu}>
       <Suspense fallback={<GameLoadingFallback />}>
       {/* 1. LA BOMBA (ONLINE MULTIPLAYER) */}
       {currentView === 'BOMBA_ONLINE' && (
@@ -443,6 +546,7 @@ export default function App() {
         />
       )}
       </Suspense>
+      </GameErrorBoundary>
     </div>
   );
 }
