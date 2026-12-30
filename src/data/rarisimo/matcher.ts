@@ -201,8 +201,19 @@ function expandVariants(norm: string): string[] {
     const last = parts[parts.length - 1];
     const sing = toSingular(last);
     if (sing !== last) {
-      parts[parts.length - 1] = sing;
-      set.add(parts.join(' '));
+      const next = [...parts];
+      next[next.length - 1] = sing;
+      set.add(next.join(' '));
+    }
+    // General Spanish/Latin taxon/noun ending equivalence (e.g. "nautilo" <-> "nautilus", "eucalipto" <-> "eucalyptus")
+    if (last.length >= 6 && last.endsWith('o')) {
+      const next = [...parts];
+      next[next.length - 1] = `${last.slice(0, -1)}us`;
+      set.add(next.join(' '));
+    } else if (last.length >= 7 && last.endsWith('us')) {
+      const next = [...parts];
+      next[next.length - 1] = `${last.slice(0, -2)}o`;
+      set.add(next.join(' '));
     }
   }
 
@@ -461,6 +472,39 @@ export function matchRarisimoAnswer(
   const semantic = resolveSemanticConcept(question, trimmed);
   if (semantic) {
     return semantic;
+  }
+
+  // 2c. Safe Spanish preposition omission match (e.g. "Lago Como" -> "Lago de Como",
+  // "Puente Brooklyn" -> "Puente de Brooklyn"). Only auto-accepts when a UNIQUE canonical
+  // answer matches identically once harmless prepositions/connectors are removed.
+  const stripPrepositions = (s: string) =>
+    stripLeadingArticle(s)
+      .replace(/\b(de|del|la|el|los|las|en|al|of|the)\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const prepStrippedInput = stripPrepositions(normInput);
+  if (prepStrippedInput.length >= 4) {
+    const prepHits: RarisimoAnswerOption[] = [];
+    for (const ans of question.answers) {
+      const forms = [ans.label, ...ans.aliases].map((f) => stripPrepositions(normalizeRarisimoText(f)));
+      if (forms.includes(prepStrippedInput)) {
+        prepHits.push(ans);
+      }
+    }
+    if (prepHits.length === 1) {
+      const ans = prepHits[0];
+      return {
+        status: 'VALID',
+        answer: ans,
+        autoCorrected: true,
+        correctedFrom: trimmed,
+        validationSource: 'LOCAL',
+        interpretedEntity: ans.label,
+        recognizedAliases: ans.aliases,
+        confidence: 0.98,
+        scoringVersion: RARISIMO_SCORING_VERSION,
+      };
+    }
   }
 
   // 3. Conservative fuzzy matching (Damerau-Levenshtein) with strict ambiguity & confusable guardrails

@@ -23,8 +23,11 @@ interface CacheEntry {
 const validationCache = new Map<string, CacheEntry>();
 const inflightValidations = new Map<string, Promise<RarisimoMatchResult>>();
 
-const MAX_CONCURRENT_FETCHES = 6;
+const MAX_CONCURRENT_FETCHES = 2;
+const MIN_FETCH_GAP_MS = 180;
 let activeFetches = 0;
+let lastFetchStartAt = 0;
+let rateLimitCooldownUntil = 0;
 const fetchWaiters: Array<() => void> = [];
 
 async function withConcurrencyLimit<T>(fn: () => Promise<T>): Promise<T> {
@@ -33,6 +36,14 @@ async function withConcurrencyLimit<T>(fn: () => Promise<T>): Promise<T> {
   }
   activeFetches++;
   try {
+    const now = Date.now();
+    const waitCooldown = Math.max(0, rateLimitCooldownUntil - now);
+    const waitGap = Math.max(0, lastFetchStartAt + MIN_FETCH_GAP_MS - now);
+    const delay = Math.max(waitCooldown, waitGap);
+    if (delay > 0) {
+      await new Promise((r) => setTimeout(r, delay));
+    }
+    lastFetchStartAt = Date.now();
     return await fn();
   } finally {
     activeFetches--;
@@ -116,7 +127,18 @@ function getCombinedDescription(entity: WikidataEntity): string {
   return `${es} | ${en}`.toLowerCase();
 }
 
-async function fetchJsonWithTimeout(url: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<any | null> {
+interface FetchStats {
+  timedOut: boolean;
+  httpError: boolean;
+  rateLimited: boolean;
+}
+
+async function fetchJsonWithTimeout(
+  url: string,
+  timeoutMs = FETCH_TIMEOUT_MS,
+  stats?: FetchStats,
+  attempt = 0,
+): Promise<any | null> {
   return withConcurrencyLimit(async () => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -125,9 +147,32 @@ async function fetchJsonWithTimeout(url: string, timeoutMs = FETCH_TIMEOUT_MS): 
         signal: controller.signal,
         headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
       });
-      if (!res.ok) return null;
+      if (res.status === 429 || res.status === 503) {
+        if (stats) {
+          stats.httpError = true;
+          if (res.status === 429) stats.rateLimited = true;
+        }
+        rateLimitCooldownUntil = Math.max(rateLimitCooldownUntil, Date.now() + 900);
+        if (attempt < 1) {
+          clearTimeout(timer);
+          await new Promise((r) => setTimeout(r, 950 + Math.random() * 350));
+          return await fetchJsonWithTimeout(url, timeoutMs, stats, attempt + 1);
+        }
+        return null;
+      }
+      if (!res.ok) {
+        if (stats && res.status >= 500) stats.httpError = true;
+        return null;
+      }
       return await res.json();
-    } catch {
+    } catch (err: any) {
+      if (stats) {
+        if (err?.name === 'AbortError' || controller.signal.aborted) {
+          stats.timedOut = true;
+        } else {
+          stats.httpError = true;
+        }
+      }
       return null;
     } finally {
       clearTimeout(timer);
@@ -135,7 +180,7 @@ async function fetchJsonWithTimeout(url: string, timeoutMs = FETCH_TIMEOUT_MS): 
   });
 }
 
-async function searchWikidataEntities(query: string, lang: 'es' | 'en'): Promise<string[]> {
+async function searchWikidataEntities(query: string, lang: 'es' | 'en', stats?: FetchStats): Promise<string[]> {
   const params = new URLSearchParams({
     action: 'wbsearchentities',
     search: query,
@@ -145,34 +190,35 @@ async function searchWikidataEntities(query: string, lang: 'es' | 'en'): Promise
     limit: '5',
     format: 'json',
   });
-  const data = await fetchJsonWithTimeout(`${WIKIDATA_API}?${params.toString()}`);
+  const data = await fetchJsonWithTimeout(`${WIKIDATA_API}?${params.toString()}`, FETCH_TIMEOUT_MS, stats);
   if (!data || !Array.isArray(data.search)) return [];
   return data.search
     .map((item: any) => item?.id)
     .filter((id: unknown): id is string => typeof id === 'string' && /^Q\d+$/.test(id));
 }
 
-const genreLabelCache = new Map<string, string>();
+const MAX_ENTITY_LABEL_CACHE = 1800;
+const entityLabelCache = new Map<string, string>();
 
-async function resolveEntityLabels(ids: string[]): Promise<Map<string, string>> {
+async function resolveEntityLabels(ids: string[], stats?: FetchStats): Promise<Map<string, string>> {
   const result = new Map<string, string>();
   const missing: string[] = [];
   for (const id of ids) {
-    if (genreLabelCache.has(id)) {
-      result.set(id, genreLabelCache.get(id)!);
-    } else if (/^Q\d+$/.test(id)) {
+    if (entityLabelCache.has(id)) {
+      result.set(id, entityLabelCache.get(id)!);
+    } else if (/^Q\d+$/.test(id) && !missing.includes(id)) {
       missing.push(id);
     }
   }
   if (missing.length > 0) {
     const params = new URLSearchParams({
       action: 'wbgetentities',
-      ids: missing.slice(0, 12).join('|'),
+      ids: missing.slice(0, 14).join('|'),
       props: 'labels',
       languages: 'es|en|mul',
       format: 'json',
     });
-    const data = await fetchJsonWithTimeout(`${WIKIDATA_API}?${params.toString()}`, 2600);
+    const data = await fetchJsonWithTimeout(`${WIKIDATA_API}?${params.toString()}`, 2600, stats);
     if (data?.entities) {
       for (const id of missing) {
         const e = data.entities[id] as WikidataEntity | undefined;
@@ -180,7 +226,11 @@ async function resolveEntityLabels(ids: string[]): Promise<Map<string, string>> 
           .filter(Boolean)
           .join(' | ')
           .toLowerCase();
-        genreLabelCache.set(id, lbl);
+        if (entityLabelCache.size >= MAX_ENTITY_LABEL_CACHE) {
+          const oldest = entityLabelCache.keys().next().value;
+          if (oldest) entityLabelCache.delete(oldest);
+        }
+        entityLabelCache.set(id, lbl);
         result.set(id, lbl);
       }
     }
@@ -188,7 +238,19 @@ async function resolveEntityLabels(ids: string[]): Promise<Map<string, string>> 
   return result;
 }
 
-async function searchWikipediaQids(query: string, lang: 'es' | 'en'): Promise<string[]> {
+/**
+ * Resolves human-readable ES/EN labels for an entity's structured P31 (instance of)
+ * and P279 (subclass of) claims so semantic validation never depends solely on
+ * short Wikidata descriptions.
+ */
+async function getEntityClassText(entity: WikidataEntity, stats?: FetchStats): Promise<string> {
+  const ids = Array.from(new Set([...getClaimIds(entity, 'P31'), ...getClaimIds(entity, 'P279')])).slice(0, 12);
+  if (ids.length === 0) return '';
+  const map = await resolveEntityLabels(ids, stats);
+  return Array.from(map.values()).filter(Boolean).join(' | ');
+}
+
+async function searchWikipediaQids(query: string, lang: 'es' | 'en', stats?: FetchStats): Promise<string[]> {
   const api = `https://${lang}.wikipedia.org/w/api.php`;
   const searchParams = new URLSearchParams({
     action: 'query',
@@ -197,7 +259,7 @@ async function searchWikipediaQids(query: string, lang: 'es' | 'en'): Promise<st
     srlimit: '3',
     format: 'json',
   });
-  const searchData = await fetchJsonWithTimeout(`${api}?${searchParams.toString()}`, 2800);
+  const searchData = await fetchJsonWithTimeout(`${api}?${searchParams.toString()}`, 2800, stats);
   let titles: string[] = Array.isArray(searchData?.query?.search)
     ? searchData.query.search
         .map((r: any) => String(r?.title || '').trim())
@@ -213,7 +275,7 @@ async function searchWikipediaQids(query: string, lang: 'es' | 'en'): Promise<st
         srlimit: '3',
         format: 'json',
       });
-      const retryData = await fetchJsonWithTimeout(`${api}?${retryParams.toString()}`, 2600);
+      const retryData = await fetchJsonWithTimeout(`${api}?${retryParams.toString()}`, 2600, stats);
       titles = Array.isArray(retryData?.query?.search)
         ? retryData.query.search
             .map((r: any) => String(r?.title || '').trim())
@@ -230,7 +292,7 @@ async function searchWikipediaQids(query: string, lang: 'es' | 'en'): Promise<st
     titles: titles.join('|'),
     format: 'json',
   });
-  const propsData = await fetchJsonWithTimeout(`${api}?${propsParams.toString()}`, 2800);
+  const propsData = await fetchJsonWithTimeout(`${api}?${propsParams.toString()}`, 2800, stats);
   const pages = propsData?.query?.pages;
   if (!pages || typeof pages !== 'object') return [];
   const qids: string[] = [];
@@ -243,7 +305,7 @@ async function searchWikipediaQids(query: string, lang: 'es' | 'en'): Promise<st
   return qids;
 }
 
-async function fetchWikidataEntities(ids: string[]): Promise<WikidataEntity[]> {
+async function fetchWikidataEntities(ids: string[], stats?: FetchStats): Promise<WikidataEntity[]> {
   if (ids.length === 0) return [];
   const params = new URLSearchParams({
     action: 'wbgetentities',
@@ -252,7 +314,7 @@ async function fetchWikidataEntities(ids: string[]): Promise<WikidataEntity[]> {
     languages: 'es|en|mul',
     format: 'json',
   });
-  const data = await fetchJsonWithTimeout(`${WIKIDATA_API}?${params.toString()}`);
+  const data = await fetchJsonWithTimeout(`${WIKIDATA_API}?${params.toString()}`, FETCH_TIMEOUT_MS, stats);
   if (!data?.entities) return [];
   return ids
     .map((id) => data.entities[id] as WikidataEntity | undefined)
@@ -298,7 +360,7 @@ const DRIVING_GENRE_QIDS = new Set([
 ].filter((id) => id !== 'Q25397095'));
 
 const DRIVING_TEXT_RX =
-  /\b(racing|carreras|driving|conducci[oó]n|conducir|truck simulator|simulador de camiones|simulador de conducci[oó]n|simulador de autobuses|bus simulator|vehicle simulation|simulaci[oó]n de veh[ií]culos|motorsport|automovilismo|rally|kart|karting|motocross|motorcycle racing|drift|street racing|formula ?1|gran turismo|forza|need for speed|the crew|assetto corsa|burnout|euro truck|american truck|mariokart|mario kart|dirt|wrc|ridge racer|colin mcrae|beamng|snowrunner|mudrunner|wreckfest|midnight club|test drive)\b/i;
+  /\b(racing|auto racing|car racing|carreras|driving|conducci[oó]n|conducir|truck simulator|simulador de camiones|simulador de conducci[oó]n|simulador de autobuses|bus simulator|vehicle simulation|simulaci[oó]n de veh[ií]culos|motorsport|automovilismo|rally|kart|karting|motocross|motorcycle racing|drift|street racing|off[- ]?road|formula ?1|formula one|gran turismo|forza|need for speed|the crew|assetto corsa|burnout|euro truck|american truck|mariokart|mario kart|dirt|wrc|ridge racer|colin mcrae|beamng|snowrunner|mudrunner|wreckfest|midnight club|test drive|trackmania|iracing|project cars|automobilista|rfactor|motogp|outrun|daytona usa|flatout)\b/i;
 
 const OPEN_WORLD_GENRE_QIDS = new Set(['Q867123', 'Q343568', 'Q21030988']);
 const MULTIPLAYER_MODE_QIDS = new Set(['Q6895044', 'Q1758804', 'Q21125433', 'Q1334704', 'Q862490']);
@@ -306,7 +368,7 @@ const MULTIPLAYER_MODE_QIDS = new Set(['Q6895044', 'Q1758804', 'Q21125433', 'Q13
 const NON_DRIVING_FRANCHISE_LABELS_RX =
   /\b(minecraft|tetris|fortnite|roblox|fifa|ea sports fc|call of duty|valorant|league of legends|dota|counter-strike|overwatch|portal|stardew valley|animal crossing|among us|chess|ajedrez|wordle)\b/i;
 
-const GAME_CONSOLE_TYPES = new Set(['Q8076', 'Q941818', 'Q115505', 'Q185691']);
+const GAME_CONSOLE_TYPES = new Set(['Q8076', 'Q941818', 'Q115505', 'Q185691', 'Q112008816']);
 const FICTIONAL_CHAR_TYPES = new Set(['Q15632617', 'Q15773317', 'Q95074', 'Q1114461', 'Q4271324']);
 const MUSEUM_TYPES = new Set(['Q33506', 'Q207694', 'Q16735822', 'Q24699794']);
 const DIRECTOR_OCCUPATIONS = new Set(['Q2526255', 'Q3455803', 'Q28389', 'Q18844224']);
@@ -443,10 +505,45 @@ const AQUATIC_KEYWORDS = [
   'ornitorrinco', 'platypus', 'pez', 'fish', 'tiburón', 'shark', 'pulpo', 'octopus',
 ];
 
-const MAMMAL_KEYWORDS = ['mamífero', 'mammal', 'mammalia', 'cetáceo', 'cetacean', 'pinniped', 'pinnípedo', 'marsupial', 'primate', 'roedor', 'rodent', 'félido', 'felid', 'cánido', 'canid', 'foca', 'ballena', 'delfín', 'león marino', 'sea lion', 'morsa', 'murciélago', 'bat'];
-const BIRD_KEYWORDS = ['ave', 'bird', 'aves', 'pájaro', 'pingüino', 'penguin', 'águila', 'eagle', 'búho', 'owl', 'avestruz', 'ostrich', 'emeú', 'emu', 'casuario', 'cassowary', 'kiwi'];
-const REPTILE_KEYWORDS = ['reptil', 'reptile', 'reptilia', 'serpiente', 'snake', 'lagarto', 'lizard', 'tortuga', 'turtle', 'cocodrilo', 'crocodile', 'caimán', 'iguana'];
-const INVERTEBRATE_KEYWORDS = ['invertebrado', 'invertebrate', 'insecto', 'insect', 'arácnido', 'arachnid', 'molusco', 'mollusc', 'crustáceo', 'crustacean', 'pulpo', 'octopus', 'calamar', 'squid', 'medusa', 'jellyfish', 'araña', 'spider', 'hormiga', 'ant', 'abeja', 'bee', 'escarabajo', 'beetle'];
+const MAMMAL_KEYWORDS = ['mamífero', 'mammal', 'mammalia', 'cetáceo', 'cetacean', 'pinniped', 'pinnípedo', 'marsupial', 'primate', 'roedor', 'rodent', 'félido', 'felid', 'cánido', 'canid', 'foca', 'ballena', 'delfín', 'león marino', 'sea lion', 'morsa', 'murciélago', 'bat', 'oso', 'bear', 'lobo', 'wolf', 'zorro', 'fox', 'perro', 'dog', 'gato', 'cat', 'elefante', 'elephant', 'jirafa', 'giraffe', 'caballo', 'horse', 'vaca', 'cow', 'cattle', 'cerdo', 'pig', 'oveja', 'sheep', 'cabra', 'goat', 'conejo', 'rabbit', 'liebre', 'hare', 'canguro', 'kangaroo', 'macropod', 'koala', 'erizo', 'hedgehog', 'ardilla', 'squirrel', 'marmota', 'marmot', 'nutria', 'otter', 'castor', 'beaver', 'hipopótamo', 'hippopotamus', 'monotrem', 'ornitorrinco', 'platypus', 'equidna', 'echidna'];
+const MONOTREME_KEYWORDS = ['ornitorrinco', 'platypus', 'equidna', 'echidna', 'monotrem', 'monotrema'];
+const BIRD_KEYWORDS = ['ave', 'bird', 'aves', 'pájaro', 'pingüino', 'penguin', 'águila', 'eagle', 'búho', 'owl', 'avestruz', 'ostrich', 'emeú', 'emu', 'casuario', 'cassowary', 'kiwi', 'pato', 'duck', 'cisne', 'swan', 'ganso', 'goose', 'golondrina', 'swallow', 'cigüeña', 'stork', 'paloma', 'pigeon', 'dove', 'gallina', 'chicken', 'gallo', 'loro', 'parrot', 'flamenco', 'flamingo', 'pelícano', 'pelican', 'albatros', 'albatross', 'halcón', 'falcon', 'cuervo', 'crow', 'colibrí', 'hummingbird', 'tucán', 'toucan', 'passerine', 'waterfowl', 'seabird'];
+const REPTILE_KEYWORDS = ['reptil', 'reptile', 'reptilia', 'serpiente', 'snake', 'víbora', 'viper', 'cobra', 'mamba', 'pitón', 'python', 'boa', 'lagarto', 'lizard', 'varano', 'monitor lizard', 'komodo', 'camaleón', 'chameleon', 'gecko', 'tortuga', 'turtle', 'tortoise', 'cocodrilo', 'crocodile', 'caimán', 'alligator', 'iguana', 'elapid', 'venomous snake', 'serpiente venenosa', 'squamat', 'escamoso'];
+const AMPHIBIAN_KEYWORDS = ['anfibio', 'amphibian', 'amphibia', 'rana', 'frog', 'sapo', 'toad', 'salamandra', 'salamander', 'tritón', 'newt', 'ajolote', 'axolotl', 'cecilia', 'caecilian'];
+const FISH_KEYWORDS = ['pez', 'pece', 'fish', 'pisces', 'tiburón', 'shark', 'salmón', 'salmon', 'salmonid', 'atún', 'tuna', 'trucha', 'trout', 'anguila', 'eel', 'moray', 'morena', 'raya', 'ray', 'stingray', 'manta ray', 'carpa', 'carp', 'sardina', 'sardine', 'bacalao', 'cod', 'piraña', 'piranha', 'caballito de mar', 'seahorse', 'pez globo', 'pufferfish', 'pez piedra', 'stonefish', 'payaso', 'clownfish', 'actinopterygii', 'teleost', 'ray-finned', 'cartilaginous fish', 'elasmobranch', 'especie de pez', 'species of fish'];
+const CEPHALOPOD_KEYWORDS = ['cefalópodo', 'cephalopod', 'pulpo', 'octopus', 'calamar', 'squid', 'sepia', 'cuttlefish', 'nautilus', 'nautilo'];
+const MOLLUSC_KEYWORDS = ['molusco', 'mollusc', 'mollusk', 'caracol', 'snail', 'babosa', 'slug', 'almeja', 'clam', 'mejillón', 'mussel', 'ostra', 'oyster', 'vieira', 'scallop', 'gastropod', 'gasterópodo', 'bivalv'];
+const INVERTEBRATE_KEYWORDS = ['invertebrado', 'invertebrate', 'insecto', 'insect', 'arácnido', 'arachnid', 'artrópodo', 'arthropod', 'crustáceo', 'crustacean', 'medusa', 'jellyfish', 'cnidari', 'anémona', 'anemone', 'coral', 'araña', 'spider', 'escorpión', 'scorpion', 'alacrán', 'hormiga', 'ant', 'abeja', 'bee', 'avispa', 'wasp', 'avispón', 'hornet', 'escarabajo', 'beetle', 'mariposa', 'butterfly', 'polilla', 'moth', 'saltamontes', 'grasshopper', 'grillo', 'cricket', 'pulga', 'flea', 'libélula', 'dragonfly', 'cangrejo', 'crab', 'langosta', 'lobster', 'gamba', 'camarón', 'shrimp', 'gusano', 'worm', 'lombriz', 'sanguijuela', 'leech', 'ciempiés', 'centipede', 'estrella de mar', 'starfish', 'erizo de mar', 'sea urchin', ...CEPHALOPOD_KEYWORDS, ...MOLLUSC_KEYWORDS];
+
+const SCREEN_DEVICE_TYPES = new Set([
+  'Q22645',    // smartwatch
+  'Q22649',    // smartphone
+  'Q155972',   // tablet computer
+  'Q3962',     // laptop
+  'Q941818',   // handheld game console
+  'Q8076',     // video game console
+  'Q726235',   // e-reader
+  'Q5024',     // television
+  'Q5290',     // computer monitor
+  'Q15328',    // camera
+  'Q1631197',  // action camera
+  'Q185691',   // portable media player
+  'Q68',       // computer
+  'Q17517',    // mobile phone
+  'Q31087',    // calculator
+  'Q174313',   // oscilloscope
+  'Q115505',   // home video game console
+  'Q112008816', // handheld gaming PC
+]);
+
+const SCREEN_DEVICE_TEXT_RX =
+  /\b(smartphone|teléfono inteligente|mobile phone|teléfono móvil|tablet computer|tableta|ipad|laptop|ordenador portátil|computadora portátil|notebook|macbook|chromebook|netbook|handheld game console|videoconsola portátil|consola portátil|handheld gaming|gaming computer|steam deck|game boy|nintendo (3ds|ds|switch|lite)|playstation portable|ps vita|psp|smartwatch|reloj inteligente|apple watch|wearable|e[- ]?reader|lector electrónico|lector de libros|kindle|kobo|action camera|cámara de acción|digital camera|cámara digital|dslr|mirrorless|camcorder|videocámara|gopro|television|televisor|smart tv|computer monitor|monitor|display|pantalla|oscilloscope|osciloscopio|portable media player|mp4 player|reproductor portátil|gps device|navegador gps|satnav|graphing calculator|calculadora|arcade cabinet|recreativa|portable dvd|cajero automático|atm|tablet|point of sale|datáfono|ebook|iphone|galaxy s|pixel|surface|thinkpad)\b/i;
+
+const NON_SCREEN_DEVICE_REJECT_RX =
+  /\b(toaster|tostadora|chair|silla|table|mesa|hammer|martillo|pencil|lápiz|pen|bolígrafo|fork|tenedor|spoon|cuchara|knife|cuchillo|plate|plato|cup|taza|mug|kettle|hervidor|bowl|cuenco|broom|escoba|pillow|almohada|blanket|manta|sofa|sofá|bed|cama|lamp|lámpara|scissors|tijeras|screwdriver|destornillador|frying pan|sartén|saucepan|olla|cacerola|teapot|tetera|cutlery|cubertería|tableware|vajilla|furniture|mueble|hand tool|herramienta manual)\b/i;
+
+const PC_HARDWARE_TEXT_RX =
+  /\b(hardware|graphics card|video card|gpu|tarjeta gráfica|tarjeta de vídeo|geforce|radeon|rtx|gtx|microprocessor|central processing unit|cpu|procesador|ryzen|intel core|motherboard|placa base|placa madre|random[- ]access memory|ram|memory module|solid[- ]state drive|ssd|hard disk|hdd|disco duro|unidad de estado sólido|nvme|power supply|fuente de alimentación|computer case|caja de ordenador|cooler|disipador|heatsink|cooling fan|ventilador|computer monitor|monitor|keyboard|teclado|computer mouse|ratón|webcam|cámara web|headset|auriculares|microphone|micrófono|loudspeaker|altavoz|network card|tarjeta de red|sound card|tarjeta de sonido|usb flash drive|memoria usb|pendrive|router|enrutador|printer|impresora|scanner|escáner|graphics tablet|tableta gráfica|trackpad|controller|mando|peripheral|periférico|computer component|componente de ordenador|storage device|dispositivo de almacenamiento|pc component)\b/i;
 
 const DECADE_RANGES: Record<string, [number, number]> = {
   '1970s': [1970, 1979],
@@ -632,8 +729,15 @@ async function verifyEntityAgainstQuestion(entity: WikidataEntity, question: Rar
     }
   }
 
-  if (tpl === 'vg_home_consoles' && (isTypeMatch(entity, GAME_CONSOLE_TYPES) || /\b(consola de videojuegos|video game console|handheld game console|videoconsola)\b/i.test(desc))) {
-    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Consola de videojuegos' };
+  if (tpl === 'vg_home_consoles') {
+    const classText = await getEntityClassText(entity);
+    const haystack = `${label} | ${desc} | ${classText}`.toLowerCase();
+    if (
+      isTypeMatch(entity, GAME_CONSOLE_TYPES) ||
+      /\b(consola de videojuegos|video game console|handheld game console|handheld gaming|videoconsola|steam deck|rog ally|legion go|playstation portable|ps vita|game boy|nintendo (ds|3ds|switch))\b/i.test(haystack)
+    ) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Consola o dispositivo portátil de videojuegos' };
+    }
   }
   if (tpl === 'vg_famous_characters' && (isTypeMatch(entity, FICTIONAL_CHAR_TYPES) || /\b(personaje de videojuegos|video game character|fictional character|personaje ficticio)\b/i.test(desc))) {
     return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Personaje de videojuegos' };
@@ -779,36 +883,65 @@ async function verifyEntityAgainstQuestion(entity: WikidataEntity, question: Rar
 
   // ---------- ANIMALS & NATURE ----------
   if (tpl.startsWith('ani_')) {
+    const classText = await getEntityClassText(entity);
+    const haystack = `${label} | ${desc} | ${classText}`.toLowerCase();
+
+    // Plant/tree templates stored under ani_* prefix
+    if (tpl === 'ani_famous_trees' || tpl === 'ani_evergreen_plants') {
+      const isPlantOrTree =
+        isTypeMatch(entity, PLANT_TYPES) ||
+        /\b(árbol|tree|planta|plant|especie de planta|conífera|conifer|evergreen|perenne|pino|pine|olivo|olive|roble|oak|abeto|fir|cedro|cedar|ciprés|cypress|secuoya|redwood|sequoia|palmera|palm|eucalipto|eucalyptus|sauce|willow|arce|maple|abedul|birch|haya|beech|encina|naranjo|manzano|limonero|cerez|jacaranda|baobab|bonsái|bonsai|arbusto|shrub|flora|angiosperm|gymnosperm)\b/i.test(haystack);
+      if (!isPlantOrTree) return { outcome: 'SKIP' };
+      return {
+        outcome: 'MATCH',
+        canonicalLabel: label,
+        entityId: entity.id,
+        sitelinks,
+        note: tpl === 'ani_evergreen_plants' ? 'Planta o árbol verificado' : 'Árbol verificado',
+      };
+    }
+
+    const isMarineMammal = MARINE_MAMMAL_KEYWORDS.some((k) => haystack.includes(k));
+    const isMonotreme = MONOTREME_KEYWORDS.some((k) => haystack.includes(k));
+    const isMammal = isMarineMammal || MAMMAL_KEYWORDS.some((k) => haystack.includes(k));
+    const isBird = BIRD_KEYWORDS.some((k) => haystack.includes(k));
+    const isReptile = REPTILE_KEYWORDS.some((k) => haystack.includes(k));
+    const isAmphibian = AMPHIBIAN_KEYWORDS.some((k) => haystack.includes(k));
+    const isFish = FISH_KEYWORDS.some((k) => haystack.includes(k)) && !isMarineMammal;
+    const isCephalopod = CEPHALOPOD_KEYWORDS.some((k) => haystack.includes(k));
+    const isMollusc = isCephalopod || MOLLUSC_KEYWORDS.some((k) => haystack.includes(k));
+    const isInvertebrate = INVERTEBRATE_KEYWORDS.some((k) => haystack.includes(k));
+    const isAquatic =
+      isMarineMammal ||
+      isFish ||
+      isCephalopod ||
+      isAmphibian ||
+      AQUATIC_KEYWORDS.some((k) => haystack.includes(k));
+
     const isTaxonOrAnimal =
       isTypeMatch(entity, ANIMAL_ENTITY_TYPES) ||
-      MAMMAL_KEYWORDS.some((k) => desc.includes(k)) ||
-      BIRD_KEYWORDS.some((k) => desc.includes(k)) ||
-      REPTILE_KEYWORDS.some((k) => desc.includes(k)) ||
-      INVERTEBRATE_KEYWORDS.some((k) => desc.includes(k)) ||
-      desc.includes('especie de ') ||
-      desc.includes('species of ') ||
-      desc.includes('animal');
-    if (!isTaxonOrAnimal) return { outcome: 'SKIP' };
+      isMammal ||
+      isBird ||
+      isReptile ||
+      isAmphibian ||
+      isFish ||
+      isInvertebrate ||
+      /\b(taxon|taxón|especie de |species of |genus of |género de |animal|fauna|chordata|vertebrad|vertebrate|mammalia|aves|reptilia|amphibia|arthropoda|mollusca|cnidaria|subespecie|subspecies)\b/i.test(haystack);
 
-    const isMarineMammal = MARINE_MAMMAL_KEYWORDS.some((k) => desc.includes(k) || label.toLowerCase().includes(k));
-    const isMammal = isMarineMammal || MAMMAL_KEYWORDS.some((k) => desc.includes(k));
-    const isBird = BIRD_KEYWORDS.some((k) => desc.includes(k));
-    const isReptile = REPTILE_KEYWORDS.some((k) => desc.includes(k));
-    const isInvertebrate = INVERTEBRATE_KEYWORDS.some((k) => desc.includes(k));
-    const isAquatic = isMarineMammal || AQUATIC_KEYWORDS.some((k) => desc.includes(k));
+    if (!isTaxonOrAnimal) return { outcome: 'SKIP' };
 
     if (tpl === 'ani_trait') {
       if (subKey === 'marine_mammal') {
         if (!isMarineMammal) return { outcome: 'SKIP' };
-        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Mamífero marino verificado en Wikidata' };
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Mamífero marino verificado' };
       }
       if (subKey === 'aqua_mammal') {
         if (!(isMammal && isAquatic)) return { outcome: 'SKIP' };
-        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Mamífero acuático verificado en Wikidata' };
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Mamífero acuático verificado' };
       }
       if (subKey === 'aquatic') {
         if (!isAquatic) return { outcome: 'SKIP' };
-        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal acuático verificado en Wikidata' };
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal acuático verificado' };
       }
       if (subKey.endsWith('_mammal') && !isMammal) return { outcome: 'SKIP' };
     }
@@ -818,16 +951,16 @@ async function verifyEntityAgainstQuestion(entity: WikidataEntity, question: Rar
       if (subKey === 'ave' && !isBird) return { outcome: 'SKIP' };
       if (subKey === 'reptil' && !isReptile) return { outcome: 'SKIP' };
       if (subKey === 'invertebrado' && !isInvertebrate) return { outcome: 'SKIP' };
-      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal verificado en Wikidata' };
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal verificado' };
     }
 
     if (tpl === 'ani_flightless_birds') {
-      if (!isBird || !/(no volador|flightless|non-flying)/i.test(desc)) return { outcome: 'SKIP' };
-      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Ave no voladora verificada en Wikidata' };
+      if (!isBird || !/(no volador|flightless|non-flying)/i.test(haystack)) return { outcome: 'SKIP' };
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Ave no voladora verificada' };
     }
 
-    if (tpl === 'ani_letter') {
-      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal' };
+    if (tpl === 'ani_letter' || tpl === 'ani_any') {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal verificado' };
     }
 
     if (tpl === 'ani_continent') {
@@ -840,10 +973,177 @@ async function verifyEntityAgainstQuestion(entity: WikidataEntity, question: Rar
         oceano: /(marino|marine|océano|ocean|cetáceo|cetacean|pinniped|pinnípedo|pelágico|pelagic|sea|whale|dolphin|shark|tiburón|foca|morsa)/i,
       };
       const rx = habitatTerms[subKey];
-      if (rx && rx.test(desc)) {
+      if (rx && rx.test(haystack)) {
         return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal verificado por hábitat' };
       }
-      // Do NOT reject animals simply because Wikidata description omits continent!
+      // If Wikidata explicitly states the species is native to a DIFFERENT continent, reject cleanly!
+      if (rx && /\b(native to|endemic to|nativo de|endémico de|originario de)\b/i.test(haystack)) {
+        for (const [otherKey, otherRx] of Object.entries(habitatTerms)) {
+          if (otherKey !== subKey && otherKey !== 'oceano' && otherRx.test(haystack)) {
+            return {
+              outcome: 'REJECT',
+              reason: `«${label}» no es nativo de ${subKey}, sino de ${otherKey}.`,
+            };
+          }
+        }
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    // ---- RARÍSIMO 8.0 ANIMAL TRAIT & HABITAT TEMPLATES ----
+    if (tpl === 'ani_oviparous_non_bird') {
+      if (isBird) {
+        return { outcome: 'REJECT', reason: `«${label}» es un ave, y esta pregunta pide un animal ovíparo que NO sea un ave.` };
+      }
+      if (isMammal && !isMonotreme) {
+        return { outcome: 'REJECT', reason: `«${label}» es un mamífero vivíparo (no pone huevos).` };
+      }
+      if (isReptile || isAmphibian || isFish || isInvertebrate || isMonotreme || /\b(ovípar|ovipar|pone huevos|egg[- ]laying)\b/i.test(haystack)) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal ovíparo no ave verificado' };
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    if (tpl === 'ani_swims_not_fish') {
+      if (isFish && !isMarineMammal) {
+        return { outcome: 'REJECT', reason: `«${label}» es un pez, y esta pregunta pide un animal que nade sin ser un pez.` };
+      }
+      const isSwimmer =
+        isMarineMammal ||
+        isAmphibian ||
+        isCephalopod ||
+        /\b(pingüino|penguin|pato|duck|cisne|swan|ganso|goose|tortuga marina|sea turtle|tortuga|turtle|cocodrilo|crocodile|caimán|alligator|hipopótamo|hippopotamus|castor|beaver|nutria|otter|capibara|capybara|ornitorrinco|platypus|iguana marina|serpiente marina|sea snake|aquatic|acuático|semiacuático|semi-aquatic|swimm|nadador)\b/i.test(haystack);
+      if (isSwimmer) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal nadador no pez verificado' };
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    if (tpl === 'ani_legless') {
+      const isClearlyLegless =
+        isFish ||
+        isMarineMammal ||
+        isCephalopod ||
+        /\b(serpiente|snake|víbora|viper|cobra|mamba|pitón|python|boa|anaconda|anguila|eel|morena|moray|gusano|worm|lombriz|earthworm|sanguijuela|leech|babosa|slug|caracol|snail|cecilia|caecilian|amphisbaen|lución|slowworm|legless|sin patas|apodo|limbless|medusa|jellyfish|anémona|anemone|coral|esponja|sponge|almeja|clam|mejillón|mussel|ostra|oyster|pez|fish|tiburón|shark|raya|ray|ballena|whale|delfín|dolphin|marsopa|porpoise|manatí|manatee|dugongo|dugong)\b/i.test(haystack);
+      if (isClearlyLegless) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal sin patas verificado' };
+      }
+      const isClearlyLegged =
+        /\b(perro|dog|gato|cat|caballo|horse|vaca|cow|elefante|elephant|león|lion|tigre|tiger|oso|bear|jirafa|giraffe|cebra|zebra|canguro|kangaroo|araña|spider|escorpión|scorpion|hormiga|ant|abeja|bee|mosca|fly|cocodrilo|crocodile|tortuga|turtle)\b/i.test(haystack);
+      if (isClearlyLegged || isBird) {
+        return { outcome: 'REJECT', reason: `«${label}» tiene patas o extremidades caminadoras.` };
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    if (tpl === 'ani_venomous_species') {
+      const isVenomous =
+        /\b(venomous|venenos|poisonous|toxic|tóxic|ponzoños|stinging|aguijón|sting|cobra|mamba|víbora|viper|rattlesnake|cascabel|taipán|taipan|krait|coral snake|serpiente de coral|black widow|viuda negra|recluse|violinista|tarántula|tarantula|escorpión|scorpion|alacrán|avispa|wasp|avispón|hornet|abeja|bee|medusa|jellyfish|avispa de mar|box jellyfish|carabela portuguesa|portuguese man|rana dardo|poison dart|caracol cono|cone snail|pulpo de anillos azules|blue[- ]ringed|pez piedra|stonefish|pez globo|pufferfish|pez león|lionfish|dragón de komodo|komodo dragon|monstruo de gila|gila monster|ornitorrinco|platypus|ciempiés|centipede|escolopendra|araña|spider|serpiente|snake)\b/i.test(haystack);
+      if (isVenomous) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal venenoso o tóxico verificado' };
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    if (tpl === 'ani_with_shell') {
+      const hasShell =
+        isMollusc ||
+        /\b(tortuga|turtle|tortoise|caparazón|shell|carapace|concha|caracol|snail|almeja|clam|mejillón|mussel|ostra|oyster|vieira|scallop|cangrejo|crab|langosta|lobster|gamba|camarón|shrimp|armadillo|pangolín|pangolin|nautilus|nautilo|percebe|barnacle|erizo de mar|sea urchin|ermitaño|hermit crab|escarabajo|beetle|bivalv|gastropod)\b/i.test(haystack);
+      if (hasShell) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal con concha o caparazón verificado' };
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    if (tpl === 'ani_marine_tentacles') {
+      const hasTentacles =
+        isCephalopod ||
+        /\b(tentácul|tentacle|pulpo|octopus|calamar|squid|sepia|cuttlefish|medusa|jellyfish|anémona|anemone|carabela|portuguese man|nautilus|nautilo|cnidari|hidra|hydra|coral)\b/i.test(haystack);
+      if (hasTentacles) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal marino con tentáculos verificado' };
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    if (tpl === 'ani_color_changing') {
+      const changesColor =
+        isCephalopod ||
+        /\b(camaleón|chameleon|pulpo|octopus|calamar|squid|sepia|cuttlefish|camufl|camouflage|mimic|color|colour|cambia de color|zorro ártico|arctic fox|liebre ártica|arctic hare|armiño|stoat|caballito de mar|seahorse|rana arborícola|tree frog|anolis|anole|pez lenguado|flounder)\b/i.test(haystack);
+      if (changesColor) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal verificado' };
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    if (tpl === 'ani_hibernating') {
+      const hibernates =
+        /\b(hibern|letargo|torpor|oso|bear|erizo|hedgehog|marmota|marmot|groundhog|lirón|dormouse|ardilla terrestre|ground squirrel|murciélago|bat|tortuga|tortoise|turtle|rana|frog|sapo|toad|serpiente|snake|víbora|viper|lagarto|lizard|hámster|hamster|tejón|badger|mapache|raccoon|mofeta|skunk|listada|chipmunk)\b/i.test(haystack);
+      if (hibernates) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal hibernante verificado' };
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    if (tpl === 'ani_desert_habitat') {
+      const desertMatch =
+        /\b(desierto|desert|sáhara|sahara|árido|arid|kalahari|gobi|mojave|atacama|camello|camel|dromedario|dromedary|fénec|fennec|escorpión|scorpion|suricata|meerkat|gerbo|jerboa|jerbo|dingo|cascabel|rattlesnake|víbora|viper|coyote|correcaminos|roadrunner|lagarto|lizard|gila|tortuga|tortoise|oryx|órice|adax|addax)\b/i.test(haystack);
+      if (desertMatch) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal de desierto verificado' };
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    if (tpl === 'ani_great_jumpers') {
+      const jumperMatch =
+        /\b(jump|salto|saltar|canguro|kangaroo|ualabí|wallaby|macropod|rana|frog|saltamontes|grasshopper|grillo|cricket|pulga|flea|langosta|locust|liebre|hare|conejo|rabbit|gato|cat|puma|cougar|leopardo|leopard|impala|gacela|gazelle|jerbo|jerboa|araña saltarina|jumping spider|lémur|lemur|sifaka|tarsero|tarsier|delfín|dolphin|salmón|salmon)\b/i.test(haystack);
+      if (jumperMatch) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal saltador verificado' };
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    if (tpl === 'ani_farm_animals') {
+      const farmMatch =
+        /\b(granja|farm|domestic|doméstic|livestock|ganado|vaca|cow|cattle|toro|bull|cerdo|pig|oveja|sheep|cabra|goat|caballo|horse|burro|donkey|mula|mule|gallina|chicken|gallo|rooster|pato|duck|ganso|goose|pavo|turkey|conejo|rabbit|llama|alpaca|perro|dog|gato|cat|abeja|bee|codorniz|quail|avestruz|ostrich|búfalo|buffalo)\b/i.test(haystack);
+      if (farmMatch) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal de granja verificado' };
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    if (tpl === 'ani_live_in_groups') {
+      const groupMatch =
+        /\b(manada|pack|herd|colonia|colony|social|enjambre|swarm|banco|school|bandada|flock|pod|lobo|wolf|león|lion|elefante|elephant|hormiga|ant|abeja|bee|avispa|wasp|termita|termite|delfín|dolphin|orca|ballena|whale|pingüino|penguin|suricata|meerkat|chimpancé|chimpanzee|gorila|gorilla|babuino|baboon|mono|monkey|cebra|zebra|ñu|wildebeest|bisonte|bison|flamenco|flamingo|hiena|hyena|perro|dog|murciélago|bat|oveja|sheep|caballo|horse|ciervo|deer|ganso|goose|pelícano|pelican|sardina|sardine|atún|tuna)\b/i.test(haystack);
+      if (groupMatch) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal social verificado' };
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    if (tpl === 'ani_striped_spotted') {
+      const patternMatch =
+        /\b(rayas|stripe|striped|mancha|spot|spotted|motead|tigre|tiger|cebra|zebra|jirafa|giraffe|leopardo|leopard|guepardo|cheetah|jaguar|ocelote|ocelot|lince|lynx|mariquita|ladybug|ladybird|hiena|hyena|dálmata|dalmatian|okapi|tapir|mapache|raccoon|mofeta|skunk|ciervo|deer|fawn|pez payaso|clownfish|tiburón ballena|whale shark|serval|pantera|panther|buitre|avispa|wasp|abeja|bee|pez cebra|zebrafish|lemur|lémur)\b/i.test(haystack);
+      if (patternMatch) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal con rayas o manchas verificado' };
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    if (tpl === 'ani_migrating_species') {
+      const migrates =
+        /\b(migra|salmón|salmon|golondrina|swallow|cigüeña|stork|mariposa monarca|monarch butterfly|ñu|wildebeest|ballena|whale|jorobada|humpback|tortuga marina|sea turtle|ganso|goose|grulla|crane|charrán|tern|albatros|albatross|flamenco|flamingo|anguila|eel|caribú|caribou|reno|reindeer|cebra|zebra|langosta|locust|ave|bird|murciélago|bat|tiburón|shark|atún|tuna|libélula|dragonfly)\b/i.test(haystack);
+      if (migrates) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal migratorio verificado' };
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    if (tpl === 'ani_jungle_rainforest') {
+      const jungle =
+        /\b(selva|rainforest|jungle|tropical|amazonas|amazon|congo|borneo|sumatra|jaguar|tucán|toucan|perezoso|sloth|gorila|gorilla|orangután|orangutan|chimpancé|chimpanzee|bonobo|guacamayo|macaw|loro|parrot|anaconda|boa|tigre|tiger|pantera|panther|tapir|ocelote|ocelot|rana|frog|mono|monkey|capuchino|capuchin|aullador|howler|lémur|lemur|harpy|arpía|okapi|casuario|cassowary|colibrí|hummingbird|camaleón|chameleon|piranha|piraña|capibara|capybara)\b/i.test(haystack);
+      if (jungle) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal de selva tropical verificado' };
+      }
       return { outcome: 'SKIP' };
     }
   }
@@ -980,16 +1280,18 @@ async function verifyEntityAgainstQuestion(entity: WikidataEntity, question: Rar
 
   // ---------- EVERYDAY & KITCHEN OBJECTS (Previously completely missing!) ----------
   if (tpl === 'gen_object_property' || tpl === 'gen_object_letter') {
+    const classText = await getEntityClassText(entity);
+    const haystack = `${label} | ${desc} | ${classText}`.toLowerCase();
     const isObjectType =
-      /\b(electrodoméstico|appliance|utensilio|utensil|herramienta|tool|recipiente|container|cookware|kitchenware|menaje|cuchillo|knife|olla|pot|sartén|pan|freidora|fryer|batidora|blender|mixer|horno|oven|tostadora|toaster|cafetera|coffee maker|nevera|refrigerator|tableware|vajilla|cubertería|cutlery|dispositivo|device|instrumento de|furniture|mueble|objeto|object|stationery|papelería)\b/i.test(
-        desc,
+      /\b(electrodoméstico|appliance|utensilio|utensil|herramienta|tool|recipiente|container|cookware|kitchenware|menaje|cuchillo|knife|olla|pot|sartén|pan|freidora|fryer|batidora|blender|mixer|horno|oven|tostadora|toaster|cafetera|coffee maker|nevera|refrigerator|tableware|vajilla|cubertería|cutlery|dispositivo|device|instrumento de|furniture|mueble|objeto|object|stationery|papelería|home products|productos de plástico|food storage|envase|tupperware|almacenamiento|contenedor)\b/i.test(
+        haystack,
       );
     if (!isObjectType) return { outcome: 'SKIP' };
 
     if (tpl === 'gen_object_property' && subKey === 'cocina') {
       const isKitchenSpecific =
-        /\b(cocina|kitchen|cook|cooking|culinar|hornear|baking|freír|fry|fryer|freidora|alimento|food|café|coffee|té|tea|mesa|tableware|cutlery|cubertería|vajilla|electrodoméstico|appliance|utensilio)\b/i.test(
-          desc,
+        /\b(cocina|kitchen|cook|cooking|culinar|hornear|baking|freír|fry|fryer|freidora|alimento|food|café|coffee|té|tea|mesa|tableware|cutlery|cubertería|vajilla|electrodoméstico|appliance|utensilio|envase|recipiente|tupperware|home products|productos de plástico|container)\b/i.test(
+          haystack,
         );
       if (isKitchenSpecific) {
         return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Objeto o electrodoméstico de cocina' };
@@ -1324,42 +1626,423 @@ async function verifyEntityAgainstQuestion(entity: WikidataEntity, question: Rar
   }
 
   if (tpl.startsWith('sci_')) {
+    const classText = await getEntityClassText(entity);
+    const haystack = `${label} | ${desc} | ${classText}`.toLowerCase();
+
+    if (tpl === 'sci_devices_with_screen') {
+      // Explicit negative checks for screenless everyday items / non-devices
+      if (
+        p31.includes('Q5') ||
+        isTypeMatch(entity, COUNTRY_TYPES) ||
+        isTypeMatch(entity, CITY_TYPES) ||
+        NON_SCREEN_DEVICE_REJECT_RX.test(haystack)
+      ) {
+        return {
+          outcome: 'REJECT',
+          reason: `«${label}» no es un dispositivo tecnológico con pantalla integrada.`,
+        };
+      }
+      if (isTypeMatch(entity, SCREEN_DEVICE_TYPES) || SCREEN_DEVICE_TEXT_RX.test(haystack)) {
+        return {
+          outcome: 'MATCH',
+          canonicalLabel: label,
+          entityId: entity.id,
+          sitelinks,
+          note: 'Dispositivo con pantalla verificado',
+        };
+      }
+      return { outcome: 'SKIP' };
+    }
+
     if (tpl === 'sci_body_systems' || tpl === 'sci_internal_organs' || tpl === 'sci_human_bones') {
-      if (isTypeMatch(entity, ANATOMY_TYPES) || /\b(órgano|organ|hueso|bone|sistema|system|aparato|anatomía|anatomy)\b/i.test(desc)) {
+      if (isTypeMatch(entity, ANATOMY_TYPES) || /\b(órgano|organ|hueso|bone|sistema|system|aparato|anatomía|anatomy|músculo|muscle|glándula|gland)\b/i.test(haystack)) {
         return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Anatomía humana' };
       }
       return { outcome: 'SKIP' };
     }
-    if (tpl === 'sci_physics_units' && /\b(unidad|unit of|sistema internacional|si unit)\b/i.test(desc)) {
+    if (tpl === 'sci_physics_units' && /\b(unidad|unit of|sistema internacional|si unit|measurement unit)\b/i.test(haystack)) {
       return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Unidad de medida' };
     }
-    if ((tpl === 'sci_cloud_and_sky' || tpl === 'sci_sky_phenomena') && /\b(nube|cloud|fenómeno|phenomenon|meteorológic|meteorological|atmosféric|atmospheric|astronómic|astronomical|aurora|arcoíris|rainbow|eclipse)\b/i.test(desc)) {
+    if ((tpl === 'sci_cloud_and_sky' || tpl === 'sci_sky_phenomena') && /\b(nube|cloud|fenómeno|phenomenon|meteorológic|meteorological|atmosféric|atmospheric|astronómic|astronomical|aurora|arcoíris|rainbow|eclipse)\b/i.test(haystack)) {
       return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Fenómeno del cielo o atmósfera' };
     }
-    if (tpl === 'sci_materials_common' && /\b(metal|aleación|alloy|elemento químico|chemical element|material)\b/i.test(desc)) {
+    if (tpl === 'sci_materials_common' && /\b(metal|aleación|alloy|elemento químico|chemical element|material|mineral|polímero|polymer)\b/i.test(haystack)) {
       return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Metal o material' };
     }
-    if (sitelinks >= 5 && /\b(ciencia|science|científico|invento|invention|dispositivo|device|instrumento|instrument|energía|energy|laboratorio|laboratory|teoría|theory|descubrimiento)\b/i.test(desc)) {
+    if (tpl === 'sci_renewable_energy' && /\b(energía|energy|renovable|renewable|solar|eólica|wind power|hidroeléctrica|geotérmica|biomasa|mareomotriz|undimotriz)\b/i.test(haystack)) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Energía renovable' };
+    }
+    if (tpl === 'sci_lab_equipment' && /\b(laboratorio|laboratory|instrumento|instrument|microscopio|microscope|pipeta|probeta|matraz|tubo de ensayo|bureta|centrifug|espectrómetro|cristalería|glassware|equipo de laboratorio|measuring)\b/i.test(haystack)) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Instrumento de laboratorio' };
+    }
+    if (isTypeMatch(entity, INVENTION_TYPES) || /\b(ciencia|science|científico|invento|invention|dispositivo|device|instrumento|instrument|energía|energy|laboratorio|laboratory|teoría|theory|descubrimiento|discovery|comunicación|communication|telecommunication|telecomunicación|electrónico|electronic|aparato|apparatus|máquina|machine)\b/i.test(haystack)) {
       return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Concepto o invento científico' };
     }
     return { outcome: 'SKIP' };
   }
 
-  if (tpl.startsWith('tec_') && /\b(software|hardware|dispositivo|device|formato de archivo|file format|navegador|browser|sistema operativo|operating system|aplicación|app|red social|social networking|componente|ordenador|computer|plataforma)\b/i.test(desc)) {
-    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Tecnología' };
+  if (tpl.startsWith('tec_')) {
+    const classText = await getEntityClassText(entity);
+    const haystack = `${label} | ${desc} | ${classText}`.toLowerCase();
+
+    if (tpl === 'tec_pc_hardware') {
+      if (PC_HARDWARE_TEXT_RX.test(haystack) || isTypeMatch(entity, SCREEN_DEVICE_TYPES)) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Hardware o periférico de PC verificado' };
+      }
+      return { outcome: 'SKIP' };
+    }
+    if (tpl === 'tec_file_formats' && /\b(file format|formato de archivo|filename extension|extensión de archivo|audio format|image format|video format|container format|document format|data format|archive format|compression)\b/i.test(haystack)) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Formato de archivo verificado' };
+    }
+    if (tpl === 'tec_os_browsers' && /\b(operating system|sistema operativo|web browser|navegador web|kernel|linux distribution|mobile os|browser)\b/i.test(haystack)) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Sistema operativo o navegador verificado' };
+    }
+    if (PC_HARDWARE_TEXT_RX.test(haystack) || /\b(software|hardware|dispositivo|device|formato de archivo|file format|navegador|browser|sistema operativo|operating system|aplicación|app|red social|social networking|instant messaging|mensajería|streaming|video-sharing|componente|ordenador|computer|plataforma|platform|website|sitio web|servicio|service)\b/i.test(haystack)) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Tecnología verificada' };
+    }
+    return { outcome: 'SKIP' };
   }
 
-  if (tpl.startsWith('food_') && (isTypeMatch(entity, FOOD_TYPES) || isTypeMatch(entity, DESSERT_TYPES) || isTypeMatch(entity, DRINK_TYPES) || /\b(comida|food|plato|dish|fruta|fruit|verdura|vegetable|hortaliza|postre|dessert|helado|ice cream|bebida|drink|infusión|tea|queso|cheese|pan|bread|salsa|sauce|sopa|soup|pasta|ingrediente|ingredient|especia|spice|tubérculo|tuber|raíz|root|aperitivo|snack|pastel|pastry|bollería)\b/i.test(desc))) {
-    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Alimento o bebida' };
+  if (tpl.startsWith('food_')) {
+    const classText = await getEntityClassText(entity);
+    const haystack = `${label} | ${desc} | ${classText}`.toLowerCase();
+    if (
+      isTypeMatch(entity, FOOD_TYPES) ||
+      isTypeMatch(entity, DESSERT_TYPES) ||
+      isTypeMatch(entity, DRINK_TYPES) ||
+      /\b(comida|food|plato|dish|fruta|fruit|citrus|cítrico|tropical|berry|baya|verdura|vegetable|hortaliza|postre|dessert|helado|ice cream|bebida|drink|beverage|infusión|infusion|tea|té|queso|cheese|pan|bread|salsa|sauce|sopa|soup|stew|guiso|crema|cream|pasta|noodle|ingrediente|ingredient|especia|spice|condiment|condimento|tubérculo|tuber|raíz|root|aperitivo|snack|pastel|pastry|bollería|bakery|nut|fruto seco|seed|semilla|sausage|embutido|meat|carne|seafood|marisco|dairy|lácteo|breakfast|desayuno|fast food|street food|comida rápida|sandwich|bocadillo|taco|pizza|ensalada|salad|spread|untable|jam|mermelada|honey|miel|chocolate|confection|dulce|candy|caramelo|canned|conserva)\b/i.test(haystack)
+    ) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Alimento o bebida verificado' };
+    }
+    return { outcome: 'SKIP' };
   }
 
-  if ((tpl.startsWith('place_') || tpl.startsWith('prop_') || tpl.startsWith('gen_')) && sitelinks >= 5) {
-    if (isTypeMatch(entity, TOOL_TYPES) || isTypeMatch(entity, VEHICLE_TYPES) || isTypeMatch(entity, CLOTHING_TYPES) || /\b(objeto|object|herramienta|tool|utensilio|utensil|dispositivo|device|electrodoméstico|appliance|mueble|furniture|prenda|garment|accesorio|accessory|equipo|equipment|instrumento|instrument|material|asignatura|academic discipline)\b/i.test(desc)) {
-      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Elemento cotidiano' };
+  if (tpl.startsWith('place_') || tpl.startsWith('prop_') || tpl.startsWith('gen_')) {
+    const classText = await getEntityClassText(entity);
+    const haystack = `${label} | ${desc} | ${classText}`.toLowerCase();
+
+    if (tpl === 'prop_has_wheels') {
+      if (
+        entity.id === 'Q1420' ||
+        isTypeMatch(entity, new Set(['Q1420'])) ||
+        /^(coche|car|automóvil|automovil|automobile|auto|sedán|sedan|suv)$/i.test(label.trim()) ||
+        /^(coche|car|automóvil|automovil|automobile|auto|sedán|sedan|suv)$/i.test(rawInput.trim())
+      ) {
+        return { outcome: 'REJECT', reason: `Esta pregunta pide algo con ruedas que NO sea un coche.` };
+      }
+      if (
+        isTypeMatch(entity, VEHICLE_TYPES) ||
+        /\b(scooter|patinete|kick scooter|electric scooter|bicycle|bicicleta|bici|bike|skateboard|monopatín|wheelchair|silla de ruedas|wheelbarrow|carretilla|stroller|pram|cochecito|roller skate|patín|motorcycle|motocicleta|moto|train|tren|tram|tranvía|bus|autobús|segway|unicycle|monociclo|trolley|carrito|wagon|cart|rickshaw|wheel|rueda|vehicle|vehículo|luggage|suitcase|maleta)\b/i.test(haystack)
+      ) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Objeto o vehículo con ruedas' };
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    if (tpl === 'prop_produces_light') {
+      if (
+        /\b(flashlight|linterna|torch|lamp|lámpara|bulb|bombilla|light bulb|led|light[- ]emitting|candle|vela|lantern|farol|fire|fuego|star|estrella|sun|sol|laser|láser|flare|bengala|firefly|luciérnaga|neon|neón|spotlight|foco|headlight|faro|lightning|rayo|relámpago|glowstick|match|cerilla|lighter|mechero|beacon|baliza|lighting|iluminación|light source|fuente de luz|luminescence|biolumin)\b/i.test(haystack)
+      ) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Fuente de luz verificada' };
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    if (tpl === 'place_kitchen_items') {
+      if (
+        /\b(kitchen|cocina|cookware|kitchenware|menaje|appliance|electrodoméstico|home appliance|cooking|cocinar|food processor|robot de cocina|thermomix|blender|licuadora|mixer|batidora|oven|horno|microwave|microondas|fryer|freidora|kettle|hervidor|toaster|tostadora|coffee maker|cafetera|dishwasher|lavavajillas|refrigerator|nevera|frigorífico|freezer|congelador|stove|cooktop|estufa|vitrocerámica|wok|frying pan|sartén|pot|olla|saucepan|cacerola|rice cooker|arrocera|steamer|vaporera|utensil|utensilio|collander|colador|grater|rallador|knife|cuchillo|cutting board|tabla de cortar|pressure cooker|olla a presión)\b/i.test(haystack)
+      ) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Objeto o electrodoméstico de cocina' };
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    if (
+      isTypeMatch(entity, TOOL_TYPES) ||
+      isTypeMatch(entity, VEHICLE_TYPES) ||
+      isTypeMatch(entity, CLOTHING_TYPES) ||
+      isTypeMatch(entity, SCREEN_DEVICE_TYPES) ||
+      /\b(objeto|object|herramienta|tool|utensilio|utensil|dispositivo|device|electrodoméstico|appliance|cookware|kitchenware|mueble|furniture|prenda|garment|accesorio|accessory|equipo|equipment|instrumento|instrument|measuring|medición|material|asignatura|academic discipline|school subject|lighting|iluminación|stationery|papelería|luggage|equipaje|bag|bolso|cosmetic|higiene|hygiene|medical|médico|first aid|botiquín|container|recipiente|product|producto|sport|deporte|fitness|gym|gimnasio|vehicle|vehículo|scooter|patinete|part|componente|component|clothing|ropa|footwear|calzado|paper|papel|book|libro|document|documento|food|alimento|ticket|billete)\b/i.test(haystack)
+    ) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Elemento cotidiano verificado' };
     }
   }
 
   return { outcome: 'SKIP' };
+}
+
+export interface WikidataValidationDetail {
+  result: RarisimoMatchResult;
+  usedWikipediaFallback: boolean;
+  externalOutcome: 'MATCH' | 'REJECT' | 'NO_MATCH' | 'TIMEOUT' | 'ERROR';
+  cacheHit: boolean;
+  entityLabel: string | null;
+}
+
+/**
+ * Open factual validation fallback against Wikidata (with Wikipedia search fallback
+ * and structured P31/P279 class verification) returning diagnostic telemetry metadata.
+ */
+export async function validateOpenAnswerWithWikidataDetailed(
+  question: RarisimoQuestionRecord,
+  rawInput: string,
+): Promise<WikidataValidationDetail> {
+  const trimmed = rawInput.trim();
+  const norm = normalizeRarisimoText(trimmed);
+
+  // Never query external sources for empty/tiny strings or authoritative complete universes
+  if (!norm || norm.length < 2 || question.isCompleteUniverse) {
+    return {
+      result: {
+        status: question.isCompleteUniverse ? 'INVALID' : 'UNVERIFIED',
+        autoCorrected: false,
+        reason: question.isCompleteUniverse
+          ? `«${trimmed}» no forma parte del conjunto completo válido para esta pregunta.`
+          : `No se pudo verificar «${trimmed}».`,
+      },
+      usedWikipediaFallback: false,
+      externalOutcome: 'NO_MATCH',
+      cacheHit: false,
+      entityLabel: null,
+    };
+  }
+
+  const cacheKey = `${question.configKey}::${norm}`;
+  const cached = getCache(cacheKey);
+  if (cached) {
+    return {
+      result: cached,
+      usedWikipediaFallback: false,
+      externalOutcome: cached.status === 'VALID' ? 'MATCH' : cached.status === 'INVALID' ? 'REJECT' : 'NO_MATCH',
+      cacheHit: true,
+      entityLabel: cached.answer?.label ?? null,
+    };
+  }
+
+  const existingInflight = inflightValidations.get(cacheKey);
+  if (existingInflight) {
+    const r = await existingInflight;
+    return {
+      result: r,
+      usedWikipediaFallback: false,
+      externalOutcome: r.status === 'VALID' ? 'MATCH' : r.status === 'INVALID' ? 'REJECT' : 'NO_MATCH',
+      cacheHit: true,
+      entityLabel: r.answer?.label ?? null,
+    };
+  }
+
+  const stats: FetchStats = { timedOut: false, httpError: false, rateLimited: false };
+  let usedWikipediaFallback = false;
+
+  const task = (async (): Promise<RarisimoMatchResult> => {
+    try {
+      // Search Spanish first; only also query English when Spanish returns few hits
+      // (cuts Wikidata API volume in half so burst matches never trigger HTTP 429!)
+      let ids = await searchWikidataEntities(trimmed, 'es', stats);
+      if (ids.length < 3 && !stats.rateLimited) {
+        const enIds = await searchWikidataEntities(trimmed, 'en', stats);
+        for (const id of enIds) {
+          if (!ids.includes(id)) ids.push(id);
+        }
+      }
+
+      // Fallback to Wikipedia search -> Wikidata Q-ID for typos/multiword/lowercase queries
+      if (ids.length === 0 && !stats.rateLimited) {
+        usedWikipediaFallback = true;
+        const [wikiEn, wikiEs] = await Promise.all([
+          searchWikipediaQids(trimmed, 'en', stats),
+          searchWikipediaQids(trimmed, 'es', stats),
+        ]);
+        for (const qid of [...wikiEn, ...wikiEs]) {
+          if (!ids.includes(qid)) ids.push(qid);
+        }
+      }
+
+      // Modifier/head-noun fallback for everyday 2-word Spanish phrases (e.g. "Sartén wok" -> "wok",
+      // "Linterna LED" -> "linterna") ONLY on everyday object/device/kitchen/property templates
+      if (
+        ids.length === 0 &&
+        !stats.rateLimited &&
+        (question.templateId.startsWith('place_') ||
+          question.templateId.startsWith('prop_') ||
+          question.templateId.startsWith('gen_') ||
+          question.templateId === 'sci_devices_with_screen')
+      ) {
+        const tokens = trimmed.split(/\s+/).filter((t) => t.length >= 3);
+        if (tokens.length === 2) {
+          for (const tok of [tokens[0], tokens[1]]) {
+            const tokIds = await searchWikidataEntities(tok, 'es', stats);
+            for (const tid of tokIds) {
+              if (!ids.includes(tid)) ids.push(tid);
+            }
+            if (ids.length >= 2) break;
+          }
+        }
+      }
+
+      if (ids.length === 0) {
+        const res: RarisimoMatchResult = {
+          status: 'UNVERIFIED',
+          autoCorrected: false,
+          reason: 'Estamos comprobando tu respuesta.',
+          provisionalAllowed: true,
+          scoringVersion: RARISIMO_SCORING_VERSION,
+        };
+        if (!stats.timedOut && !stats.httpError) setCache(cacheKey, res);
+        return res;
+      }
+
+      const entities = await fetchWikidataEntities(ids, stats);
+      const normInput = stripLeadingArticle(normalizeRarisimoText(trimmed));
+
+      // Rank canonical primary entities first (exact normalized label + highest sitelinks)
+      entities.sort((a, b) => {
+        const la = stripLeadingArticle(normalizeRarisimoText(getPreferredLabel(a, '')));
+        const lb = stripLeadingArticle(normalizeRarisimoText(getPreferredLabel(b, '')));
+        const exactA = la === normInput ? 1 : 0;
+        const exactB = lb === normInput ? 1 : 0;
+        if (exactB !== exactA) return exactB - exactA;
+        return getSitelinksCount(b) - getSitelinksCount(a);
+      });
+
+      let firstRejectReason: string | null = null;
+      let firstRejectSitelinks = -1;
+
+      for (const entity of entities) {
+        const verdict = await verifyEntityAgainstQuestion(entity, question, trimmed);
+        const sl = getSitelinksCount(entity);
+        if (verdict.outcome === 'MATCH') {
+          if (firstRejectReason && firstRejectSitelinks >= Math.max(40, sl * 2)) {
+            break;
+          }
+          const tier = calibrateTierFromSitelinks(verdict.sitelinks);
+          const points = RARISIMO_TIERS[tier].points;
+          const dynamicOption: RarisimoAnswerOption = {
+            id: `wd_${verdict.entityId}`,
+            label: verdict.canonicalLabel,
+            aliases: [trimmed],
+            tier,
+            points,
+            note: verdict.note,
+          };
+          const rawLower = stripLeadingArticle(trimmed.toLowerCase().replace(/\s+/g, ' '));
+          const canonLower = stripLeadingArticle(verdict.canonicalLabel.toLowerCase().replace(/\s+/g, ' '));
+          const autoCorrected = rawLower !== canonLower;
+
+          const res: RarisimoMatchResult = {
+            status: 'VALID',
+            answer: dynamicOption,
+            autoCorrected,
+            correctedFrom: autoCorrected ? trimmed : undefined,
+            validationSource: 'WIKIDATA',
+            sitelinksCount: verdict.sitelinks,
+            canonicalId: verdict.entityId,
+          };
+          setCache(cacheKey, res);
+          return res;
+        }
+        if (verdict.outcome === 'REJECT' && !firstRejectReason) {
+          firstRejectReason = verdict.reason;
+          firstRejectSitelinks = sl;
+        }
+      }
+
+      if (firstRejectReason) {
+        const res: RarisimoMatchResult = {
+          status: 'INVALID',
+          autoCorrected: false,
+          reason: firstRejectReason,
+          validationSource: 'WIKIDATA',
+        };
+        setCache(cacheKey, res);
+        return res;
+      }
+
+      // Second chance: if Wikidata entity search returned unrelated items (e.g. a song or person
+      // sharing words with a product like "PS Vita" / "Sartén wok"), try Wikipedia search once!
+      if (!usedWikipediaFallback && !stats.timedOut && !stats.rateLimited) {
+        usedWikipediaFallback = true;
+        const [wikiEn, wikiEs] = await Promise.all([
+          searchWikipediaQids(trimmed, 'en', stats),
+          searchWikipediaQids(trimmed, 'es', stats),
+        ]);
+        const extraIds = [...wikiEn, ...wikiEs].filter((qid) => !ids.includes(qid));
+        if (extraIds.length > 0) {
+          const extraEntities = await fetchWikidataEntities(extraIds, stats);
+          for (const entity of extraEntities) {
+            const verdict = await verifyEntityAgainstQuestion(entity, question, trimmed);
+            if (verdict.outcome === 'MATCH') {
+              const tier = calibrateTierFromSitelinks(verdict.sitelinks);
+              const points = RARISIMO_TIERS[tier].points;
+              const dynamicOption: RarisimoAnswerOption = {
+                id: `wd_${verdict.entityId}`,
+                label: verdict.canonicalLabel,
+                aliases: [trimmed],
+                tier,
+                points,
+                note: verdict.note,
+              };
+              const rawLower = stripLeadingArticle(trimmed.toLowerCase().replace(/\s+/g, ' '));
+              const canonLower = stripLeadingArticle(verdict.canonicalLabel.toLowerCase().replace(/\s+/g, ' '));
+              const autoCorrected = rawLower !== canonLower;
+              const res: RarisimoMatchResult = {
+                status: 'VALID',
+                answer: dynamicOption,
+                autoCorrected,
+                correctedFrom: autoCorrected ? trimmed : undefined,
+                validationSource: 'WIKIDATA',
+                sitelinksCount: verdict.sitelinks,
+                canonicalId: verdict.entityId,
+              };
+              setCache(cacheKey, res);
+              return res;
+            }
+          }
+        }
+      }
+
+      const res: RarisimoMatchResult = {
+        status: 'UNVERIFIED',
+        autoCorrected: false,
+        reason: 'Estamos comprobando tu respuesta.',
+        provisionalAllowed: true,
+        scoringVersion: RARISIMO_SCORING_VERSION,
+      };
+      if (!stats.timedOut && !stats.httpError) setCache(cacheKey, res);
+      return res;
+    } catch {
+      return {
+        status: 'UNVERIFIED',
+        autoCorrected: false,
+        reason: 'Estamos comprobando tu respuesta.',
+        provisionalAllowed: true,
+        scoringVersion: RARISIMO_SCORING_VERSION,
+      };
+    }
+  })();
+
+  inflightValidations.set(cacheKey, task);
+  let result: RarisimoMatchResult;
+  try {
+    result = await task;
+  } finally {
+    inflightValidations.delete(cacheKey);
+  }
+
+  return {
+    result,
+    usedWikipediaFallback,
+    externalOutcome:
+      stats.timedOut && result.status === 'UNVERIFIED'
+        ? 'TIMEOUT'
+        : result.status === 'VALID'
+          ? 'MATCH'
+          : result.status === 'INVALID'
+            ? 'REJECT'
+            : 'NO_MATCH',
+    cacheHit: false,
+    entityLabel: result.answer?.label ?? null,
+  };
 }
 
 /**
@@ -1370,155 +2053,6 @@ export async function validateOpenAnswerWithWikidata(
   question: RarisimoQuestionRecord,
   rawInput: string,
 ): Promise<RarisimoMatchResult> {
-  const trimmed = rawInput.trim();
-  const norm = normalizeRarisimoText(trimmed);
-
-  // Never query external sources for empty/tiny strings or authoritative complete universes
-  if (!norm || norm.length < 2 || question.isCompleteUniverse) {
-    return {
-      status: question.isCompleteUniverse ? 'INVALID' : 'UNVERIFIED',
-      autoCorrected: false,
-      reason: question.isCompleteUniverse
-        ? `«${trimmed}» no forma parte del conjunto completo válido para esta pregunta.`
-        : `No se pudo verificar «${trimmed}».`,
-    };
-  }
-
-  const cacheKey = `${question.configKey}::${norm}`;
-  const cached = getCache(cacheKey);
-  if (cached) return cached;
-
-  const existingInflight = inflightValidations.get(cacheKey);
-  if (existingInflight) return existingInflight;
-
-  const task = (async (): Promise<RarisimoMatchResult> => {
-  try {
-    // Search Spanish first, then English (so "Sea lion", "The Crew Motorfest", etc. resolve effortlessly)
-    let ids = await searchWikidataEntities(trimmed, 'es');
-    if (ids.length === 0) {
-      ids = await searchWikidataEntities(trimmed, 'en');
-    } else {
-      const enIds = await searchWikidataEntities(trimmed, 'en');
-      for (const id of enIds) {
-        if (!ids.includes(id)) ids.push(id);
-      }
-    }
-
-    // Fallback to Wikipedia search -> Wikidata Q-ID for typos/multiword/lowercase queries
-    if (ids.length === 0) {
-      const [wikiEn, wikiEs] = await Promise.all([
-        searchWikipediaQids(trimmed, 'en'),
-        searchWikipediaQids(trimmed, 'es'),
-      ]);
-      for (const qid of [...wikiEn, ...wikiEs]) {
-        if (!ids.includes(qid)) ids.push(qid);
-      }
-    }
-
-    if (ids.length === 0) {
-      const res: RarisimoMatchResult = {
-        status: 'UNVERIFIED',
-        autoCorrected: false,
-        reason: 'Estamos comprobando tu respuesta.',
-        provisionalAllowed: true,
-        scoringVersion: RARISIMO_SCORING_VERSION,
-      };
-      setCache(cacheKey, res);
-      return res;
-    }
-
-    const entities = await fetchWikidataEntities(ids);
-    const normInput = stripLeadingArticle(normalizeRarisimoText(trimmed));
-
-    // Rank canonical primary entities first (exact normalized label + highest sitelinks)
-    // so e.g. original 1998 "Ocarina of Time" beats minor ports/remakes sharing the title.
-    entities.sort((a, b) => {
-      const la = stripLeadingArticle(normalizeRarisimoText(getPreferredLabel(a, '')));
-      const lb = stripLeadingArticle(normalizeRarisimoText(getPreferredLabel(b, '')));
-      const exactA = la === normInput ? 1 : 0;
-      const exactB = lb === normInput ? 1 : 0;
-      if (exactB !== exactA) return exactB - exactA;
-      return getSitelinksCount(b) - getSitelinksCount(a);
-    });
-
-    let firstRejectReason: string | null = null;
-    let firstRejectSitelinks = -1;
-
-    for (const entity of entities) {
-      const verdict = await verifyEntityAgainstQuestion(entity, question, trimmed);
-      const sl = getSitelinksCount(entity);
-      if (verdict.outcome === 'MATCH') {
-        // Do not let a minor remake/re-release override a much more famous exact-title REJECT
-        if (firstRejectReason && firstRejectSitelinks >= Math.max(40, sl * 2)) {
-          break;
-        }
-        const tier = calibrateTierFromSitelinks(verdict.sitelinks);
-        const points = RARISIMO_TIERS[tier].points;
-        const dynamicOption: RarisimoAnswerOption = {
-          id: `wd_${verdict.entityId}`,
-          label: verdict.canonicalLabel,
-          aliases: [trimmed],
-          tier,
-          points,
-          note: verdict.note,
-        };
-        const rawLower = stripLeadingArticle(trimmed.toLowerCase().replace(/\s+/g, ' '));
-        const canonLower = stripLeadingArticle(verdict.canonicalLabel.toLowerCase().replace(/\s+/g, ' '));
-        const autoCorrected = rawLower !== canonLower;
-
-        const res: RarisimoMatchResult = {
-          status: 'VALID',
-          answer: dynamicOption,
-          autoCorrected,
-          correctedFrom: autoCorrected ? trimmed : undefined,
-          validationSource: 'WIKIDATA',
-          sitelinksCount: verdict.sitelinks,
-          canonicalId: verdict.entityId,
-        };
-        setCache(cacheKey, res);
-        return res;
-      }
-      if (verdict.outcome === 'REJECT' && !firstRejectReason) {
-        firstRejectReason = verdict.reason;
-        firstRejectSitelinks = sl;
-      }
-    }
-
-    if (firstRejectReason) {
-      const res: RarisimoMatchResult = {
-        status: 'INVALID',
-        autoCorrected: false,
-        reason: firstRejectReason,
-        validationSource: 'WIKIDATA',
-      };
-      setCache(cacheKey, res);
-      return res;
-    }
-
-    const res: RarisimoMatchResult = {
-      status: 'UNVERIFIED',
-      autoCorrected: false,
-      reason: 'Estamos comprobando tu respuesta.',
-      provisionalAllowed: true,
-      scoringVersion: RARISIMO_SCORING_VERSION,
-    };
-    setCache(cacheKey, res);
-    return res;
-  } catch {
-    return {
-      status: 'UNVERIFIED',
-      autoCorrected: false,
-      reason: 'Estamos comprobando tu respuesta.',
-      provisionalAllowed: true,
-      scoringVersion: RARISIMO_SCORING_VERSION,
-    };
-  }
-  })();
-
-  inflightValidations.set(cacheKey, task);
-  try {
-    return await task;
-  } finally {
-    inflightValidations.delete(cacheKey);
-  }
+  const detail = await validateOpenAnswerWithWikidataDetailed(question, rawInput);
+  return detail.result;
 }
