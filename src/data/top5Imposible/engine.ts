@@ -136,7 +136,9 @@ export function getEligibleT5iQuestions(
   return bank.filter((q) => {
     if (catSet.size > 0 && !catSet.has(q.category)) return false;
     if (config.familyFriendlyOnly && !q.familyFriendly) return false;
-    return q.answers.length >= 2 && q.totalResponses > 0;
+    if (q.answers.length < 6 || q.answers.length > 9) return false;
+    if (q.verificationStatus === 'verified_protoqa' && q.totalResponses <= 0) return false;
+    return true;
   });
 }
 
@@ -157,12 +159,17 @@ export function createShuffledQuestionBag(
 
 /**
  * Draws the next unused question from the shuffle bag without ever repeating within a match.
- * Returns { question: null, exhausted: true } when no unused eligible questions remain.
+ * Applies soft diversity rules:
+ * 1. Prefers questions not seen in recent consecutive matches (`crossMatchUsedIds`) without permanently excluding them.
+ * 2. Avoids repeating the most recent categories (`recentCategories`) when alternatives exist.
+ * Returns { question: null, exhausted: true } only when no unused eligible questions remain in the match.
  */
 export function drawNextQuestion(params: {
   bag: string[];
   usedQuestionIds: Set<string>;
   eligibleQuestions: T5iQuestion[];
+  recentCategories?: T5iCategoryId[];
+  crossMatchUsedIds?: Set<string>;
   rng?: () => number;
 }): {
   question: T5iQuestion | null;
@@ -187,7 +194,41 @@ export function drawNextQuestion(params: {
     workingBag = createShuffledQuestionBag(unused, params.rng);
   }
 
-  const nextId = workingBag.shift()!;
+  const recentCats = params.recentCategories ?? [];
+  const lastCat = recentCats.length > 0 ? recentCats[recentCats.length - 1] : null;
+  const recentCatSet = new Set(recentCats.slice(-3));
+  const crossMatch = params.crossMatchUsedIds;
+
+  // Prefer: (1) fresh across matches AND not in recent 3 categories,
+  //         (2) fresh across matches AND not same as immediately previous category,
+  //         (3) fresh across matches,
+  //         (4) not in recent 3 categories,
+  //         (5) not same as immediately previous category,
+  //         (6) head of shuffled bag.
+  let chosenIdx = 0;
+  if (crossMatch && crossMatch.size > 0 || recentCats.length > 0) {
+    const findIdx = (pred: (q: T5iQuestion) => boolean): number => {
+      for (let i = 0; i < workingBag.length; i++) {
+        const q = byId.get(workingBag[i]);
+        if (q && pred(q)) return i;
+      }
+      return -1;
+    };
+
+    const candidates = [
+      crossMatch ? findIdx((q) => !crossMatch.has(q.id) && !recentCatSet.has(q.category)) : -1,
+      crossMatch && lastCat ? findIdx((q) => !crossMatch.has(q.id) && q.category !== lastCat) : -1,
+      crossMatch ? findIdx((q) => !crossMatch.has(q.id)) : -1,
+      recentCatSet.size > 0 ? findIdx((q) => !recentCatSet.has(q.category)) : -1,
+      lastCat ? findIdx((q) => q.category !== lastCat) : -1,
+    ];
+    const hit = candidates.find((idx) => idx >= 0);
+    if (hit !== undefined && hit >= 0) {
+      chosenIdx = hit;
+    }
+  }
+
+  const [nextId] = workingBag.splice(chosenIdx, 1);
   const question = byId.get(nextId) ?? null;
   if (!question) {
     return {

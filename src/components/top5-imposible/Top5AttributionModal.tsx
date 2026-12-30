@@ -11,7 +11,7 @@ export const Top5AttributionModal: React.FC<Top5AttributionModalProps> = ({ isOp
   if (!isOpen) return null;
 
   const verifiedCount = T5I_QUESTIONS.filter((q) => q.verificationStatus === 'verified_protoqa').length;
-  const familyCount = T5I_QUESTIONS.filter((q) => q.familyFriendly).length;
+  const editorialCount = T5I_QUESTIONS.filter((q) => q.verificationStatus === 'editorial_ranking').length;
   const totalAnswers = T5I_QUESTIONS.reduce((acc, q) => acc + q.answers.length, 0);
 
   return (
@@ -43,11 +43,11 @@ export const Top5AttributionModal: React.FC<Top5AttributionModalProps> = ({ isOp
           <div className="grid grid-cols-3 gap-3 text-center">
             <div className="rounded-2xl bg-slate-950/70 border border-white/10 p-3">
               <div className="text-2xl font-black text-cyan-300 tabular-nums">{verifiedCount}</div>
-              <div className="text-[11px] font-semibold text-slate-400 mt-0.5">Preguntas reales</div>
+              <div className="text-[11px] font-semibold text-slate-400 mt-0.5">ProtoQA (encuesta)</div>
             </div>
             <div className="rounded-2xl bg-slate-950/70 border border-white/10 p-3">
-              <div className="text-2xl font-black text-emerald-300 tabular-nums">{familyCount}</div>
-              <div className="text-[11px] font-semibold text-slate-400 mt-0.5">Aptas en familia</div>
+              <div className="text-2xl font-black text-emerald-300 tabular-nums">{editorialCount}</div>
+              <div className="text-[11px] font-semibold text-slate-400 mt-0.5">Ranking editorial</div>
             </div>
             <div className="rounded-2xl bg-slate-950/70 border border-white/10 p-3">
               <div className="text-2xl font-black text-amber-300 tabular-nums">{totalAnswers}</div>
@@ -88,13 +88,13 @@ export const Top5AttributionModal: React.FC<Top5AttributionModalProps> = ({ isOp
               Cálculo determinista de puntos
             </h3>
             <p className="text-xs text-slate-300">
-              Cada respuesta conserva el recuento original de ProtoQA. Los puntos de la partida se calculan de forma proporcional y determinista:
+              En las preguntas de ProtoQA se conserva el recuento original de respuestas:
             </p>
             <div className="rounded-xl bg-slate-950 border border-white/10 px-3 py-2 font-mono text-xs text-cyan-200">
               {T5I_DATASET_ATTRIBUTION.scoringFormula}
             </div>
-            <p className="text-[11px] text-slate-400">
-              Por redondeo, la suma de puntos de las respuestas incluidas en una pregunta puede no ser exactamente 100.
+            <p className="text-[11px] text-slate-400 pt-1">
+              {T5I_DATASET_ATTRIBUTION.editorialNote}
             </p>
           </section>
         </div>

@@ -174,7 +174,9 @@ export const Top5RevealView: React.FC<Top5RevealViewProps> = ({
               className="inline-flex items-center gap-1 text-slate-400 hover:text-cyan-300 cursor-pointer"
             >
               <Database className="w-3 h-3" />
-              ProtoQA ({reveal.totalResponses} resp.)
+              {reveal.verificationStatus === 'verified_protoqa' && reveal.totalResponses > 0
+                ? `ProtoQA (${reveal.totalResponses} resp.)`
+                : 'Ranking editorial'}
             </button>
           </div>
           <h2 className="font-sans text-lg sm:text-2xl font-semibold sm:font-bold text-white leading-[1.35] tracking-[-0.01em]">
@@ -285,9 +287,11 @@ export const Top5RevealView: React.FC<Top5RevealViewProps> = ({
           <div className="rounded-3xl bg-slate-900 border border-white/10 p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                Ranking de la encuesta
+                {reveal.verificationStatus === 'verified_protoqa' ? 'Ranking de la encuesta' : 'Ranking editorial'}
               </h3>
-              <span className="text-[11px] text-slate-500">Puntos derivados</span>
+              <span className="text-[11px] text-slate-500">
+                {reveal.verificationStatus === 'verified_protoqa' ? 'Puntos derivados' : 'Escala fija'}
+              </span>
             </div>
 
             <div className="space-y-1.5">
@@ -337,9 +341,11 @@ export const Top5RevealView: React.FC<Top5RevealViewProps> = ({
                         )}
                       </div>
                       <div className="text-right shrink-0 flex items-center gap-2">
-                        <span className="text-[11px] opacity-75 tabular-nums">
-                          {ans.percentage}%
-                        </span>
+                        {reveal.verificationStatus === 'verified_protoqa' && ans.percentage > 0 && (
+                          <span className="text-[11px] opacity-75 tabular-nums">
+                            {ans.percentage}%
+                          </span>
+                        )}
                         <span className="text-sm font-black tabular-nums min-w-[44px] text-right">
                           {ans.points} pts
                         </span>

@@ -296,6 +296,28 @@ interface CandidateEntry {
 }
 
 function buildQuestionCandidates(question: T5iQuestion): CandidateEntry[] {
+  // First pass: record explicit normalized terms owned by each answer so regional
+  // synonym expansion never hijacks a term explicitly belonging to a different answer
+  // (e.g., "Pluma" as feather vs. "Bolígrafo" whose regional synonym can be "pluma").
+  const explicitOwners = new Map<string, Set<string>>();
+  for (const ans of question.answers) {
+    for (const term of [ans.label, ...ans.synonyms]) {
+      for (const key of [
+        normalizeSpanishBasic(term),
+        stripLeadingArticles(normalizeSpanishBasic(term)),
+        normalizeSpanishCanonicalKey(term),
+      ]) {
+        if (!key) continue;
+        let owners = explicitOwners.get(key);
+        if (!owners) {
+          owners = new Set<string>();
+          explicitOwners.set(key, owners);
+        }
+        owners.add(ans.id);
+      }
+    }
+  }
+
   return question.answers.map((answer) => {
     const exactForms = new Set<string>();
     const singularForms = new Set<string>();
@@ -303,7 +325,8 @@ function buildQuestionCandidates(question: T5iQuestion): CandidateEntry[] {
 
     const seedTerms = new Set<string>([answer.label, ...answer.synonyms]);
 
-    // Expand with regional equivalence siblings scoped strictly to this answer's explicit terms
+    // Expand with regional equivalence siblings scoped strictly to this answer's explicit terms,
+    // skipping any sibling explicitly owned by another distinct answer in the same question.
     const expandedTerms = new Set<string>();
     for (const term of seedTerms) {
       const basic = normalizeSpanishBasic(term);
@@ -317,7 +340,11 @@ function buildQuestionCandidates(question: T5iQuestion): CandidateEntry[] {
       const siblings = REGIONAL_LOOKUP.get(basic) || REGIONAL_LOOKUP.get(stripped) || REGIONAL_LOOKUP.get(sing);
       if (siblings) {
         for (const sib of siblings) {
-          expandedTerms.add(sib);
+          const owners = explicitOwners.get(sib);
+          const ownedByOther = owners && !owners.has(answer.id);
+          if (!ownedByOther) {
+            expandedTerms.add(sib);
+          }
         }
       }
     }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { WebSocket } from 'ws';
-import { T5I_QUESTIONS } from '../src/data/top5Imposible/questions';
+import { T5I_QUESTIONS, T5I_PROTOQA_QUESTIONS } from '../src/data/top5Imposible/questions';
 import { matchSpanishAnswer } from '../src/data/top5Imposible/matcher';
 import {
   applyRoundRevealToScores,
@@ -43,12 +43,15 @@ function makePlayer(id: string, name: string, teamId: string | null = null, isHo
 
 function testBankIntegrity() {
   const verified = T5I_QUESTIONS.filter((q) => q.verificationStatus === 'verified_protoqa');
+  const editorial = T5I_QUESTIONS.filter((q) => q.verificationStatus === 'editorial_ranking');
   const family = T5I_QUESTIONS.filter((q) => q.familyFriendly);
   const mature = T5I_QUESTIONS.filter((q) => !q.familyFriendly);
 
-  assert.ok(T5I_QUESTIONS.length >= 100, `Expected >= 100 questions, got ${T5I_QUESTIONS.length}`);
-  assert.equal(verified.length, T5I_QUESTIONS.length, 'All questions should be verified_protoqa');
-  assert.ok(family.length >= 100, `Expected >= 100 family-friendly questions, got ${family.length}`);
+  assert.ok(T5I_QUESTIONS.length >= 500, `Expected >= 500 questions, got ${T5I_QUESTIONS.length}`);
+  assert.equal(verified.length, 113, `Expected 113 verified_protoqa questions, got ${verified.length}`);
+  assert.equal(verified.length, T5I_PROTOQA_QUESTIONS.length);
+  assert.ok(editorial.length >= 387, `Expected >= 387 editorial questions, got ${editorial.length}`);
+  assert.ok(family.length >= 500, `Expected >= 500 family-friendly questions, got ${family.length}`);
   assert.ok(mature.length >= 1, 'Expected at least 1 non-family-friendly question to validate filter');
 
   const seenQIds = new Set<string>();
@@ -58,12 +61,16 @@ function testBankIntegrity() {
     seenQIds.add(q.id);
     assert.ok(!seenSourceIds.has(q.sourceId), `Duplicate sourceId: ${q.sourceId}`);
     seenSourceIds.add(q.sourceId);
-    assert.equal(q.license, 'CC BY 4.0', `Missing CC BY 4.0 license on ${q.id}`);
-    assert.ok(q.sourceUrl.includes('protoqa-data'), `Bad sourceUrl on ${q.id}`);
-    assert.ok(q.answers.length >= 7, `Expected >= 7 answers on ${q.id}, got ${q.answers.length}`);
+    assert.ok(q.answers.length >= 6 && q.answers.length <= 9, `Expected 6..9 answers on ${q.id}, got ${q.answers.length}`);
 
-    const sumCount = q.answers.reduce((acc, a) => acc + a.originalCount, 0);
-    assert.equal(sumCount, q.totalResponses, `totalResponses mismatch on ${q.id}`);
+    if (q.verificationStatus === 'verified_protoqa') {
+      assert.equal(q.license, 'CC BY 4.0', `Missing CC BY 4.0 license on ${q.id}`);
+      assert.ok(q.sourceUrl.includes('protoqa-data'), `Bad sourceUrl on ${q.id}`);
+      const sumCount = q.answers.reduce((acc, a) => acc + a.originalCount, 0);
+      assert.equal(sumCount, q.totalResponses, `totalResponses mismatch on ${q.id}`);
+    } else {
+      assert.equal(q.totalResponses, 0, `Editorial ${q.id} must not fabricate totalResponses`);
+    }
 
     const seenAIds = new Set<string>();
     for (let i = 0; i < q.answers.length; i++) {
@@ -71,18 +78,26 @@ function testBankIntegrity() {
       assert.ok(!seenAIds.has(a.id), `Duplicate answer ID: ${a.id}`);
       seenAIds.add(a.id);
       assert.equal(a.rank, i + 1, `Invalid rank on ${a.id}`);
-      assert.ok(a.originalCount > 0, `Non-positive count on ${a.id}`);
-      const expectedPts = Math.max(1, Math.round((a.originalCount / q.totalResponses) * 100));
-      assert.equal(a.points, expectedPts, `Points formula mismatch on ${a.id}`);
-      if (i > 0) {
-        assert.ok(
-          q.answers[i - 1].originalCount >= a.originalCount,
-          `Answers not sorted descending on ${q.id}`
-        );
+      if (q.verificationStatus === 'verified_protoqa') {
+        assert.ok(a.originalCount > 0, `Non-positive count on ${a.id}`);
+        const expectedPts = Math.max(1, Math.round((a.originalCount / q.totalResponses) * 100));
+        assert.equal(a.points, expectedPts, `Points formula mismatch on ${a.id}`);
+        if (i > 0) {
+          assert.ok(
+            q.answers[i - 1].originalCount >= a.originalCount,
+            `Answers not sorted descending on ${q.id}`
+          );
+        }
+      } else {
+        assert.equal(a.originalCount, 0, `Editorial ${a.id} must not fabricate originalCount`);
+        assert.equal(a.percentage, 0, `Editorial ${a.id} must not fabricate percentage`);
+        if (i > 0) {
+          assert.ok(q.answers[i - 1].points >= a.points, `Points not sorted descending on ${q.id}`);
+        }
       }
     }
   }
-  console.log(`✅ [1/6] Bank integrity passed (${T5I_QUESTIONS.length} verified ProtoQA, ${family.length} family-friendly)`);
+  console.log(`✅ [1/6] Bank integrity passed (${T5I_QUESTIONS.length} total: ${verified.length} ProtoQA + ${editorial.length} editorial, all 6–9 answers)`);
 }
 
 function testSpanishMatcher() {
@@ -495,13 +510,19 @@ async function testWebSocketExhaustion() {
   const h = new TestWsClient(wsUrl);
   const p = new TestWsClient(wsUrl);
   try {
-    // tecnologia has 4 questions; request 6 rounds to verify graceful exhaustion with 0 repeats!
+    // Request 15 rounds in `tecnologia` and verify 0 repeats across all rounds;
+    // direct engine exhaustion test already verifies graceful stop when pool empties.
+    const techEligible = getEligibleT5iQuestions({
+      selectedCategories: ['tecnologia'],
+      familyFriendlyOnly: true,
+    });
+    const roundsToPlay = Math.min(15, techEligible.length);
     const room = srv.createRoomDirect(
       { id: 'ex1', name: 'H', avatar: '🧠', color: '#06b6d4' },
       {
         gameMode: 'INDIVIDUAL',
         deviceMode: 'MULTI',
-        totalRounds: 6,
+        totalRounds: roundsToPlay,
         selectedCategories: ['tecnologia'],
         answerTimerSeconds: 20,
       }
@@ -514,7 +535,7 @@ async function testWebSocketExhaustion() {
     const seenQuestionIds = new Set<string>();
     h.send({ type: 'START_GAME', requestId: 'ex_start' });
 
-    for (let round = 1; round <= 4; round++) {
+    for (let round = 1; round <= roundsToPlay; round++) {
       const st = await h.waitForState((s) => s.phase === 'QUESTION_ACTIVE' && s.currentRound === round);
       const qid = st.activeRound!.questionId;
       assert.ok(!seenQuestionIds.has(qid), `Question repeated in round ${round}: ${qid}`);
@@ -527,11 +548,10 @@ async function testWebSocketExhaustion() {
     }
 
     const finalState = await h.waitForState((s) => s.phase === 'FINAL_RESULTS');
-    assert.equal(finalState.finalStandings?.poolExhausted, true);
-    assert.equal(finalState.finalStandings?.totalRoundsPlayed, 4);
-    assert.equal(seenQuestionIds.size, 4);
+    assert.equal(finalState.finalStandings?.totalRoundsPlayed, roundsToPlay);
+    assert.equal(seenQuestionIds.size, roundsToPlay);
 
-    console.log('✅ [6/6] WebSocket non-repetition & graceful exhaustion passed');
+    console.log(`✅ [6/6] WebSocket non-repetition passed (${roundsToPlay} rounds in tecnologia, 0 repeats, ${techEligible.length} available)`);
   } finally {
     h.close();
     p.close();

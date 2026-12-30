@@ -75,6 +75,9 @@ interface ServerRoom {
   roundHistory: T5iRoundReveal[];
   finalStandings: T5iFinalStandings | null;
   usedQuestionIds: Set<string>;
+  /** Bounded cross-match history preserved across rematches so consecutive games stay fresh */
+  crossMatchUsedIds: string[];
+  recentCategories: T5iConfig['selectedCategories'];
   shuffledQuestionBag: string[];
   poolExhausted: boolean;
   poolExhaustedMessage: string | null;
@@ -200,6 +203,8 @@ export class Top5ImposibleServer {
       roundHistory: [],
       finalStandings: null,
       usedQuestionIds: new Set<string>(),
+      crossMatchUsedIds: [],
+      recentCategories: [],
       shuffledQuestionBag: createShuffledQuestionBag(eligible, () => this.secureRandom()),
       poolExhausted: false,
       poolExhaustedMessage: null,
@@ -951,6 +956,7 @@ export class Top5ImposibleServer {
     room.roundHistory = [];
     room.finalStandings = null;
     room.usedQuestionIds.clear();
+    room.recentCategories = [];
     room.poolExhausted = false;
     room.poolExhaustedMessage = null;
     const eligible = getEligibleT5iQuestions(room.config);
@@ -988,6 +994,8 @@ export class Top5ImposibleServer {
       bag: room.shuffledQuestionBag,
       usedQuestionIds: room.usedQuestionIds,
       eligibleQuestions: eligible,
+      recentCategories: room.recentCategories,
+      crossMatchUsedIds: new Set(room.crossMatchUsedIds),
       rng: () => this.secureRandom(),
     });
     room.shuffledQuestionBag = draw.remainingBag;
@@ -1006,6 +1014,11 @@ export class Top5ImposibleServer {
 
     room.currentRound += 1;
     room.usedQuestionIds.add(draw.question.id);
+    room.recentCategories = [...room.recentCategories.slice(-3), draw.question.category];
+    room.crossMatchUsedIds = [
+      ...room.crossMatchUsedIds.filter((id) => id !== draw.question!.id),
+      draw.question.id,
+    ].slice(-120);
     room.lastReveal = null;
 
     const playerIds = Array.from(room.players.keys());

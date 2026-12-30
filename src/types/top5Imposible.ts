@@ -24,7 +24,11 @@ export type T5iCategoryId =
   | 'tecnologia'
   | 'cultura-entretenimiento'
   | 'situaciones-inesperadas'
-  | 'habitos-errores';
+  | 'habitos-errores'
+  | 'comida-cocina'
+  | 'deportes-ocio'
+  | 'naturaleza-ciencia'
+  | 'trabajo-estudios';
 
 export interface T5iCategoryMeta {
   id: T5iCategoryId;
@@ -34,14 +38,18 @@ export interface T5iCategoryMeta {
 }
 
 export const T5I_CATEGORIES: T5iCategoryMeta[] = [
-  { id: 'vida-cotidiana', label: 'Vida cotidiana', description: 'Casa, comida y objetos de diario', emoji: '🏠' },
-  { id: 'situaciones-sociales', label: 'Situaciones sociales', description: 'Amigos, trabajo y convivencia', emoji: '🤝' },
-  { id: 'familia-celebraciones', label: 'Familia y celebraciones', description: 'Infancia, fiestas y regalos', emoji: '🎉' },
-  { id: 'viajes-vacaciones', label: 'Viajes y vacaciones', description: 'Carretera, playa, avión y ocio', emoji: '✈️' },
-  { id: 'tecnologia', label: 'Tecnología y oficina', description: 'Móviles, internet y escritorio', emoji: '💻' },
-  { id: 'cultura-entretenimiento', label: 'Cultura y ocio', description: 'Cine, música, libros y juegos', emoji: '🎬' },
-  { id: 'situaciones-inesperadas', label: 'Situaciones inesperadas', description: 'Imprevistos, miedos y ocurrencias', emoji: '⚡' },
-  { id: 'habitos-errores', label: 'Hábitos y errores', description: 'Manías, despistes y excusas', emoji: '😅' },
+  { id: 'vida-cotidiana', label: 'Vida cotidiana', description: 'Casa, rutinas y objetos de diario', emoji: '🏠' },
+  { id: 'comida-cocina', label: 'Comida y cocina', description: 'Platos, sabores, postres y recetas', emoji: '🍳' },
+  { id: 'cultura-entretenimiento', label: 'Cultura y ocio', description: 'Cine, TV, música y ficción', emoji: '🎬' },
+  { id: 'deportes-ocio', label: 'Deportes y juego', description: 'Deportes, videojuegos y aficiones', emoji: '⚽' },
+  { id: 'tecnologia', label: 'Tecnología e internet', description: 'Móviles, apps, redes y oficina', emoji: '💻' },
+  { id: 'viajes-vacaciones', label: 'Viajes y transporte', description: 'Aeropuertos, playa, rutas y hoteles', emoji: '✈️' },
+  { id: 'naturaleza-ciencia', label: 'Naturaleza y ciencia', description: 'Animales, geografía, espacio e inventos', emoji: '🌍' },
+  { id: 'trabajo-estudios', label: 'Trabajo y estudios', description: 'Oficios, colegio, historia y saber', emoji: '🎓' },
+  { id: 'familia-celebraciones', label: 'Familia y fiestas', description: 'Bodas, Navidad, infancia y regalos', emoji: '🎉' },
+  { id: 'situaciones-sociales', label: 'Situaciones sociales', description: 'Amigos, convivencia y etiqueta', emoji: '🤝' },
+  { id: 'situaciones-inesperadas', label: 'Imprevistos', description: 'Miedos, sorpresas y ocurrencias', emoji: '⚡' },
+  { id: 'habitos-errores', label: 'Hábitos y despistes', description: 'Manías, olvidos y excusas', emoji: '😅' },
 ];
 
 export const T5I_TEAM_COLORS = [
@@ -63,19 +71,19 @@ export const T5I_PRESET_TIMERS = [15, 30, 45, 60] as const;
 export const T5I_MIN_TIMER_SECONDS = 10;
 export const T5I_MAX_TIMER_SECONDS = 120;
 
-export type T5iVerificationStatus = 'verified_protoqa' | 'estimated_unverified';
+export type T5iVerificationStatus = 'verified_protoqa' | 'editorial_ranking' | 'estimated_unverified';
 
 export interface T5iRankedAnswer {
   id: string;
   /** Canonical Spanish display label shown during reveal */
   label: string;
-  /** Normalized original English label from ProtoQA cluster */
+  /** Normalized original English label from ProtoQA cluster (empty for editorial rankings) */
   originalLabelEn: string;
-  /** Exact raw count from the ProtoQA dataset cluster */
+  /** Exact raw count from ProtoQA dataset cluster (0 for editorial rankings — never fabricated) */
   originalCount: number;
-  /** Exact share of respondents within included clusters (0..100, 1 decimal) */
+  /** Exact share of respondents within included ProtoQA clusters (0 for editorial rankings) */
   percentage: number;
-  /** Deterministic game points derived from originalCount / totalResponses * 100 */
+  /** Deterministic game points */
   points: number;
   /** 1-based rank (1 = most popular) */
   rank: number;
@@ -92,12 +100,12 @@ export interface T5iQuestion {
   verificationStatus: T5iVerificationStatus;
   sourceId: string;
   sourceName: string;
-  sourceDataset: 'train.jsonl' | 'dev.scraped.jsonl' | 'dev.crowdsourced.jsonl';
+  sourceDataset: 'train.jsonl' | 'dev.scraped.jsonl' | 'dev.crowdsourced.jsonl' | 'editorial_curated';
   sourceUrl: string;
   license: string;
-  /** Sum of originalCount across all included ranked answers */
+  /** Sum of originalCount across all included ranked answers (0 for editorial rankings) */
   totalResponses: number;
-  /** Answers ordered from most popular (rank 1) to least popular */
+  /** Answers ordered from most popular (rank 1) to least popular (strictly 6..9 answers) */
   answers: T5iRankedAnswer[];
 }
 
