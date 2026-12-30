@@ -4,6 +4,8 @@ import type {
   RarisimoMatchResult,
   RarisimoQuestionRecord,
 } from '../../types/rarisimo';
+import { HISTORY_FIGURES } from './datasetsCultureTech';
+import { HISTORICAL_BATTLES } from './datasetsExpanded';
 
 const LEADING_ARTICLES = /^(el|la|los|las|un|una|unos|unas)\s+/;
 
@@ -199,43 +201,132 @@ function checkStartingLetterHint(question: RarisimoQuestionRecord, normalizedInp
   return null;
 }
 
+const ERA_LABELS_ES: Record<string, string> = {
+  antiguedad: 'la Antigüedad',
+  'edad-media': 'la Edad Media',
+  renacimiento: 'el Renacimiento',
+  moderna: 'la Edad Moderna',
+  contemporanea: 'la Edad Contemporánea',
+};
+
+const FAMOUS_LIFE_DATES: Record<string, string> = {
+  h_tesla: '1856–1943',
+  h_einstein: '1879–1955',
+  h_curie: '1867–1934',
+  h_newton: '1643–1727',
+  h_darwin: '1809–1882',
+  h_galileo: '1564–1642',
+  h_copernico: '1473–1543',
+  h_leonardo: '1452–1519',
+  h_lovelace: '1815–1852',
+  h_turing: '1912–1954',
+  h_napoleon: '1769–1821',
+  h_bolivar: '1783–1830',
+  bt_hastings: '1066',
+  bt_waterloo: '1815',
+  bt_trafalgar: '1805',
+  bt_stalingrado: '1942–1943',
+  bt_normandia: '1944',
+  bt_lepanto: '1571',
+};
+
 /**
- * Detect iconic chronological misconceptions so players receive a helpful historical
- * explanation and can retry immediately instead of a vague rejection.
+ * Detect factual chronological mismatches across ALL historical figure and battle
+ * questions so players receive a crystal-clear educational Spanish explanation
+ * (INVALID, never "no hemos podido comprobarla") and can retry immediately.
  */
 function checkHistoricalPeriodMisconception(
   question: RarisimoQuestionRecord,
   normalizedInput: string,
 ): string | null {
-  if (question.configKey !== 'his_battles:antiguedad') return null;
+  const key = question.configKey;
+  const isAncientPeople = key === 'his_science_era:ancient_thinkers' || key === 'his_era:antiguedad';
+  const isMedievalPeople = key === 'his_era:edad-media';
+  const isRenaissancePeople = key === 'his_era:renacimiento';
+  const isContemporaryPeople = key === 'his_era:contemporanea';
+  const isPre1800People = key === 'his_science_era:pre1800_all';
+  const isModernSciPeople = key === 'his_science_era:modern_sci';
+  const isAncientBattle = key === 'his_battles:antiguedad';
+  const isContemporaryBattle = key === 'his_battles:contemporanea';
 
-  const medievalMatches = [
-    {
-      terms: ['cien anos', '100 anos', 'guerra de los cien anos', 'batalla de los cien anos'],
-      msg: 'La Guerra de los Cien Años es un conflicto medieval (siglos XIV–XV), no una batalla de la Antigüedad. ¡Prueba otra!',
-    },
-    {
-      terms: ['hastings', 'batalla de hastings', 'navas de tolos', 'covadonga', 'agincourt', 'azincourt', 'bannockburn', 'cruzadas'],
-      msg: 'Ese conflicto pertenece a la Edad Media, no a la Antigüedad (antes del siglo V d. C.). ¡Prueba otra batalla!',
-    },
-  ];
+  const isPeopleEraQ =
+    isAncientPeople ||
+    isMedievalPeople ||
+    isRenaissancePeople ||
+    isContemporaryPeople ||
+    isPre1800People ||
+    isModernSciPeople;
 
-  const modernOrContemporary = [
-    {
-      terms: ['waterloo', 'stalingrado', 'normandia', 'dia d', 'trafalgar', 'verdun', 'somme', 'gettysburg', 'midway', 'austerlitz', 'bailen', 'ayacucho', 'boyaca'],
-      msg: 'Esa batalla es de la Edad Contemporánea, no de la Antigüedad. ¡Prueba una anterior al siglo V d. C.!',
-    },
-    {
-      terms: ['lepanto', 'pavia', 'rocroi', 'treinta anos', 'guerra de los treinta anos'],
-      msg: 'Ese conflicto pertenece a la Edad Moderna, no a la Antigüedad. ¡Prueba otra batalla!',
-    },
-  ];
+  if (isPeopleEraQ) {
+    const cleanInput = stripLeadingArticle(normalizedInput);
+    for (const fig of HISTORY_FIGURES) {
+      const names = [fig.label, ...fig.aliases].map((n) => stripLeadingArticle(normalizeRarisimoText(n)));
+      if (!names.some((n) => n === cleanInput || (cleanInput.length >= 5 && n.includes(cleanInput)))) {
+        continue;
+      }
+      const dates = FAMOUS_LIFE_DATES[fig.id];
+      const dateStr = dates ? ` (vivió entre ${dates}, ${ERA_LABELS_ES[fig.era] ?? fig.era})` : ` (${ERA_LABELS_ES[fig.era] ?? fig.era})`;
 
-  for (const rule of [...medievalMatches, ...modernOrContemporary]) {
-    if (rule.terms.some((t) => normalizedInput.includes(t))) {
-      return rule.msg;
+      if (isAncientPeople && fig.era !== 'antiguedad') {
+        return `${fig.label} no pertenece a la Antigüedad${dateStr}. ¡Prueba otra respuesta!`;
+      }
+      if (isMedievalPeople && fig.era !== 'edad-media') {
+        return `${fig.label} no pertenece a la Edad Media${dateStr}. ¡Prueba otra respuesta!`;
+      }
+      if (isRenaissancePeople && fig.era !== 'renacimiento') {
+        return `${fig.label} no pertenece al Renacimiento${dateStr}. ¡Prueba otra respuesta!`;
+      }
+      if (isContemporaryPeople && fig.era !== 'contemporanea') {
+        return `${fig.label} no pertenece a la época contemporánea (siglos XIX–XX)${dateStr}. ¡Prueba otra respuesta!`;
+      }
+      if (isPre1800People && fig.era === 'contemporanea') {
+        return `${fig.label} es posterior al año 1800${dateStr}. ¡Prueba una figura anterior al siglo XIX!`;
+      }
+      if (isModernSciPeople && (fig.era === 'antiguedad' || fig.era === 'edad-media')) {
+        return `${fig.label} no pertenece a la Edad Moderna o Contemporánea${dateStr}. ¡Prueba un científico desde el siglo XVII!`;
+      }
     }
   }
+
+  if (isAncientBattle || isContemporaryBattle) {
+    const cleanInput = stripLeadingArticle(normalizedInput);
+    for (const bat of HISTORICAL_BATTLES) {
+      const names = [bat.label, ...bat.aliases].map((n) => stripLeadingArticle(normalizeRarisimoText(n)));
+      if (!names.some((n) => n === cleanInput || (n.length >= 5 && cleanInput.includes(n)))) {
+        continue;
+      }
+      const yr = FAMOUS_LIFE_DATES[bat.id];
+      const yrStr = yr ? ` (${yr})` : '';
+      const eraName = ERA_LABELS_ES[bat.era] ?? bat.era;
+      if (isAncientBattle && bat.era !== 'antiguedad') {
+        return `La Batalla de ${bat.label}${yrStr} pertenece a ${eraName}, no a la Antigüedad. ¡Prueba otra batalla!`;
+      }
+      if (isContemporaryBattle && bat.era !== 'contemporanea') {
+        return `La Batalla de ${bat.label}${yrStr} pertenece a ${eraName}, no a los siglos XIX–XX. ¡Prueba otra batalla!`;
+      }
+    }
+
+    if (isAncientBattle) {
+      const extraMedieval = [
+        {
+          terms: ['cien anos', '100 anos', 'guerra de los cien anos', 'batalla de los cien anos'],
+          msg: 'La Guerra de los Cien Años es un conflicto medieval (siglos XIV–XV), no una batalla de la Antigüedad. ¡Prueba otra!',
+        },
+        {
+          terms: ['hastings', 'battle of hastings', 'batalla de hastings'],
+          msg: 'La Batalla de Hastings (1066) pertenece a la Edad Media, no a la Antigüedad. ¡Prueba otra batalla!',
+        },
+        {
+          terms: ['navas de tolos', 'covadonga', 'agincourt', 'azincourt', 'bannockburn', 'cruzadas'],
+          msg: 'Ese conflicto pertenece a la Edad Media, no a la Antigüedad (antes del siglo V d. C.). ¡Prueba otra batalla!',
+        },
+      ];
+      for (const rule of extraMedieval) {
+        if (rule.terms.some((t) => normalizedInput.includes(t))) return rule.msg;
+      }
+    }
+  }
+
   return null;
 }
 

@@ -2758,11 +2758,6 @@ body,
   animation: rarisimo-twinkle 4.5s ease-in-out infinite;
 }
 
-.rarisimo-climb-token {
-  transition: transform 1050ms cubic-bezier(0.22, 1, 0.36, 1), opacity 350ms ease;
-  will-change: transform;
-}
-
 /* The Impossible Tower 3.0 — Living World, Typing Particles & 3s Ascent */
 @keyframes rarisimo-type-particle {
   0% {
@@ -2855,9 +2850,104 @@ body,
   animation: rarisimo-rarity-shockwave 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+.rarisimo-climb-token {
+  transition: transform 1050ms cubic-bezier(0.22, 1, 0.36, 1), opacity 350ms ease;
+  will-change: transform;
+}
+
 .rarisimo-climb-token-ascent {
   transition: transform 2400ms cubic-bezier(0.22, 1, 0.36, 1), opacity 350ms ease;
   will-change: transform;
+}
+
+/* RARÍSIMO 5.0 — 7 Living Fantasy Tower Region Animations (Compositor-Only) */
+@keyframes rarisimo-torch-flicker {
+  0%, 100% { opacity: 0.72; transform: translate(-50%, -50%) scale(0.96); }
+  28% { opacity: 0.96; transform: translate(-50%, -50%) scale(1.06); }
+  54% { opacity: 0.66; transform: translate(-50%, -50%) scale(0.93); }
+  78% { opacity: 0.92; transform: translate(-50%, -50%) scale(1.04); }
+}
+
+@keyframes rarisimo-spore-rise {
+  0% { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.6); }
+  25% { opacity: 0.9; }
+  80% { opacity: 0.7; }
+  100% { opacity: 0; transform: translate3d(10px, -42px, 0) scale(1.1); }
+}
+
+@keyframes rarisimo-book-levitate {
+  0%, 100% { transform: translate(-50%, -50%) translateY(0px) scale(0.94); opacity: 0.75; }
+  50% { transform: translate(-50%, -50%) translateY(-10px) scale(1.08); opacity: 1; }
+}
+
+@keyframes rarisimo-waterfall-flow {
+  0% { transform: translate3d(0, -50%, 0); }
+  100% { transform: translate3d(0, 0%, 0); }
+}
+
+@keyframes rarisimo-ripple-expand {
+  0% { transform: translate(-50%, -50%) scale(0.35); opacity: 0.75; }
+  100% { transform: translate(-50%, -50%) scale(1.65); opacity: 0; }
+}
+
+@keyframes rarisimo-petal-fall {
+  0% { opacity: 0; transform: translate3d(0, 0, 0) rotate(0deg); }
+  20% { opacity: 0.85; }
+  100% { opacity: 0; transform: translate3d(28px, 92px, 0) rotate(140deg); }
+}
+
+@keyframes rarisimo-bird-glide {
+  0% { opacity: 0; transform: translate3d(-16px, 4px, 0) scale(0.9); }
+  18% { opacity: 0.92; }
+  82% { opacity: 0.9; }
+  100% { opacity: 0; transform: translate3d(76px, -16px, 0) scale(1.05); }
+}
+
+@keyframes rarisimo-sunburst-spin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+
+@keyframes rarisimo-gold-rise {
+  0% { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.6); }
+  30% { opacity: 0.95; }
+  100% { opacity: 0; transform: translate3d(0, -68px, 0) scale(1.25); }
+}
+
+.rarisimo-torch-flicker {
+  animation: rarisimo-torch-flicker 2.8s ease-in-out infinite;
+}
+
+.rarisimo-spore-rise {
+  animation: rarisimo-spore-rise 5.2s ease-in-out infinite;
+}
+
+.rarisimo-book-levitate {
+  animation: rarisimo-book-levitate 4.8s ease-in-out infinite;
+}
+
+.rarisimo-waterfall-flow {
+  animation: rarisimo-waterfall-flow 2.6s linear infinite;
+}
+
+.rarisimo-ripple-expand {
+  animation: rarisimo-ripple-expand 3.4s ease-out infinite;
+}
+
+.rarisimo-petal-fall {
+  animation: rarisimo-petal-fall 6.5s ease-in-out infinite;
+}
+
+.rarisimo-bird-glide {
+  animation: rarisimo-bird-glide 14s linear infinite;
+}
+
+.rarisimo-sunburst-spin {
+  animation: rarisimo-sunburst-spin 54s linear infinite;
+}
+
+.rarisimo-gold-rise {
+  animation: rarisimo-gold-rise 4.6s ease-out infinite;
 }
 
 /* Hide scrollbars cleanly inside the interactive tower world */
@@ -2892,7 +2982,16 @@ body,
   .rarisimo-cloud-drift,
   .rarisimo-firefly,
   .rarisimo-ray-sway,
-  .rarisimo-shockwave {
+  .rarisimo-shockwave,
+  .rarisimo-torch-flicker,
+  .rarisimo-spore-rise,
+  .rarisimo-book-levitate,
+  .rarisimo-waterfall-flow,
+  .rarisimo-ripple-expand,
+  .rarisimo-petal-fall,
+  .rarisimo-bird-glide,
+  .rarisimo-sunburst-spin,
+  .rarisimo-gold-rise {
     animation: none !important;
   }
   .rarisimo-track-fill,
@@ -2902,4 +3001,5 @@ body,
     transition: none !important;
   }
 }
+
 

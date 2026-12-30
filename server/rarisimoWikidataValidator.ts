@@ -461,17 +461,32 @@ function verifyEntityAgainstQuestion(entity: WikidataEntity, question: RarisimoQ
     }
 
     if (tpl === 'his_science_era') {
-      if (subKey === 'pre1800_all' && refYear !== null && refYear < 1800) {
+      if (subKey === 'pre1800_all' && refYear !== null) {
+        if (refYear >= 1800) {
+          return { outcome: 'REJECT', reason: `${label} nació/vivió alrededor de ${refYear}, después del año 1800. ¡Prueba otra respuesta!` };
+        }
         return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: `Personaje histórico anterior a 1800 (${refYear})` };
       }
       if (subKey === 'lit_art_all' && occs.some((o) => ARTIST_OCCUPATIONS.has(o) || WRITER_OCCUPATIONS.has(o))) {
-        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Figura cultural verificada en Wikidata' };
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Figura cultural' };
       }
-      if (subKey === 'modern_sci' && refYear !== null && refYear >= 1600 && occs.some((o) => SCIENTIST_OCCUPATIONS.has(o))) {
-        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: `Científico/a verificado (${refYear})` };
+      if (subKey === 'modern_sci' && refYear !== null) {
+        if (refYear < 1500) {
+          return { outcome: 'REJECT', reason: `${label} (${refYear}) es anterior a la Edad Moderna. ¡Prueba un científico desde el siglo XVII!` };
+        }
+        if (occs.some((o) => SCIENTIST_OCCUPATIONS.has(o))) {
+          return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: `Científico/a (${refYear})` };
+        }
       }
-      if (subKey === 'ancient_thinkers' && refYear !== null && refYear <= 500 && occs.some((o) => SCIENTIST_OCCUPATIONS.has(o) || o === 'Q4964182')) {
-        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: `Pensador/a de la Antigüedad (${refYear})` };
+      if (subKey === 'ancient_thinkers' && refYear !== null) {
+        if (refYear > 500) {
+          const deathYr = deathYears[0];
+          const range = deathYr ? `${refYear}–${deathYr}` : `${refYear}`;
+          return { outcome: 'REJECT', reason: `${label} no pertenece a la Antigüedad (${range}). ¡Prueba otra respuesta!` };
+        }
+        if (occs.some((o) => SCIENTIST_OCCUPATIONS.has(o) || o === 'Q4964182')) {
+          return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: `Pensador/a de la Antigüedad (${refYear})` };
+        }
       }
     }
 

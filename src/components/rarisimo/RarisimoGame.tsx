@@ -7,6 +7,7 @@ import { RarisimoQuestionView } from './RarisimoQuestionView';
 import { RarisimoRevealView } from './RarisimoRevealView';
 import { RarisimoFinalResultsView } from './RarisimoFinalResultsView';
 import { RarisimoInfoModal } from './RarisimoInfoModal';
+import { RarisimoExitConfirmModal } from './RarisimoExitConfirmModal';
 import { RarisimoTowerWorld } from './RarisimoTowerWorld';
 import {
   buildTrackItemsFromLeaderboard,
@@ -26,6 +27,7 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
   initialRoomCode = '',
 }) => {
   const [showInfo, setShowInfo] = useState(false);
+  const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [peekTower, setPeekTower] = useState(false);
   const [towerMaxMeters, setTowerMaxMeters] = useState(750);
   const [keyboardOffsetPx, setKeyboardOffsetPx] = useState(0);
@@ -76,11 +78,16 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
   }, [roomState?.phase]);
 
   const handleLeaveToMenu = () => {
+    setShowExitConfirm(false);
     towerScrollRef.current = null;
     setPeekTower(false);
     leaveRoom();
     onBackToMenu();
   };
+
+  const handleRequestExit = useCallback(() => {
+    setShowExitConfirm(true);
+  }, []);
 
   const handleFocusPlayer = useCallback((targetPlayerId: string) => {
     setFocusPlayerRequest((prev) => ({
@@ -187,7 +194,7 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
           onUpdateAvatar={updateAvatar}
           onUpdateConfig={updateConfig}
           onStartGame={startGame}
-          onLeave={handleLeaveToMenu}
+          onLeave={handleRequestExit}
           onOpenInfo={() => setShowInfo(true)}
           error={error}
         />
@@ -209,6 +216,7 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
               scrollTopRef={towerScrollRef}
               focusPlayerRequest={focusPlayerRequest}
               showControls={showTowerControls}
+              celebrateSummit={phase === 'FINAL_RESULTS'}
               topHudReservePx={topHudReservePx}
               bottomHudReservePx={bottomHudReservePx}
               onMaxMetersChange={setTowerMaxMeters}
@@ -228,6 +236,7 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
               onCancelClarification={cancelClarification}
               onReportMissingAnswer={reportMissingAnswer}
               onOpenInfo={() => setShowInfo(true)}
+              onRequestExit={handleRequestExit}
             />
           )}
 
@@ -250,7 +259,7 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
               onToggleExploreTower={handleTogglePeekTower}
               onPlayAgain={playAgain}
               onReturnToLobby={returnToLobby}
-              onLeave={handleLeaveToMenu}
+              onLeave={handleRequestExit}
             />
           )}
         </div>
@@ -260,6 +269,13 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
         isOpen={showInfo}
         onClose={() => setShowInfo(false)}
         stats={activeStats}
+      />
+
+      <RarisimoExitConfirmModal
+        isOpen={showExitConfirm}
+        inActiveMatch={Boolean(isFullscreenTowerPhase || phase === 'COUNTDOWN')}
+        onCancel={() => setShowExitConfirm(false)}
+        onConfirm={handleLeaveToMenu}
       />
     </div>
   );

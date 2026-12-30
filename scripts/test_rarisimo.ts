@@ -731,12 +731,62 @@ async function runTests() {
     console.log(
       `✓ Test 12: RARÍSIMO 4.0 (${QUESTION_TEMPLATES.length} plantillas, ${all.length} configs, 15 categorías, videojuegos abiertos, 10 carriles estables >=8.5%, escala adaptativa ${max5}/${max10}/${max20} m, metros, respaldo IA seguro)`,
     );
+
+    // 13. RARÍSIMO 5.0: Cross-era factual validation & responsive vertical-only tower coordinates
+    const ancientThinkers = all.find((q) => q.configKey === 'his_science_era:ancient_thinkers');
+    assert.ok(ancientThinkers, 'Missing his_science_era:ancient_thinkers');
+    const teslaAncient = matchRarisimoAnswer(ancientThinkers, 'Nikola Tesla');
+    assert.equal(teslaAncient.status, 'INVALID', `Expected Nikola Tesla INVALID on ancient thinkers, got ${teslaAncient.status}`);
+    assert.ok(
+      teslaAncient.reason?.includes('Nikola Tesla') &&
+        teslaAncient.reason?.includes('Antigüedad') &&
+        teslaAncient.reason?.includes('1856–1943'),
+      `Expected educational lifespan reason for Nikola Tesla, got: ${teslaAncient.reason}`,
+    );
+
+    const ancientEra = all.find((q) => q.configKey === 'his_era:antiguedad');
+    assert.ok(ancientEra, 'Missing his_era:antiguedad');
+    const teslaEra = matchRarisimoAnswer(ancientEra, 'Nikola Tesla');
+    assert.equal(teslaEra.status, 'INVALID', `Expected Nikola Tesla INVALID on his_era:antiguedad, got ${teslaEra.status}`);
+
+    const modernSci = all.find((q) => q.configKey === 'his_science_era:modern_sci');
+    assert.ok(modernSci, 'Missing his_science_era:modern_sci');
+    const teslaModern = matchRarisimoAnswer(modernSci, 'Nikola Tesla');
+    assert.equal(teslaModern.status, 'VALID', `Expected Nikola Tesla VALID on modern science, got ${teslaModern.status}`);
+    assert.equal(teslaModern.answer?.label, 'Nikola Tesla');
+
+    for (const battleInput of ['Battle of Hastings', 'Batalla de Hastings']) {
+      const hastingsRes = matchRarisimoAnswer(battlesAncient, battleInput);
+      assert.equal(hastingsRes.status, 'INVALID', `Expected ${battleInput} INVALID on Antiquity, got ${hastingsRes.status}`);
+      assert.ok(
+        hastingsRes.reason?.includes('Edad Media') && hastingsRes.reason?.includes('1066'),
+        `Expected Middle Ages + 1066 reason for ${battleInput}, got: ${hastingsRes.reason}`,
+      );
+    }
+
+    assert.equal(matchRarisimoAnswer(vgAny, "Kirby's Epic Yarn").status, 'VALID');
+    assert.equal(matchRarisimoAnswer(spainAll, 'Palencia').status, 'VALID');
+    assert.equal(matchRarisimoAnswer(marine, 'Sea lion').status, 'VALID');
+
+    // Responsive tower height scaling (desktop 4080 vs mobile 2100) with invariant lane X%
+    for (const h of [4080, 2100]) {
+      const y0 = computeWorldY(0, max10, h);
+      const yMid = computeWorldY(max10 / 2, max10, h);
+      const yTop = computeWorldY(max10, max10, h);
+      assert.ok(y0 > yMid && yMid > yTop, `computeWorldY must decrease monotonically for height ${h}`);
+      assert.equal(computeWorldY(120, max10, h), computeWorldY(120, max10, h));
+    }
+    assert.equal(computeWorldY(0, max10, 4080) > computeWorldY(0, max10, 2100), true, 'Desktop base Y must exceed mobile base Y');
+    assert.equal(computeStableLaneXPct(3, false), computeStableLaneXPct(3, false));
+    console.log(
+      '✓ Test 13: RARÍSIMO 5.0 (Nikola Tesla 1856–1943 rechazado en Antigüedad/aceptado en ciencia moderna, Hastings 1066 Edad Media, Kirby/Palencia/Sea lion, escala vertical 4080/2100)',
+    );
   } finally {
     rarisimoServer.destroy();
     server.close();
   }
 
-  console.log('\n✅ TODAS LAS PRUEBAS DE RARÍSIMO 4.0 PASARON.');
+  console.log('\n✅ TODAS LAS PRUEBAS DE RARÍSIMO 5.0 PASARON.');
 }
 
 runTests().catch((err) => {

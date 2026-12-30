@@ -11,7 +11,7 @@
  *
  * CRITICAL INVARIANT:
  * worldX = computeStableLaneXPct(laneIndex, isSolo) — CONSTANT throughout the entire match!
- * NEVER depends on rank, ties, leader status, score, or game phase.
+ * NEVER depends on rank, ties, leader status, region, camera offset, viewport resize, or game phase.
  */
 export const STABLE_LANE_X_PCT = [45.6, 54.4, 36.7, 63.3, 27.8, 72.2, 18.9, 81.1, 10.0, 90.0] as const;
 
@@ -21,9 +21,9 @@ export function computeStableLaneXPct(laneIndex: number, isSolo = false): number
   return STABLE_LANE_X_PCT[safe];
 }
 
-export const WORLD_HEIGHT = 2400; // Expansive illustrated vertical climb
-export const WORLD_TOP_PAD = 245; // Space for summit citadel & top HUD
-export const WORLD_BOTTOM_PAD = 225; // Space for forgotten ruins & bottom input HUD
+export const WORLD_HEIGHT = 4080; // Expansive seamless 6-plate cross-section castle (7 regions)
+export const WORLD_TOP_PAD = 280; // Space for floating crown pedestal & summit HUD
+export const WORLD_BOTTOM_PAD = 240; // Space for ancient dungeon floor & input HUD
 
 /**
  * Adaptive visual scale separating REAL earned meters from the tower presentation height.
@@ -46,8 +46,14 @@ export function computeTowerMaxMeters(totalRounds: number, highestMeters: number
  * Higher meters -> strictly smaller Y pixel (higher altitude).
  * Equal meters -> strictly identical Y pixel (zero wobble / zero jump).
  */
-export function computeWorldY(meters: number, maxMeters: number): number {
-  const usableH = WORLD_HEIGHT - WORLD_TOP_PAD - WORLD_BOTTOM_PAD;
+export function computeWorldY(
+  meters: number,
+  maxMeters: number,
+  towerHeight = WORLD_HEIGHT,
+): number {
+  const topPad = Math.min(WORLD_TOP_PAD, towerHeight * 0.1);
+  const bottomPad = Math.min(WORLD_BOTTOM_PAD, towerHeight * 0.09);
+  const usableH = Math.max(100, towerHeight - topPad - bottomPad);
   const ratio = maxMeters > 0 ? Math.max(0, Math.min(1, meters / maxMeters)) : 0;
-  return WORLD_TOP_PAD + (1 - ratio) * usableH;
+  return topPad + (1 - ratio) * usableH;
 }

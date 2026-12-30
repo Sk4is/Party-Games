@@ -7,6 +7,7 @@ import {
   Lock,
   HelpCircle,
   Loader2,
+  LogOut,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -30,6 +31,7 @@ interface RarisimoQuestionViewProps {
   onCancelClarification: () => void;
   onReportMissingAnswer: (text: string) => void;
   onOpenInfo: () => void;
+  onRequestExit?: () => void;
 }
 
 export const RarisimoQuestionView: React.FC<RarisimoQuestionViewProps> = ({
@@ -44,6 +46,7 @@ export const RarisimoQuestionView: React.FC<RarisimoQuestionViewProps> = ({
   onCancelClarification,
   onReportMissingAnswer,
   onOpenInfo,
+  onRequestExit,
 }) => {
   const [answerText, setAnswerText] = useState('');
   const [secondsLeft, setSecondsLeft] = useState(state.config.timerSeconds);
@@ -166,6 +169,16 @@ export const RarisimoQuestionView: React.FC<RarisimoQuestionViewProps> = ({
             >
               <HelpCircle className="w-4 h-4" />
             </button>
+            {onRequestExit && (
+              <button
+                type="button"
+                onClick={onRequestExit}
+                aria-label="Salir de la partida"
+                className="w-8 h-8 rounded-xl bg-[#0b0520]/80 hover:bg-rose-500/25 backdrop-blur-md border border-white/20 hover:border-rose-300/45 text-violet-100 hover:text-rose-100 flex items-center justify-center shadow-lg transition cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            )}
             <div
               className={`px-2.5 py-1 rounded-xl border backdrop-blur-md font-mono text-sm sm:text-base font-black tabular-nums flex items-center gap-1 shadow-lg ${
                 isUrgent
