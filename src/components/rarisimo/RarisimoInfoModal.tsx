@@ -42,30 +42,30 @@ export const RarisimoInfoModal: React.FC<RarisimoInfoModalProps> = ({ isOpen, on
               <Info className="w-4 h-4" /> Reglas clave
             </h3>
             <ul className="space-y-2 text-violet-100/85 leading-relaxed list-disc pl-5">
-              <li>De <strong className="text-white">1 a 10 jugadores</strong>: puedes jugar en solitario o competir en una carrera en vivo contra amigos.</li>
+              <li>De <strong className="text-white">1 a 10 jugadores</strong>: todos escalan simultáneamente <strong className="text-amber-200">La Torre Imposible</strong> hasta la Corona Astral.</li>
               <li>Todos reciben la misma pregunta abierta con restricciones verificables.</li>
-              <li>Cuanto más rara sea tu respuesta válida, más puntos fijos recibes.</li>
+              <li>Cuanto más rara sea tu respuesta válida, más puntos fijos recibes y más alto subes.</li>
               <li>
                 <strong className="text-white">No hay penalización por coincidir:</strong> si dos jugadores aciertan la misma respuesta válida, ambos suman sus puntos completos.
               </li>
               <li>
-                Reconocemos tildes, abreviaturas y sinónimos de España y Latinoamérica (<em>EE. UU./USA</em>, <em>UK/Reino Unido</em>, <em>Méjico/México</em>, <em>móvil/celular</em>, <em>aguacate/palta</em>).
+                Reconocemos tildes, erratas leves, abreviaturas y sinónimos de España y Latinoamérica (<em>EE. UU./USA</em>, <em>UK/Reino Unido</em>, <em>León marino/Sea lion</em>, <em>Sevila → Sevilla</em>).
               </li>
               <li>
-                Distingue tres estados de validación: <strong className="text-emerald-300">VÁLIDA</strong>, <strong className="text-rose-300">INVÁLIDA</strong> (incumple la regla o falta en un universo completo) y <strong className="text-sky-300">NO VERIFICABLE</strong> (catálogo curado parcial: no afirmamos que sea falsa, puedes reportarla para añadirla).
+                <strong className="text-sky-300">Validación abierta con Wikidata:</strong> si una respuesta correcta no está en nuestro catálogo local (en preguntas abiertas), la verificamos en vivo en Wikidata y calculamos su rareza objetiva (tope +80 pts <em>EXTRAORDINARIA</em>).
               </li>
               <li>
-                Si tu texto es ambiguo te pediremos confirmar (<strong className="text-violet-200">«¿Querías decir…?»</strong>) manteniendo tu marca de tiempo original.
+                <strong className="text-violet-200">Avance controlado por el anfitrión:</strong> las rondas nunca pasan solas; al terminar los resultados, el anfitrión pulsa <em>Siguiente ronda</em>.
               </li>
             </ul>
           </section>
 
           <section className="space-y-3">
             <h3 className="text-base font-extrabold text-amber-300 flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4" /> Escala de rareza editorial (fija antes de la partida)
+              <ShieldCheck className="w-4 h-4" /> Escala de rareza (local + Wikidata)
             </h3>
             <p className="text-xs text-violet-200/75 leading-relaxed">
-              Las puntuaciones son <strong>niveles editoriales preasignados</strong> según la familiaridad habitual en español (no representan porcentajes medidos en directo). Cada pregunta estándar incluye <strong>exactamente 1 respuesta canónica de 100 pts (RARÍSIMO)</strong>.
+              Las respuestas del catálogo local usan niveles editoriales fijos en español. Las verificadas dinámicamente vía <strong>Wikidata</strong> se calibran según su número de enlaces interidioma (sitelinks) y nunca superan <strong>80 pts (EXTRAORDINARIA)</strong>. Los <strong>100 pts (RARÍSIMO)</strong> quedan reservados para la joya editorial de cada pregunta.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {RARISIMO_TIER_ORDER.map((id) => {

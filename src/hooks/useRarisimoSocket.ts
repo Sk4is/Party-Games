@@ -353,8 +353,12 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
     [sendRaw],
   );
 
+  const nextRound = useCallback(() => {
+    sendRaw({ type: 'NEXT_ROUND', requestId: makeRequestId() });
+  }, [sendRaw]);
+
   const skipReveal = useCallback(() => {
-    sendRaw({ type: 'SKIP_REVEAL', requestId: makeRequestId() });
+    sendRaw({ type: 'NEXT_ROUND', requestId: makeRequestId() });
   }, [sendRaw]);
 
   const playAgain = useCallback(() => {
@@ -421,6 +425,7 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
     confirmClarification,
     cancelClarification,
     reportMissingAnswer,
+    nextRound,
     skipReveal,
     playAgain,
     returnToLobby,

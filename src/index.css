@@ -2699,6 +2699,70 @@ body,
   animation: rarisimo-pop-in 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* The Impossible Tower (RARÍSIMO 2.0) */
+@keyframes rarisimo-float-slow {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -8px, 0); }
+}
+
+@keyframes rarisimo-float-alt {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, 7px, 0); }
+}
+
+@keyframes rarisimo-portal-spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes rarisimo-crystal-pulse {
+  0%, 100% { opacity: 0.65; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.12); }
+}
+
+@keyframes rarisimo-mist-drift {
+  0%, 100% { transform: translate3d(-14px, 0, 0); opacity: 0.28; }
+  50% { transform: translate3d(14px, 0, 0); opacity: 0.45; }
+}
+
+@keyframes rarisimo-twinkle {
+  0%, 100% { opacity: 0.25; transform: scale(0.85); }
+  50% { opacity: 0.95; transform: scale(1.2); }
+}
+
+.rarisimo-float-slow {
+  animation: rarisimo-float-slow 6.5s ease-in-out infinite;
+}
+
+.rarisimo-float-alt {
+  animation: rarisimo-float-alt 8s ease-in-out infinite;
+}
+
+.rarisimo-portal-spin {
+  animation: rarisimo-portal-spin 18s linear infinite;
+}
+
+.rarisimo-portal-spin-rev {
+  animation: rarisimo-portal-spin 26s linear infinite reverse;
+}
+
+.rarisimo-crystal-pulse {
+  animation: rarisimo-crystal-pulse 3.2s ease-in-out infinite;
+}
+
+.rarisimo-mist-drift {
+  animation: rarisimo-mist-drift 14s ease-in-out infinite;
+}
+
+.rarisimo-twinkle {
+  animation: rarisimo-twinkle 4.5s ease-in-out infinite;
+}
+
+.rarisimo-climb-token {
+  transition: transform 1050ms cubic-bezier(0.22, 1, 0.36, 1), opacity 350ms ease;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rarisimo-shape-a,
   .rarisimo-shape-b,
@@ -2707,11 +2771,20 @@ body,
   .rarisimo-spark-dot,
   .rarisimo-shimmer-text,
   .rarisimo-leader-pulse,
-  .rarisimo-pop-in {
+  .rarisimo-pop-in,
+  .rarisimo-float-slow,
+  .rarisimo-float-alt,
+  .rarisimo-portal-spin,
+  .rarisimo-portal-spin-rev,
+  .rarisimo-crystal-pulse,
+  .rarisimo-mist-drift,
+  .rarisimo-twinkle {
     animation: none !important;
   }
   .rarisimo-track-fill,
-  .rarisimo-racer-move {
+  .rarisimo-racer-move,
+  .rarisimo-climb-token {
     transition: none !important;
   }
 }
+

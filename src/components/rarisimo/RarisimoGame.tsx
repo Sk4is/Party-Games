@@ -41,6 +41,7 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
     confirmClarification,
     cancelClarification,
     reportMissingAnswer,
+    nextRound,
     skipReveal,
     playAgain,
     returnToLobby,
@@ -98,6 +99,7 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
         <RarisimoRevealView
           state={roomState}
           playerId={playerId}
+          onNextRound={nextRound}
           onSkipReveal={skipReveal}
         />
       ) : (

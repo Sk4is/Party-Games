@@ -27,6 +27,7 @@ import {
   type RarisimoRoomState,
   type RarisimoServerMessage,
   type RarisimoTierId,
+  type RarisimoValidationSource,
 } from '../src/types/rarisimo';
 import {
   generateValidatedPool,
@@ -35,6 +36,7 @@ import {
   toPublicQuestion,
 } from '../src/data/rarisimo/generator';
 import { matchRarisimoAnswer } from '../src/data/rarisimo/matcher';
+import { validateOpenAnswerWithWikidata } from './rarisimoWikidataValidator';
 
 interface InternalPlayer extends RarisimoPlayer {
   ws: WebSocket | null;
@@ -48,6 +50,8 @@ interface AcceptedSubmission {
   autoCorrected: boolean;
   correctedFrom?: string;
   submittedAt: number;
+  validationSource?: RarisimoValidationSource;
+  sitelinksCount?: number;
 }
 
 interface PendingClarification {
@@ -80,6 +84,8 @@ interface InternalRoom {
   lastReveal: RarisimoRevealPayload | null;
   finalLeaderboard: RarisimoLeaderboardRow[] | null;
   roundResolved: boolean;
+  advancingRound: boolean;
+  validatingPlayerIds: Set<string>;
   notice?: { id: string; text: string; tone: 'info' | 'warn' | 'error' };
   phaseTimer: ReturnType<typeof setTimeout> | null;
   cleanupTimer: ReturnType<typeof setTimeout> | null;
@@ -90,7 +96,6 @@ interface InternalRoom {
 const VALID_CATEGORY_IDS = new Set<RarisimoCategoryId>(RARISIMO_CATEGORIES.map((c) => c.id));
 const EMPTY_ROOM_TTL_MS = 5 * 60 * 1000;
 const HOST_DISCONNECT_GRACE_MS = 10 * 1000;
-const REVEAL_BASE_MS = 12_000;
 const MAX_PROCESSED_REQUESTS = 500;
 
 function sanitizeName(raw: string): string {
@@ -286,6 +291,8 @@ export class RarisimoServer {
       lastReveal: null,
       finalLeaderboard: null,
       roundResolved: false,
+      advancingRound: false,
+      validatingPlayerIds: new Set(),
       phaseTimer: null,
       cleanupTimer: null,
       hostTransferTimer: null,
@@ -396,6 +403,8 @@ export class RarisimoServer {
           correctedFrom: sub.correctedFrom,
           submittedAt: sub.submittedAt,
           locked: true,
+          validationSource: sub.validationSource ?? 'LOCAL',
+          sitelinksCount: sub.sitelinksCount,
         }
       : null;
 
@@ -423,6 +432,8 @@ export class RarisimoServer {
       lastReveal: room.phase === 'ROUND_REVEAL' ? room.lastReveal : null,
       finalLeaderboard: room.phase === 'FINAL_RESULTS' ? room.finalLeaderboard : null,
       submittedPlayerIds: submittedIds,
+      ownValidating: room.validatingPlayerIds.has(playerId),
+      awaitingHostAdvance: room.phase === 'ROUND_REVEAL',
       availableQuestionCount: availablePool.length,
       catalogStats: getRarisimoCatalogStats(),
       notice: room.notice,
@@ -513,7 +524,10 @@ export class RarisimoServer {
         this.handleStartGame(room, player, ws, msg.requestId);
         break;
       case 'SUBMIT_ANSWER':
-        this.handleSubmitAnswer(room, player, ws, msg.text, msg.requestId);
+        void this.handleSubmitAnswer(room, player, ws, msg.text, msg.requestId).catch(() => {
+          room.validatingPlayerIds.delete(player.id);
+          this.sendError(ws, 'VALIDATION_ERROR', 'Error al verificar la respuesta. Inténtalo de nuevo.', msg.requestId);
+        });
         break;
       case 'CONFIRM_CLARIFICATION':
         this.handleConfirmClarification(room, player, ws, msg.answerId, msg.requestId);
@@ -706,7 +720,9 @@ export class RarisimoServer {
     room.pendingClarifications.clear();
     room.pendingFeedback.clear();
     room.reportConfirmations.clear();
+    room.validatingPlayerIds.clear();
     room.roundResolved = false;
+    room.advancingRound = false;
 
     for (const p of room.players.values()) {
       p.score = 0;
@@ -747,8 +763,10 @@ export class RarisimoServer {
     room.pendingClarifications.clear();
     room.pendingFeedback.clear();
     room.reportConfirmations.clear();
+    room.validatingPlayerIds.clear();
     room.lastReveal = null;
     room.roundResolved = false;
+    room.advancingRound = false;
 
     for (const p of room.players.values()) {
       p.hasSubmitted = false;
@@ -786,14 +804,14 @@ export class RarisimoServer {
     room.phaseTimer.unref?.();
   }
 
-  private handleSubmitAnswer(
+  private async handleSubmitAnswer(
     room: InternalRoom,
     player: InternalPlayer,
     ws: WebSocket,
     text: string,
     requestId?: string,
-  ): void {
-    if (room.phase !== 'QUESTION_ACTIVE' || !room.currentQuestion) {
+  ): Promise<void> {
+    if (room.phase !== 'QUESTION_ACTIVE' || !room.currentQuestion || room.roundResolved) {
       this.sendError(ws, 'NOT_ACCEPTING', 'Ahora mismo no se aceptan respuestas.', requestId);
       return;
     }
@@ -801,15 +819,30 @@ export class RarisimoServer {
       this.sendError(ws, 'ALREADY_SUBMITTED', 'Ya enviaste y bloqueaste tu respuesta.', requestId);
       return;
     }
+    if (room.validatingPlayerIds.has(player.id)) {
+      return;
+    }
 
+    const question = room.currentQuestion;
+    const matchId = room.matchId;
     const rawText = String(text || '').trim().slice(0, 80);
     const now = Date.now();
-    const match = matchRarisimoAnswer(room.currentQuestion, rawText);
+    const match = matchRarisimoAnswer(question, rawText);
 
     if (match.status === 'VALID' && match.answer) {
       room.pendingClarifications.delete(player.id);
       room.pendingFeedback.delete(player.id);
-      this.acceptSubmission(room, player, rawText, match.answer, match.autoCorrected, match.correctedFrom, now);
+      this.acceptSubmission(
+        room,
+        player,
+        rawText,
+        match.answer,
+        match.autoCorrected,
+        match.correctedFrom,
+        now,
+        match.validationSource ?? 'LOCAL',
+        match.sitelinksCount,
+      );
       return;
     }
 
@@ -834,6 +867,77 @@ export class RarisimoServer {
       return;
     }
 
+    if (match.status === 'UNVERIFIED' && !question.isCompleteUniverse) {
+      // Open factual validation via live Wikidata API (only for non-closed catalogs)
+      room.pendingClarifications.delete(player.id);
+      room.pendingFeedback.delete(player.id);
+      room.validatingPlayerIds.add(player.id);
+      this.broadcastState(room);
+
+      let extMatch;
+      try {
+        extMatch = await validateOpenAnswerWithWikidata(question, rawText);
+      } catch {
+        extMatch = {
+          status: 'UNVERIFIED' as const,
+          autoCorrected: false,
+          reason: `La verificación externa no respondió a tiempo. Prueba otra respuesta o reporta «${rawText}».`,
+        };
+      } finally {
+        room.validatingPlayerIds.delete(player.id);
+      }
+
+      // Guard against round resolution, reconnect/leave, or match reset while awaiting Wikidata
+      if (
+        room.matchId !== matchId ||
+        room.phase !== 'QUESTION_ACTIVE' ||
+        room.roundResolved ||
+        room.currentQuestion?.id !== question.id ||
+        !room.players.has(player.id) ||
+        room.submissions.has(player.id)
+      ) {
+        return;
+      }
+
+      if (extMatch.status === 'VALID' && extMatch.answer) {
+        this.acceptSubmission(
+          room,
+          player,
+          rawText,
+          extMatch.answer,
+          extMatch.autoCorrected,
+          extMatch.correctedFrom,
+          now, // preserve original submission timestamp!
+          extMatch.validationSource ?? 'WIKIDATA',
+          extMatch.sitelinksCount,
+        );
+        return;
+      }
+
+      if (extMatch.status === 'INVALID') {
+        player.invalidCount += 1;
+        room.pendingFeedback.set(player.id, {
+          status: 'INVALID',
+          rawText,
+          reason: extMatch.reason || 'Esa respuesta no cumple las condiciones de esta pregunta.',
+          originalSubmittedAt: now,
+        });
+        this.broadcastState(room);
+        return;
+      }
+
+      room.pendingFeedback.set(player.id, {
+        status: 'UNVERIFIED',
+        rawText,
+        reason:
+          extMatch.reason ||
+          `Aún no hemos podido verificar «${rawText}». Prueba otra respuesta o repórtala para revisión.`,
+        originalSubmittedAt: now,
+      });
+      this.broadcastState(room);
+      return;
+    }
+
     if (match.status === 'UNVERIFIED') {
       room.pendingClarifications.delete(player.id);
       room.pendingFeedback.set(player.id, {
@@ -841,7 +945,7 @@ export class RarisimoServer {
         rawText,
         reason:
           match.reason ||
-          `Aún no hemos podido verificar «${rawText}» en nuestro catálogo curado. Prueba otra respuesta o repórtala para revisión.`,
+          `Aún no hemos podido verificar «${rawText}». Prueba otra respuesta o repórtala para revisión.`,
         originalSubmittedAt: now,
       });
       this.broadcastState(room);
@@ -949,6 +1053,8 @@ export class RarisimoServer {
     autoCorrected: boolean,
     correctedFrom: string | undefined,
     submittedAt: number,
+    validationSource: RarisimoValidationSource = 'LOCAL',
+    sitelinksCount?: number,
   ): void {
     room.submissions.set(player.id, {
       playerId: player.id,
@@ -957,6 +1063,8 @@ export class RarisimoServer {
       autoCorrected,
       correctedFrom,
       submittedAt,
+      validationSource,
+      sitelinksCount,
     });
     player.hasSubmitted = true;
 
@@ -1068,6 +1176,8 @@ export class RarisimoServer {
   private resolveRound(room: InternalRoom): void {
     if (room.roundResolved || !room.currentQuestion) return;
     room.roundResolved = true;
+    room.advancingRound = false;
+    room.validatingPlayerIds.clear();
 
     if (room.phaseTimer) {
       clearTimeout(room.phaseTimer);
@@ -1128,6 +1238,8 @@ export class RarisimoServer {
           newTotalScore: p.score,
           submittedAt: sub.submittedAt,
           sameAnswerCount: canonicalCounts.get(sub.answer.id) ?? 1,
+          validationSource: sub.validationSource ?? 'LOCAL',
+          sitelinksCount: sub.sitelinksCount,
         });
       } else {
         roundPointsByPlayer.set(p.id, 0);
@@ -1197,24 +1309,23 @@ export class RarisimoServer {
       previousLeaderId,
       newLeaderId,
       leaderChanged,
+      awaitingHostAdvance: true,
+      isLastRound: room.round >= room.config.totalRounds,
     };
 
     const now = Date.now();
     room.phase = 'ROUND_REVEAL';
     room.phaseStartedAt = now;
-    room.phaseEndsAt = now + REVEAL_BASE_MS;
+    // HOST-CONTROLLED PROGRESSION: Never auto-advance from ROUND_REVEAL!
+    room.phaseEndsAt = 0;
     room.pendingFeedback.clear();
     room.pendingClarifications.clear();
     this.broadcastState(room);
-
-    room.phaseTimer = setTimeout(() => {
-      this.advanceAfterReveal(room);
-    }, REVEAL_BASE_MS);
-    room.phaseTimer.unref?.();
   }
 
   private advanceAfterReveal(room: InternalRoom): void {
-    if (room.phase !== 'ROUND_REVEAL') return;
+    if (room.phase !== 'ROUND_REVEAL' || room.advancingRound) return;
+    room.advancingRound = true;
     if (room.phaseTimer) {
       clearTimeout(room.phaseTimer);
       room.phaseTimer = null;
@@ -1275,6 +1386,7 @@ export class RarisimoServer {
     room.submissions.delete(player.id);
     room.pendingClarifications.delete(player.id);
     room.pendingFeedback.delete(player.id);
+    room.validatingPlayerIds.delete(player.id);
 
     if (room.hostId === player.id) {
       const nextHost = Array.from(room.players.values())

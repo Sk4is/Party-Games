@@ -16,6 +16,7 @@ import {
 } from '../src/data/rarisimo/generator';
 import { matchRarisimoAnswer, normalizeRarisimoText, stripLeadingArticle } from '../src/data/rarisimo/matcher';
 import { RarisimoServer } from '../server/rarisimoGameServer';
+import { validateOpenAnswerWithWikidata } from '../server/rarisimoWikidataValidator';
 
 class TestClient {
   public ws: WebSocket;
@@ -310,10 +311,13 @@ async function runTests() {
     c1.send({ type: 'SUBMIT_ANSWER', text: 'ZzzNoExiste999' });
     const fbState = await c1.waitForState(
       (s) => s.pendingFeedback?.status === 'INVALID' || s.pendingFeedback?.status === 'UNVERIFIED',
-      3000,
+      10000,
       'invalid or unverified feedback',
     );
-    const expectedMissStatus = qRec.isCompleteUniverse ? 'INVALID' : 'UNVERIFIED';
+    const letterRule = qRec.constraintHint.match(/Empieza por la letra ([A-ZÑ])/i);
+    const violatesLetter = !!letterRule && letterRule[1].toUpperCase() !== 'Z';
+    const expectedMissStatus =
+      qRec.isCompleteUniverse || violatesLetter ? 'INVALID' : 'UNVERIFIED';
     assert.equal(fbState.pendingFeedback?.status, expectedMissStatus, `Expected ${expectedMissStatus} for ${qRec.configKey}`);
 
     // Both submit IDENTICAL valid answer -> BOTH MUST RECEIVE FULL RARITY POINTS!
@@ -484,12 +488,101 @@ async function runTests() {
     extra.close();
     for (const cli of clients10) cli.close();
     console.log('✓ Test 7: Capacidad máxima de 10 jugadores y rechazo del 11.º jugador');
+    // 8. RARÍSIMO 2.0 expanded datasets (Sonic Frontiers, León marino/Sea lion, historical explorers)
+    const vg2020s = all.find((q) => q.configKey === 'vg_decade:2020s');
+    assert.ok(vg2020s, 'Missing vg_decade:2020s');
+    const sonicExact = matchRarisimoAnswer(vg2020s, 'Sonic Frontiers');
+    assert.equal(sonicExact.status, 'VALID');
+    assert.equal(sonicExact.answer?.label, 'Sonic Frontiers');
+    const sonicLower = matchRarisimoAnswer(vg2020s, 'Sonic frontiers');
+    assert.equal(sonicLower.status, 'VALID');
+    assert.equal(sonicLower.answer?.label, 'Sonic Frontiers');
+
+    const marine = all.find((q) => q.configKey === 'ani_trait:marine_mammal');
+    assert.ok(marine, 'Missing ani_trait:marine_mammal');
+    for (const input of ['León marino', 'Leon marino', 'Sea lion']) {
+      const m = matchRarisimoAnswer(marine, input);
+      assert.equal(m.status, 'VALID', `Expected ${input} to be VALID in ani_trait:marine_mammal`);
+      assert.equal(m.answer?.label, 'León marino');
+    }
+
+    const aqua = all.find((q) => q.configKey === 'ani_trait:aqua_mammal');
+    assert.ok(aqua, 'Missing ani_trait:aqua_mammal');
+    assert.equal(matchRarisimoAnswer(aqua, 'León marino').status, 'VALID');
+    assert.equal(matchRarisimoAnswer(aqua, 'Sea lion').status, 'VALID');
+
+    const explorers = all.find((q) => q.configKey === 'his_domain:exploracion');
+    assert.ok(explorers, 'Missing his_domain:exploracion');
+    assert.ok(explorers.answers.length >= 20, `Expected >=20 explorers, got ${explorers.answers.length}`);
+    for (const name of ['Roald Amundsen', 'James Cook', 'Vasco da Gama', 'Jacques Cousteau']) {
+      assert.equal(matchRarisimoAnswer(explorers, name).status, 'VALID', `Explorer ${name} must be VALID`);
+    }
+    console.log(`✓ Test 8: Datasets 2.0 (vg_decade:2020s Sonic Frontiers, León marino/Sea lion, ${explorers.answers.length} exploradores)`);
+
+    // 9. Live Wikidata open validation (accept valid missing entry capped <=80 pts; reject wrong decade)
+    const wdMissing2020 = matchRarisimoAnswer(vg2020s, 'Balatro');
+    if (wdMissing2020.status === 'UNVERIFIED') {
+      const wdBalatro = await validateOpenAnswerWithWikidata(vg2020s, 'Balatro');
+      assert.equal(wdBalatro.status, 'VALID', `Expected Balatro VALID via Wikidata, got ${wdBalatro.status} (${wdBalatro.reason})`);
+      assert.equal(wdBalatro.validationSource, 'WIKIDATA');
+      assert.ok((wdBalatro.answer?.points ?? 0) > 0 && (wdBalatro.answer?.points ?? 0) <= 80, `Dynamic Wikidata points must be <=80, got ${wdBalatro.answer?.points}`);
+    }
+    const wdWrongDecade = await validateOpenAnswerWithWikidata(vg2020s, 'The Legend of Zelda: Ocarina of Time');
+    assert.equal(wdWrongDecade.status, 'INVALID', `Expected 1998 game INVALID for 2020s, got ${wdWrongDecade.status}`);
+    console.log('✓ Test 9: Validación abierta Wikidata en vivo (acepta Balatro con tope <=80 pts y rechaza juego de 1998)');
+
+    // 10. Host-controlled ROUND_REVEAL progression (never auto-advances, ignores non-host, dedupes double click, preserves on reconnect)
+    const hostRoom = rarisimoServer.createRoomDirect({ id: 'hc1', name: 'Host', avatar: '👑' });
+    const hc1 = new TestClient(wsUrl);
+    const hc2 = new TestClient(wsUrl);
+    await Promise.all([hc1.open(), hc2.open()]);
+    hc1.send({ type: 'JOIN_ROOM', roomCode: hostRoom.code, playerId: 'hc1', name: 'Host', avatar: '👑' });
+    hc2.send({ type: 'JOIN_ROOM', roomCode: hostRoom.code, playerId: 'hc2', name: 'Invitado', avatar: '⚡' });
+    await hc1.waitForState((s) => s.players.length === 2, 3000, 'hc lobby');
+    hc1.send({ type: 'UPDATE_CONFIG', config: { totalRounds: 3, timerSeconds: 15, categories: ['geografia'] } });
+    await hc1.waitForState((s) => s.config.totalRounds === 3, 3000, 'hc config');
+    hc1.send({ type: 'START_GAME' });
+    const hcActive = await hc1.waitForState((s) => s.phase === 'QUESTION_ACTIVE' && s.round === 1, 6000, 'hc round 1');
+    const hcQ1 = all.find((q) => q.id === hcActive.currentQuestion!.id)!;
+    hc1.send({ type: 'SUBMIT_ANSWER', text: hcQ1.answers[0].label });
+    hc2.send({ type: 'SUBMIT_ANSWER', text: hcQ1.answers[0].label });
+    const hcRev = await hc1.waitForState((s) => s.phase === 'ROUND_REVEAL' && s.round === 1, 4000, 'hc reveal 1');
+    assert.equal(hcRev.phaseEndsAt, 0, 'ROUND_REVEAL must have phaseEndsAt=0 (no auto-advance timer)');
+    assert.equal(hcRev.awaitingHostAdvance, true);
+    assert.equal(hcRev.lastReveal?.awaitingHostAdvance, true);
+    assert.equal(hcRev.lastReveal?.isLastRound, false);
+
+    // Non-host NEXT_ROUND must be ignored
+    hc2.send({ type: 'NEXT_ROUND' });
+    await new Promise((r) => setTimeout(r, 350));
+    const latestAfterNonHost = [...hc1.messages].reverse().find((m) => m.type === 'ROOM_STATE');
+    assert.ok(latestAfterNonHost && latestAfterNonHost.type === 'ROOM_STATE');
+    assert.equal(latestAfterNonHost.state.phase, 'ROUND_REVEAL', 'Non-host must NOT advance round');
+
+    // Reconnect guest during ROUND_REVEAL -> full reveal preserved
+    hc2.close();
+    await new Promise((r) => setTimeout(r, 100));
+    const hc2b = new TestClient(wsUrl);
+    await hc2b.open();
+    hc2b.send({ type: 'JOIN_ROOM', roomCode: hostRoom.code, playerId: 'hc2', name: 'Invitado', avatar: '⚡' });
+    const hcRecon = await hc2b.waitForState((s) => s.phase === 'ROUND_REVEAL' && !!s.lastReveal, 3000, 'hc reconnect reveal');
+    assert.equal(hcRecon.lastReveal?.entries.length, 2, 'Reconnect during ROUND_REVEAL must preserve full results');
+
+    // Duplicate host NEXT_ROUND clicks advance strictly to round 2 (never round 3!)
+    hc1.send({ type: 'NEXT_ROUND' });
+    hc1.send({ type: 'NEXT_ROUND' });
+    const hcR2 = await hc1.waitForState((s) => s.phase === 'COUNTDOWN' && s.round === 2, 4000, 'hc round 2');
+    assert.equal(hcR2.round, 2, 'Duplicate NEXT_ROUND must only advance exactly 1 round');
+
+    hc1.close();
+    hc2b.close();
+    console.log('✓ Test 10: Progresión controlada por el anfitrión (sin auto-avance, ignora no-host, dedupe, reconexión)');
   } finally {
     rarisimoServer.destroy();
     server.close();
   }
 
-  console.log('\n✅ TODAS LAS PRUEBAS DE RARÍSIMO PASARON.');
+  console.log('\n✅ TODAS LAS PRUEBAS DE RARÍSIMO 2.0 PASARON.');
 }
 
 runTests().catch((err) => {

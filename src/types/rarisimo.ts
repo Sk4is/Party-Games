@@ -199,6 +199,8 @@ export interface RarisimoClarificationCandidate {
   label: string;
 }
 
+export type RarisimoValidationSource = 'LOCAL' | 'WIKIDATA';
+
 export interface RarisimoMatchResult {
   status: RarisimoMatchStatus;
   answer?: RarisimoAnswerOption;
@@ -206,6 +208,9 @@ export interface RarisimoMatchResult {
   correctedFrom?: string;
   reason?: string;
   candidates?: RarisimoClarificationCandidate[];
+  validationSource?: RarisimoValidationSource;
+  sitelinksCount?: number;
+  canonicalId?: string;
 }
 
 export interface RarisimoConfig {
@@ -260,6 +265,8 @@ export interface RarisimoOwnSubmission {
   correctedFrom?: string;
   submittedAt: number;
   locked: true;
+  validationSource?: RarisimoValidationSource;
+  sitelinksCount?: number;
 }
 
 export interface RarisimoRevealEntry {
@@ -276,6 +283,8 @@ export interface RarisimoRevealEntry {
   newTotalScore: number;
   submittedAt: number | null;
   sameAnswerCount: number;
+  validationSource?: RarisimoValidationSource;
+  sitelinksCount?: number;
 }
 
 export interface RarisimoRevealPayload {
@@ -293,6 +302,8 @@ export interface RarisimoRevealPayload {
   previousLeaderId: string | null;
   newLeaderId: string | null;
   leaderChanged: boolean;
+  awaitingHostAdvance: boolean;
+  isLastRound: boolean;
 }
 
 export interface RarisimoLeaderboardRow {
@@ -355,6 +366,8 @@ export interface RarisimoRoomState {
   lastReveal: RarisimoRevealPayload | null;
   finalLeaderboard: RarisimoLeaderboardRow[] | null;
   submittedPlayerIds: string[];
+  ownValidating?: boolean;
+  awaitingHostAdvance?: boolean;
   availableQuestionCount: number;
   catalogStats: RarisimoCatalogStats;
   notice?: { id: string; text: string; tone: 'info' | 'warn' | 'error' };

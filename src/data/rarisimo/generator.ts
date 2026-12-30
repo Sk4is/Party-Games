@@ -223,7 +223,7 @@ function makeQuestion(params: {
       params.coverageNote ??
       (isComplete
         ? `Universo completo verificado (${answers.length} respuestas válidas).`
-        : `Catálogo curado (${answers.length} respuestas verificadas).`),
+        : `Catálogo base (${answers.length}+) + verificación abierta con Wikidata.`),
   };
 
   return validateGeneratedQuestion(record) ? record : null;
@@ -704,6 +704,7 @@ const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
         ['herbivore', 'Nombra un animal herbívoro', 'Dieta basada en plantas', (a) => !!a.herbivore],
         ['predator', 'Nombra un animal depredador', 'Caza otros animales', (a) => !!a.predator],
         ['aqua_mammal', 'Nombra un mamífero acuático o semiacuático', 'Mamífero vinculado al agua', (a) => a.animalClass === 'mamifero' && !!a.aquatic],
+        ['marine_mammal', 'Nombra un mamífero marino', 'Mamífero que vive en el mar u océano', (a) => a.animalClass === 'mamifero' && a.continents.includes('oceano')],
         ['nocturnal_mammal', 'Nombra un mamífero nocturno', 'Mamífero activo de noche', (a) => a.animalClass === 'mamifero' && !!a.nocturnal],
         ['africa_mammal', 'Nombra un mamífero que viva en África', 'África · mamífero', (a) => a.animalClass === 'mamifero' && a.continents.includes('africa')],
         ['america_mammal', 'Nombra un mamífero que viva en América', 'América · mamífero', (a) => a.animalClass === 'mamifero' && a.continents.includes('america')],
@@ -919,6 +920,7 @@ const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
         ['1990s', 'los años 90'],
         ['2000s', 'los años 2000'],
         ['2010s', 'los años 2010'],
+        ['2020s', 'los años 2020'],
       ];
       return specs
         .map(([dec, label]) =>
