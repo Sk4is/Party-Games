@@ -6,10 +6,14 @@ import {
   validateJoinOnlineRoom,
 } from '../services/multiplayerRoomService';
 import {
+  DEFAULT_COMET_STYLE,
   RARISIMO_AVATARS,
   RARISIMO_GAME_TYPE,
   RARISIMO_WS_PATH,
+  getDefaultCometForIndex,
+  sanitizeCometStyle,
   type RarisimoClientMessage,
+  type RarisimoCometStyle,
   type RarisimoConfig,
   type RarisimoRoomState,
   type RarisimoServerMessage,
@@ -19,6 +23,7 @@ import {
 const PLAYER_ID_KEY = 'fam2play_rarisimo_player_id';
 const PLAYER_NAME_KEY = 'fam2play_rarisimo_player_name';
 const PLAYER_AVATAR_KEY = 'fam2play_rarisimo_player_avatar';
+const PLAYER_COMET_KEY = 'fam2play_rarisimo_player_comet';
 
 function getOrCreatePlayerId(): string {
   try {
@@ -55,10 +60,21 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
   const [playerAvatar, setPlayerAvatarState] = useState<string>(() => {
     try {
       const saved = localStorage.getItem(PLAYER_AVATAR_KEY);
-      if (saved && (RARISIMO_AVATARS as readonly string[]).includes(saved)) return saved;
-      return RARISIMO_AVATARS[Math.floor(Math.random() * RARISIMO_AVATARS.length)];
+      if (saved) return saved;
+      return RARISIMO_AVATARS[0];
     } catch {
       return RARISIMO_AVATARS[0];
+    }
+  });
+  const [playerComet, setPlayerCometState] = useState<RarisimoCometStyle>(() => {
+    try {
+      const raw = localStorage.getItem(PLAYER_COMET_KEY);
+      if (raw) {
+        return sanitizeCometStyle(JSON.parse(raw), DEFAULT_COMET_STYLE);
+      }
+      return getDefaultCometForIndex(Math.floor(Math.random() * 9));
+    } catch {
+      return DEFAULT_COMET_STYLE;
     }
   });
 
@@ -78,9 +94,11 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
   const inFlightEntryActionRef = useRef(false);
   const playerNameRef = useRef(playerName);
   const playerAvatarRef = useRef(playerAvatar);
+  const playerCometRef = useRef(playerComet);
 
   playerNameRef.current = playerName;
   playerAvatarRef.current = playerAvatar;
+  playerCometRef.current = playerComet;
 
   const setPlayerName = useCallback((name: string) => {
     setPlayerNameState(name);
@@ -95,6 +113,16 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
     setPlayerAvatarState(avatar);
     try {
       localStorage.setItem(PLAYER_AVATAR_KEY, avatar);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const setPlayerComet = useCallback((comet: RarisimoCometStyle) => {
+    const clean = sanitizeCometStyle(comet, playerCometRef.current);
+    setPlayerCometState(clean);
+    try {
+      localStorage.setItem(PLAYER_COMET_KEY, JSON.stringify(clean));
     } catch {
       // ignore
     }
@@ -117,7 +145,7 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
   }, []);
 
   const connectSocket = useCallback(
-    (roomCode: string, explicitName?: string, explicitAvatar?: string) => {
+    (roomCode: string, explicitName?: string, explicitComet?: RarisimoCometStyle) => {
       const cleanCode = roomCode.trim().toUpperCase();
       if (!cleanCode) return;
 
@@ -153,14 +181,15 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
         setConnected(true);
         setConnecting(false);
         const nameToSend = (explicitName ?? playerNameRef.current).trim() || 'Jugador';
-        const avatarToSend = explicitAvatar ?? playerAvatarRef.current;
+        const cometToSend = explicitComet ?? playerCometRef.current;
         ws.send(
           JSON.stringify({
             type: 'JOIN_ROOM',
             roomCode: cleanCode,
             playerId,
             name: nameToSend,
-            avatar: avatarToSend,
+            avatar: 'COMET',
+            comet: cometToSend,
             requestId: makeRequestId(),
           } satisfies RarisimoClientMessage),
         );
@@ -226,24 +255,26 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
   );
 
   const createRoom = useCallback(
-    async (name: string, avatar: string) => {
+    async (name: string, comet?: RarisimoCometStyle) => {
       if (inFlightEntryActionRef.current) return;
       inFlightEntryActionRef.current = true;
       setEntryBusy(true);
       setError(null);
 
       const cleanName = name.trim() || 'Anfitrión';
+      const cometToUse = comet ? sanitizeCometStyle(comet, playerCometRef.current) : playerCometRef.current;
       setPlayerName(cleanName);
-      setPlayerAvatar(avatar);
+      setPlayerComet(cometToUse);
 
       try {
         const room = await createOnlineRoom(RARISIMO_GAME_TYPE, {
           id: playerId,
           name: cleanName,
-          avatar,
-          color: '#a855f7',
-        });
-        connectSocket(room.roomCode || room.code, cleanName, avatar);
+          avatar: 'COMET',
+          color: cometToUse.color,
+          comet: cometToUse,
+        } as any);
+        connectSocket(room.roomCode || room.code, cleanName, cometToUse);
       } catch (err: any) {
         setError(err?.message || 'No se pudo crear la sala.');
       } finally {
@@ -251,11 +282,11 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
         setEntryBusy(false);
       }
     },
-    [connectSocket, playerId, setPlayerAvatar, setPlayerName],
+    [connectSocket, playerId, setPlayerComet, setPlayerName],
   );
 
   const joinRoom = useCallback(
-    async (code: string, name: string, avatar: string) => {
+    async (code: string, name: string, comet?: RarisimoCometStyle) => {
       if (inFlightEntryActionRef.current) return;
       const cleanCode = code.trim().toUpperCase();
       if (!cleanCode) {
@@ -268,21 +299,22 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
       setError(null);
 
       const cleanName = name.trim() || 'Jugador';
+      const cometToUse = comet ? sanitizeCometStyle(comet, playerCometRef.current) : playerCometRef.current;
       setPlayerName(cleanName);
-      setPlayerAvatar(avatar);
+      setPlayerComet(cometToUse);
 
       try {
         const validation = await validateJoinOnlineRoom(cleanCode, RARISIMO_GAME_TYPE, {
           id: playerId,
           name: cleanName,
-          avatar,
-          color: '#a855f7',
+          avatar: 'COMET',
+          color: cometToUse.color,
         });
         if (!validation.valid) {
           setError(validation.message || 'No se pudo entrar en la sala.');
           return;
         }
-        connectSocket(cleanCode, cleanName, avatar);
+        connectSocket(cleanCode, cleanName, cometToUse);
       } catch (err: any) {
         setError(err?.message || 'Error de conexión con el servidor.');
       } finally {
@@ -290,7 +322,7 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
         setEntryBusy(false);
       }
     },
-    [connectSocket, playerId, setPlayerAvatar, setPlayerName],
+    [connectSocket, playerId, setPlayerComet, setPlayerName],
   );
 
   const leaveRoom = useCallback(() => {
@@ -322,6 +354,15 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
       sendRaw({ type: 'UPDATE_AVATAR', avatar, requestId: makeRequestId() });
     },
     [sendRaw, setPlayerAvatar],
+  );
+
+  const updateComet = useCallback(
+    (comet: RarisimoCometStyle) => {
+      const clean = sanitizeCometStyle(comet, playerCometRef.current);
+      setPlayerComet(clean);
+      sendRaw({ type: 'UPDATE_COMET', comet: clean, requestId: makeRequestId() });
+    },
+    [sendRaw, setPlayerComet],
   );
 
   const updateConfig = useCallback(
@@ -399,6 +440,10 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
     sendRaw({ type: 'NEXT_ROUND', requestId: makeRequestId() });
   }, [sendRaw]);
 
+  const skipImpact = useCallback(() => {
+    sendRaw({ type: 'SKIP_IMPACT', requestId: makeRequestId() });
+  }, [sendRaw]);
+
   const playAgain = useCallback(() => {
     setError(null);
     sendRaw({ type: 'PLAY_AGAIN', requestId: makeRequestId() });
@@ -445,8 +490,10 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
     playerId,
     playerName,
     playerAvatar,
+    playerComet,
     setPlayerName,
     setPlayerAvatar,
+    setPlayerComet,
     roomState,
     connected,
     connecting,
@@ -458,6 +505,7 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
     joinRoom,
     leaveRoom,
     updateAvatar,
+    updateComet,
     updateConfig,
     startGame,
     submitAnswer,
@@ -468,6 +516,7 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
     reportMissingAnswer,
     nextRound,
     skipReveal,
+    skipImpact,
     playAgain,
     returnToLobby,
   };

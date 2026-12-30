@@ -6,6 +6,7 @@ import {
   RARISIMO_TIER_ORDER,
   type RarisimoCatalogStats,
 } from '../../types/rarisimo';
+import { COSMIC_REGIONS } from './rarisimoSpaceMath';
 
 interface RarisimoInfoModalProps {
   isOpen: boolean;
@@ -18,8 +19,8 @@ export const RarisimoInfoModal: React.FC<RarisimoInfoModalProps> = ({ isOpen, on
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-md">
-      <div className="relative w-full max-w-2xl max-h-[88dvh] flex flex-col rounded-3xl border border-violet-400/40 bg-[#100720] shadow-[0_0_60px_rgba(139,92,246,0.3)] overflow-hidden">
-        <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-white/10 bg-violet-950/40">
+      <div className="relative w-full max-w-2xl max-h-[88dvh] flex flex-col rounded-3xl border border-violet-300/35 bg-[#080a22] shadow-[0_0_60px_rgba(99,102,241,0.3)] overflow-hidden">
+        <div className="flex items-center justify-between px-5 sm:px-6 py-4 border-b border-white/10 bg-indigo-950/45">
           <div className="flex items-center gap-2.5">
             <Sparkles className="w-5 h-5 text-amber-300" />
             <h2 className="font-display text-xl sm:text-2xl text-white tracking-wide">
@@ -38,27 +39,33 @@ export const RarisimoInfoModal: React.FC<RarisimoInfoModalProps> = ({ isOpen, on
 
         <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 space-y-6 text-sm text-violet-100/90">
           <section className="space-y-2.5">
-            <h3 className="text-base font-extrabold text-fuchsia-200 flex items-center gap-2">
+            <h3 className="text-base font-extrabold text-cyan-200 flex items-center gap-2">
               <Info className="w-4 h-4" /> Reglas clave
             </h3>
             <ul className="space-y-2 text-violet-100/85 leading-relaxed list-disc pl-5">
-              <li>De <strong className="text-white">1 a 10 jugadores</strong>: cada participante sube por su propio <strong className="text-amber-200">carril fijo</strong> en <strong className="text-amber-200">La Torre Imposible</strong> cruzando 7 regiones desde medianoche hasta la cima soleada.</li>
-              <li>Usa la <strong className="text-sky-200">barra superior de emojis</strong> para ver el progreso en metros de todos y pulsa cualquier avatar para llevar la cámara hasta ese jugador.</li>
-              <li>Cuanto más rara sea tu respuesta válida, <strong className="text-amber-200">más metros (m)</strong> ganas y más alto asciendes. Si no sumas metros (<strong className="text-slate-300">+0 m</strong>), tu personaje no se mueve.</li>
               <li>
-                <strong className="text-white">No hay penalización por coincidir:</strong> si dos jugadores aciertan la misma respuesta válida, ambos suman sus metros completos.
+                De <strong className="text-white">1 a 10 jugadores</strong>: personaliza tu cometa (color, núcleo y estela) y vuela por tu propio <strong className="text-cyan-200">carril fijo</strong> hacia el planeta destino.
               </li>
               <li>
-                Las <strong className="text-fuchsia-200">{RARISIMO_CATEGORIES.length} categorías se mezclan aleatoriamente</strong> en cada partida para que cada ronda sorprenda.
+                El recorrido atraviesa <strong className="text-violet-200">{COSMIC_REGIONS.length} regiones cósmicas</strong>: {COSMIC_REGIONS.map((r) => r.label).join(', ')}.
               </li>
               <li>
-                Reconocemos tildes, erratas leves, abreviaturas y sinónimos de España y Latinoamérica (<em>EE. UU./USA</em>, <em>UK/Reino Unido</em>, <em>León marino/Sea lion</em>, <em>Sevila → Sevilla</em>).
+                Usa la <strong className="text-cyan-200">barra superior de progreso</strong> o arrastra el espacio horizontalmente para seguir a cualquier cometa o mirar el planeta destino.
               </li>
               <li>
-                Al terminar cada ronda vivirás un <strong className="text-fuchsia-200">ascenso animado de 3 segundos</strong> con efectos visuales y sonoros según la rareza conseguida.
+                Cuanto más rara sea tu respuesta válida, <strong className="text-amber-200">más metros (m)</strong> avanza tu cometa. Si no sumas metros (<strong className="text-slate-300">0 m</strong>), tu cometa no se mueve.
               </li>
               <li>
-                <strong className="text-violet-200">Ritmo controlado por el anfitrión:</strong> las rondas nunca avanzan solas; el anfitrión pulsa <em>Siguiente ronda</em> cuando todos estén listos.
+                <strong className="text-white">Sin penalización por coincidir:</strong> si dos jugadores aciertan la misma respuesta válida, ambos suman sus metros completos.
+              </li>
+              <li>
+                Las <strong className="text-cyan-200">{RARISIMO_CATEGORIES.length} categorías se mezclan automáticamente</strong> evitando preguntas repetidas o equivalentes en la misma carrera.
+              </li>
+              <li>
+                Al terminar cada ronda disfrutarás un <strong className="text-fuchsia-200">vuelo sincronizado de 3 segundos</strong> con efectos y sonido según la rareza conseguida.
+              </li>
+              <li>
+                Al final de la partida, el anfitrión pulsa <em>Ver final</em> para lanzar el <strong className="text-amber-200">impacto planetario</strong> y revelar al ganador.
               </li>
             </ul>
           </section>
@@ -68,7 +75,7 @@ export const RarisimoInfoModal: React.FC<RarisimoInfoModalProps> = ({ isOpen, on
               <ShieldCheck className="w-4 h-4" /> Niveles de rareza y metros
             </h3>
             <p className="text-xs text-violet-200/75 leading-relaxed">
-              Las respuestas comunes suman menos metros y las más inesperadas disparan tu ascenso con estelas y efectos cada vez más espectaculares. Cada pregunta esconde una joya especial de <strong>+100 m (RARÍSIMO)</strong>.
+              Las respuestas comunes impulsan tu cometa suavemente, mientras que las más originales desatan estelas brillantes y ráfagas de energía. Cada pregunta esconde una joya especial de <strong>+100 m (RARÍSIMO)</strong>.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {RARISIMO_TIER_ORDER.map((id) => {
@@ -99,7 +106,7 @@ export const RarisimoInfoModal: React.FC<RarisimoInfoModalProps> = ({ isOpen, on
 
           <section className="space-y-3">
             <h3 className="text-base font-extrabold text-sky-300 flex items-center gap-2">
-              <Database className="w-4 h-4" /> Motor procedural de preguntas
+              <Database className="w-4 h-4" /> Motor de preguntas
             </h3>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center">
               <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3">
@@ -107,7 +114,7 @@ export const RarisimoInfoModal: React.FC<RarisimoInfoModalProps> = ({ isOpen, on
                 <div className="text-[11px] text-violet-200/75">Plantillas</div>
               </div>
               <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3">
-                <div className="text-2xl font-black text-fuchsia-300 tabular-nums">
+                <div className="text-2xl font-black text-cyan-300 tabular-nums">
                   {stats.totalValidatedConfigurations}
                 </div>
                 <div className="text-[11px] text-violet-200/75">Preguntas validadas</div>
@@ -137,17 +144,14 @@ export const RarisimoInfoModal: React.FC<RarisimoInfoModalProps> = ({ isOpen, on
                 </div>
               ))}
             </div>
-            <p className="text-[11px] text-violet-200/65 leading-relaxed">
-              Amplia base de conocimiento en español: <strong className="text-violet-100">50 provincias de España</strong>, <strong className="text-violet-100">118 elementos químicos</strong>, países, ríos, islas, relieves, plantas, literatura, arte, mitología, ciencia, tecnología, videojuegos, cine/TV, música, deportes, gastronomía, idiomas, monumentos y naturaleza.
-            </p>
           </section>
         </div>
 
-        <div className="px-5 sm:px-6 py-3.5 border-t border-white/10 bg-[#0b0416] flex justify-end">
+        <div className="px-5 sm:px-6 py-3.5 border-t border-white/10 bg-[#06081a] flex justify-end">
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[42px] px-6 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 text-white font-bold text-sm cursor-pointer transition"
+            className="min-h-[42px] px-6 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-500 hover:brightness-110 text-white font-bold text-sm cursor-pointer transition"
           >
             ¡Entendido!
           </button>

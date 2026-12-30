@@ -6,6 +6,9 @@ interface RarisimoCountdownViewProps {
   clockOffsetMs: number;
 }
 
+/**
+ * Pure cosmic radial warp countdown — replaces the legacy rotating diamond geometric shape.
+ */
 export const RarisimoCountdownView: React.FC<RarisimoCountdownViewProps> = ({
   state,
   clockOffsetMs,
@@ -26,36 +29,48 @@ export const RarisimoCountdownView: React.FC<RarisimoCountdownViewProps> = ({
   const cat = state.currentQuestion
     ? RARISIMO_CATEGORY_MAP[state.currentQuestion.category]
     : null;
+  const accent = cat?.accent ?? '#a855f7';
 
   return (
     <div className="relative z-10 min-h-screen flex flex-col items-center justify-center px-4 text-center">
-      <div className="mb-4 text-xs sm:text-sm font-black uppercase tracking-[0.28em] text-fuchsia-300">
+      <div className="mb-3 text-xs sm:text-sm font-black uppercase tracking-[0.28em] text-cyan-200/90">
         Ronda {state.round} de {state.totalRounds}
       </div>
 
       {cat && (
         <div
-          className="mb-8 px-4 py-1.5 rounded-full border text-sm font-bold tracking-wide"
-          style={{
-            borderColor: `${cat.accent}66`,
-            backgroundColor: `${cat.accent}1f`,
-            color: cat.accent,
-          }}
+          className="mb-10 text-sm sm:text-base font-extrabold tracking-wide"
+          style={{ color: accent, textShadow: `0 0 18px ${accent}88` }}
         >
           {cat.label}
         </div>
       )}
 
-      <div
-        key={secondsLeft}
-        className="w-36 h-36 sm:w-44 sm:h-44 rounded-3xl rotate-45 border-2 border-violet-300/70 bg-gradient-to-br from-violet-600/50 via-purple-700/50 to-fuchsia-600/50 shadow-[0_0_80px_rgba(168,85,247,0.65)] flex items-center justify-center animate-countdown-pop"
-      >
-        <span className="-rotate-45 font-display text-7xl sm:text-8xl text-white tabular-nums drop-shadow-[0_0_24px_rgba(255,255,255,0.6)]">
-          {secondsLeft}
-        </span>
+      {/* Concentric cosmic pulse orb (no rotating squares or diamonds) */}
+      <div className="relative w-44 h-44 sm:w-52 sm:h-52 flex items-center justify-center">
+        <span
+          className="absolute inset-0 rounded-full blur-2xl opacity-45"
+          style={{ background: `radial-gradient(circle, ${accent} 0%, rgba(15,10,45,0) 70%)` }}
+        />
+        <span
+          className="absolute inset-3 rounded-full border border-white/20 animate-ping"
+          style={{ animationDuration: '1.15s', borderColor: `${accent}88` }}
+        />
+        <div
+          key={secondsLeft}
+          className="relative w-32 h-32 sm:w-40 sm:h-40 rounded-full flex items-center justify-center animate-countdown-pop"
+          style={{
+            background: `radial-gradient(circle at 35% 30%, rgba(255,255,255,0.28) 0%, ${accent}55 45%, rgba(12,10,36,0.92) 100%)`,
+            boxShadow: `0 0 60px ${accent}77, inset 0 0 30px rgba(255,255,255,0.22)`,
+          }}
+        >
+          <span className="font-display text-7xl sm:text-8xl text-white tabular-nums drop-shadow-[0_0_24px_rgba(255,255,255,0.75)]">
+            {secondsLeft}
+          </span>
+        </div>
       </div>
 
-      <p className="mt-12 text-base sm:text-lg text-violet-200/85 font-semibold">
+      <p className="mt-10 text-base sm:text-lg text-violet-100/85 font-semibold max-w-md">
         Prepara una respuesta que nadie más se atreva a pensar…
       </p>
     </div>

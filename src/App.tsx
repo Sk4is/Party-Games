@@ -3,28 +3,36 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { MainMenu } from './components/MainMenu';
-import { PlayerSetup } from './components/PlayerSetup';
-import { LaBombaGame } from './components/LaBombaGame';
-import { BombaOnlineContainer } from './components/bomba/BombaOnlineContainer';
-import { LaPeorRespuestaSetup } from './components/LaPeorRespuestaSetup';
-import { LaPeorRespuestaGame } from './components/LaPeorRespuestaGame';
-import { LPROnlineContainer } from './components/lpr/LPROnlineContainer';
-import { PinturilloGame } from './components/pinturillo/PinturilloGame';
-import { PalabraSecretaGame } from './components/palabra-secreta/PalabraSecretaGame';
-import { CodigoRojoGame } from './components/codigo-rojo/CodigoRojoGame';
-import { CoartadaGame } from './components/coartada/CoartadaGame';
-import { EntreToposGame } from './components/entre-topos/EntreToposGame';
-import { CantinaGame } from './components/cantina/CantinaGame';
-import { LaCriptaGame } from './components/la-cripta/LaCriptaGame';
-import { UnoSobraGame } from './components/uno-sobra/UnoSobraGame';
-import { AdivinaComoPuedasGame } from './components/adivina-como-puedas/AdivinaComoPuedasGame';
-import { Top5ImposibleGame } from './components/top5-imposible/Top5ImposibleGame';
-import { RarisimoGame } from './components/rarisimo/RarisimoGame';
 import { Player, GameConfig, LPRPlayer, LaPeorRespuestaConfig } from './types';
 import { sessionRecovery } from './services/sessionRecovery';
 import { BackendConnectingModal } from './components/common/BackendConnectingModal';
+
+const PlayerSetup = lazy(() => import('./components/PlayerSetup').then((m) => ({ default: m.PlayerSetup })));
+const LaBombaGame = lazy(() => import('./components/LaBombaGame').then((m) => ({ default: m.LaBombaGame })));
+const BombaOnlineContainer = lazy(() => import('./components/bomba/BombaOnlineContainer').then((m) => ({ default: m.BombaOnlineContainer })));
+const LaPeorRespuestaSetup = lazy(() => import('./components/LaPeorRespuestaSetup').then((m) => ({ default: m.LaPeorRespuestaSetup })));
+const LaPeorRespuestaGame = lazy(() => import('./components/LaPeorRespuestaGame').then((m) => ({ default: m.LaPeorRespuestaGame })));
+const LPROnlineContainer = lazy(() => import('./components/lpr/LPROnlineContainer').then((m) => ({ default: m.LPROnlineContainer })));
+const PinturilloGame = lazy(() => import('./components/pinturillo/PinturilloGame').then((m) => ({ default: m.PinturilloGame })));
+const PalabraSecretaGame = lazy(() => import('./components/palabra-secreta/PalabraSecretaGame').then((m) => ({ default: m.PalabraSecretaGame })));
+const CodigoRojoGame = lazy(() => import('./components/codigo-rojo/CodigoRojoGame').then((m) => ({ default: m.CodigoRojoGame })));
+const CoartadaGame = lazy(() => import('./components/coartada/CoartadaGame').then((m) => ({ default: m.CoartadaGame })));
+const EntreToposGame = lazy(() => import('./components/entre-topos/EntreToposGame').then((m) => ({ default: m.EntreToposGame })));
+const CantinaGame = lazy(() => import('./components/cantina/CantinaGame').then((m) => ({ default: m.CantinaGame })));
+const LaCriptaGame = lazy(() => import('./components/la-cripta/LaCriptaGame').then((m) => ({ default: m.LaCriptaGame })));
+const UnoSobraGame = lazy(() => import('./components/uno-sobra/UnoSobraGame').then((m) => ({ default: m.UnoSobraGame })));
+const AdivinaComoPuedasGame = lazy(() => import('./components/adivina-como-puedas/AdivinaComoPuedasGame').then((m) => ({ default: m.AdivinaComoPuedasGame })));
+const Top5ImposibleGame = lazy(() => import('./components/top5-imposible/Top5ImposibleGame').then((m) => ({ default: m.Top5ImposibleGame })));
+const RarisimoGame = lazy(() => import('./components/rarisimo/RarisimoGame').then((m) => ({ default: m.RarisimoGame })));
+
+const GameLoadingFallback: React.FC = () => (
+  <div className="min-h-screen flex flex-col items-center justify-center bg-[#040716] text-slate-200 gap-3 px-6">
+    <div className="w-9 h-9 rounded-full border-2 border-violet-400/30 border-t-cyan-300 animate-spin" aria-hidden="true" />
+    <p className="text-sm font-semibold text-violet-100/80">Cargando juego...</p>
+  </div>
+);
 
 const UnavailableGameView: React.FC<{ title: string; onBackToMenu: () => void }> = ({
   title,
@@ -258,6 +266,7 @@ export default function App() {
         <MainMenu onSelectGame={handleSelectGame} />
       )}
 
+      <Suspense fallback={<GameLoadingFallback />}>
       {/* 1. LA BOMBA (ONLINE MULTIPLAYER) */}
       {currentView === 'BOMBA_ONLINE' && (
         <BombaOnlineContainer
@@ -430,6 +439,7 @@ export default function App() {
           onBackToMenu={handleBackToMenu}
         />
       )}
+      </Suspense>
     </div>
   );
 }

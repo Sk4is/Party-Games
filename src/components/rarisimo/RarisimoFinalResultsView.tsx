@@ -1,16 +1,29 @@
 import React from 'react';
-import { Trophy, RotateCcw, Home, Sparkles, Settings2, ChevronDown, ChevronUp } from 'lucide-react';
 import {
+  Trophy,
+  RotateCcw,
+  Home,
+  Sparkles,
+  Settings2,
+  ChevronDown,
+  ChevronUp,
+  Crown,
+  Flame,
+} from 'lucide-react';
+import {
+  DEFAULT_COMET_STYLE,
   RARISIMO_TIERS,
   formatMeters,
   type RarisimoRoomState,
 } from '../../types/rarisimo';
+import { RarisimoCometRenderer } from './RarisimoCometRenderer';
 
 interface RarisimoFinalResultsViewProps {
   state: RarisimoRoomState;
   playerId: string;
-  exploreTower: boolean;
-  onToggleExploreTower: () => void;
+  exploreSpace: boolean;
+  onToggleExploreSpace: () => void;
+  onReplayImpact: () => void;
   onPlayAgain: () => void;
   onReturnToLobby: () => void;
   onLeave: () => void;
@@ -19,8 +32,9 @@ interface RarisimoFinalResultsViewProps {
 export const RarisimoFinalResultsView: React.FC<RarisimoFinalResultsViewProps> = ({
   state,
   playerId,
-  exploreTower,
-  onToggleExploreTower,
+  exploreSpace,
+  onToggleExploreSpace,
+  onReplayImpact,
   onPlayAgain,
   onReturnToLobby,
   onLeave,
@@ -30,59 +44,72 @@ export const RarisimoFinalResultsView: React.FC<RarisimoFinalResultsViewProps> =
   const isSolo = board.length === 1;
   const podium = board.slice(0, 3);
   const maxPossible = Math.max(100, state.totalRounds * 100);
+  const winners = board.filter((r) => r.rank === 1 && r.score > 0);
+  const hasTie = winners.length > 1;
 
   return (
     <div className="pointer-events-none fixed inset-0 h-[100dvh] w-full overflow-hidden z-20">
       {/* Top Final Header */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-30 px-3 sm:px-6 pt-[max(0.6rem,env(safe-area-inset-top))] flex justify-center">
-        <div className="pointer-events-auto w-full max-w-4xl rounded-2xl border border-amber-300/55 bg-[#12062b]/82 backdrop-blur-xl px-4 py-2.5 flex items-center justify-between gap-3 shadow-2xl">
+        <div className="pointer-events-auto w-full max-w-4xl rounded-2xl border border-amber-300/50 bg-[#080a22]/92 sm:backdrop-blur-md px-4 py-2.5 flex items-center justify-between gap-3 shadow-2xl">
           <div className="flex items-center gap-2 min-w-0">
             <Sparkles className="w-5 h-5 text-amber-300 shrink-0" />
-            <h1 className="font-display text-xl sm:text-3xl bg-gradient-to-r from-amber-200 via-white to-fuchsia-300 bg-clip-text text-transparent truncate">
-              {isSolo ? '¡Cima conquistada!' : '¡Final en la Cima!'}
+            <h1 className="font-display text-xl sm:text-3xl bg-gradient-to-r from-amber-200 via-white to-cyan-200 bg-clip-text text-transparent truncate">
+              {isSolo
+                ? '¡Impacto planetario!'
+                : hasTie
+                ? '¡Empate en la meta!'
+                : '¡Planeta conquistado!'}
             </h1>
           </div>
 
-          <button
-            type="button"
-            onClick={onToggleExploreTower}
-            className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-bold text-white transition cursor-pointer"
-          >
-            {exploreTower ? (
-              <>
-                <ChevronUp className="w-3.5 h-3.5" /> Podio
-              </>
-            ) : (
-              <>
-                <ChevronDown className="w-3.5 h-3.5" /> Ver torre
-              </>
-            )}
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onReplayImpact}
+              className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl bg-amber-400/18 hover:bg-amber-400/30 border border-amber-300/40 text-[11px] font-bold text-amber-200 transition cursor-pointer"
+              title="Repetir animación de impacto"
+            >
+              <Flame className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Repetir impacto</span>
+            </button>
+            <button
+              type="button"
+              onClick={onToggleExploreSpace}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-bold text-white transition cursor-pointer"
+            >
+              {exploreSpace ? (
+                <>
+                  <ChevronUp className="w-3.5 h-3.5" /> Podio
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="w-3.5 h-3.5" /> Ver espacio
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Podium & Full Rarity Breakdown */}
-      {!exploreTower && (
+      {/* Podium & Full Leaderboard */}
+      {!exploreSpace && (
         <main className="pointer-events-auto fixed inset-x-0 top-[76px] sm:top-[84px] bottom-[84px] z-20 overflow-y-auto px-3 sm:px-6 pb-4">
           <div className="max-w-3xl mx-auto space-y-4">
             {isSolo && board[0] ? (
-              <section className="rounded-3xl border border-amber-300/75 bg-gradient-to-b from-amber-500/25 via-fuchsia-600/20 to-[#120725]/92 backdrop-blur-xl p-6 sm:p-8 text-center space-y-3 rarisimo-jackpot-glow rarisimo-card-flip">
-                <div className="text-6xl">{board[0].playerAvatar}</div>
+              <section className="rounded-3xl border border-amber-300/65 bg-gradient-to-b from-amber-500/22 via-indigo-600/20 to-[#090b24]/96 sm:backdrop-blur-md p-6 sm:p-8 text-center space-y-3 rarisimo-jackpot-glow rarisimo-card-flip">
+                <div className="flex justify-center">
+                  <RarisimoCometRenderer comet={board[0].comet ?? DEFAULT_COMET_STYLE} size={64} />
+                </div>
                 <div className="font-black text-2xl text-white">{board[0].playerName}</div>
                 <div className="font-display text-5xl sm:text-6xl text-amber-200 tabular-nums">
                   {formatMeters(board[0].score)}
                   <span className="text-xl text-violet-200/80 ml-2">/ {formatMeters(maxPossible)}</span>
                 </div>
-                <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-bold pt-1">
-                  <span className="px-3 py-1 rounded-lg bg-white/10 text-violet-100 tabular-nums">
-                    {board[0].validCount}/{state.totalRounds} válidas
-                  </span>
-                  <span className="px-3 py-1 rounded-lg bg-amber-400/20 text-amber-200 tabular-nums">
-                    {board[0].rarityHits.RARISIMO}× RARÍSIMO
-                  </span>
-                  <span className="px-3 py-1 rounded-lg bg-pink-500/20 text-pink-200 tabular-nums">
-                    {board[0].rarityHits.EXTRAORDINARIA}× EXTRA
-                  </span>
+                <div className="flex flex-wrap items-center justify-center gap-4 text-xs font-bold pt-1 tabular-nums">
+                  <span className="text-violet-100">{board[0].validCount}/{state.totalRounds} válidas</span>
+                  <span className="text-amber-300">{board[0].rarityHits.RARISIMO}× RARÍSIMO</span>
+                  <span className="text-pink-300">{board[0].rarityHits.EXTRAORDINARIA}× EXTRA</span>
                 </div>
               </section>
             ) : (
@@ -95,16 +122,29 @@ export const RarisimoFinalResultsView: React.FC<RarisimoFinalResultsViewProps> =
                       return (
                         <div
                           key={row.playerId}
-                          className={`rounded-3xl border p-4 sm:p-5 text-center space-y-1.5 backdrop-blur-xl rarisimo-card-flip ${
+                          className={`rounded-3xl border p-4 sm:p-5 text-center space-y-2 sm:backdrop-blur-md rarisimo-card-flip ${
                             isFirst
-                              ? 'border-amber-300 bg-gradient-to-b from-amber-500/32 via-fuchsia-600/24 to-[#120725]/92 sm:py-7 rarisimo-jackpot-glow order-1 sm:order-2'
+                              ? 'border-amber-300 bg-gradient-to-b from-amber-500/28 via-indigo-600/22 to-[#090b24]/92 sm:py-7 rarisimo-jackpot-glow order-1 sm:order-2'
                               : row.rank === 2
-                              ? 'border-slate-200/55 bg-[#160b2c]/88 order-2 sm:order-1'
-                              : 'border-orange-300/50 bg-[#140924]/88 order-3'
+                              ? 'border-slate-200/50 bg-[#0d102c]/88 order-2 sm:order-1'
+                              : 'border-orange-300/45 bg-[#0e0c26]/88 order-3'
                           }`}
                         >
-                          <div className="text-3xl">{row.rank === 1 ? '👑' : row.rank === 2 ? '🥈' : '🥉'}</div>
-                          <div className="text-4xl">{row.playerAvatar}</div>
+                          <div className="flex items-center justify-center gap-1.5 text-sm font-black tabular-nums">
+                            {row.rank === 1 ? (
+                              <Crown className="w-6 h-6 text-amber-300 fill-amber-300" />
+                            ) : (
+                              <span className={row.rank === 2 ? 'text-slate-200' : 'text-orange-300'}>
+                                #{row.rank}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex justify-center">
+                            <RarisimoCometRenderer
+                              comet={row.comet ?? DEFAULT_COMET_STYLE}
+                              size={isFirst ? 50 : 40}
+                            />
+                          </div>
                           <div className="font-black text-base text-white truncate">{row.playerName}</div>
                           <div
                             className={`font-display tabular-nums ${
@@ -114,15 +154,12 @@ export const RarisimoFinalResultsView: React.FC<RarisimoFinalResultsViewProps> =
                             {formatMeters(row.score)}
                           </div>
                           {row.bestTier && (
-                            <span
-                              className="inline-block px-2 py-0.5 rounded-lg text-[10px] font-black"
-                              style={{
-                                background: RARISIMO_TIERS[row.bestTier].badgeBg,
-                                color: RARISIMO_TIERS[row.bestTier].color,
-                              }}
+                            <div
+                              className="text-[11px] font-black"
+                              style={{ color: RARISIMO_TIERS[row.bestTier].color }}
                             >
                               {RARISIMO_TIERS[row.bestTier].label}
-                            </span>
+                            </div>
                           )}
                         </div>
                       );
@@ -131,11 +168,10 @@ export const RarisimoFinalResultsView: React.FC<RarisimoFinalResultsViewProps> =
               )
             )}
 
-            {/* Complete Leaderboard for all 1–10 players */}
             {!isSolo && (
-              <section className="rounded-3xl border border-white/15 bg-[#0e0622]/88 backdrop-blur-xl p-4 sm:p-5 space-y-2.5 shadow-2xl">
+              <section className="rounded-3xl border border-white/15 bg-[#080a22]/94 sm:backdrop-blur-md p-4 sm:p-5 space-y-2.5 shadow-2xl">
                 <h2 className="text-xs sm:text-sm font-black uppercase tracking-wider text-violet-200 flex items-center gap-2">
-                  <Trophy className="w-4 h-4 text-amber-300" /> Clasificación completa ({board.length} jugadores)
+                  <Trophy className="w-4 h-4 text-amber-300" /> Clasificación completa ({board.length} pilotos)
                 </h2>
                 <div className="space-y-1.5">
                   {board.map((row) => (
@@ -143,13 +179,13 @@ export const RarisimoFinalResultsView: React.FC<RarisimoFinalResultsViewProps> =
                       key={row.playerId}
                       className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl border ${
                         row.playerId === playerId
-                          ? 'bg-violet-500/22 border-violet-300/65'
+                          ? 'bg-indigo-500/22 border-cyan-300/60'
                           : 'bg-white/[0.04] border-white/[0.09]'
                       }`}
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0">
                         <span className="w-7 font-black text-amber-300 tabular-nums shrink-0">#{row.rank}</span>
-                        <span className="text-2xl shrink-0">{row.playerAvatar}</span>
+                        <RarisimoCometRenderer comet={row.comet ?? DEFAULT_COMET_STYLE} size={26} />
                         <div className="min-w-0">
                           <div className="font-bold text-white truncate text-sm">{row.playerName}</div>
                           <div className="text-[11px] text-violet-200/75 tabular-nums">
@@ -170,21 +206,21 @@ export const RarisimoFinalResultsView: React.FC<RarisimoFinalResultsViewProps> =
       )}
 
       {/* Bottom Action Controls */}
-      <footer className="pointer-events-auto fixed inset-x-0 bottom-0 z-30 px-3 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 bg-gradient-to-t from-[#070316]/95 via-[#070316]/85 to-transparent flex justify-center">
+      <footer className="pointer-events-auto fixed inset-x-0 bottom-0 z-30 px-3 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 bg-gradient-to-t from-[#040616]/95 via-[#040616]/85 to-transparent flex justify-center">
         <div className="flex flex-wrap items-center justify-center gap-2.5 w-full max-w-3xl">
           {isHost && (
             <>
               <button
                 type="button"
                 onClick={onPlayAgain}
-                className="min-h-[48px] px-6 rounded-2xl bg-gradient-to-r from-violet-600 via-fuchsia-600 to-amber-500 hover:brightness-110 text-white font-black text-sm sm:text-base flex items-center gap-2 shadow-[0_10px_28px_rgba(168,85,247,0.45)] cursor-pointer transition"
+                className="min-h-[48px] px-6 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-amber-400 hover:brightness-110 text-white font-black text-sm sm:text-base flex items-center gap-2 shadow-[0_10px_28px_rgba(99,102,241,0.45)] cursor-pointer transition"
               >
                 <RotateCcw className="w-4 h-4" /> {isSolo ? 'Jugar otra vez' : 'Revancha'}
               </button>
               <button
                 type="button"
                 onClick={onReturnToLobby}
-                className="min-h-[48px] px-4 rounded-2xl bg-violet-500/25 hover:bg-violet-500/40 border border-violet-300/45 text-white font-bold text-sm flex items-center gap-2 cursor-pointer transition"
+                className="min-h-[48px] px-4 rounded-2xl bg-indigo-500/25 hover:bg-indigo-500/40 border border-cyan-300/35 text-white font-bold text-sm flex items-center gap-2 cursor-pointer transition"
               >
                 <Settings2 className="w-4 h-4" /> Sala
               </button>

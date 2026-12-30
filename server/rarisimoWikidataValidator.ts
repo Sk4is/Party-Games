@@ -21,6 +21,25 @@ interface CacheEntry {
 }
 
 const validationCache = new Map<string, CacheEntry>();
+const inflightValidations = new Map<string, Promise<RarisimoMatchResult>>();
+
+const MAX_CONCURRENT_FETCHES = 6;
+let activeFetches = 0;
+const fetchWaiters: Array<() => void> = [];
+
+async function withConcurrencyLimit<T>(fn: () => Promise<T>): Promise<T> {
+  if (activeFetches >= MAX_CONCURRENT_FETCHES) {
+    await new Promise<void>((resolve) => fetchWaiters.push(resolve));
+  }
+  activeFetches++;
+  try {
+    return await fn();
+  } finally {
+    activeFetches--;
+    const next = fetchWaiters.shift();
+    if (next) next();
+  }
+}
 
 function setCache(key: string, result: RarisimoMatchResult): void {
   if (validationCache.size >= MAX_CACHE_ENTRIES) {
@@ -93,20 +112,22 @@ function getCombinedDescription(entity: WikidataEntity): string {
 }
 
 async function fetchJsonWithTimeout(url: string, timeoutMs = FETCH_TIMEOUT_MS): Promise<any | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
-    });
-    if (!res.ok) return null;
-    return await res.json();
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  return withConcurrencyLimit(async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, {
+        signal: controller.signal,
+        headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+      });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  });
 }
 
 async function searchWikidataEntities(query: string, lang: 'es' | 'en'): Promise<string[]> {
@@ -247,6 +268,27 @@ const WATER_BODY_TYPES = new Set(['Q165', 'Q9430', 'Q204894', 'Q124714']);
 const ISLAND_TYPES = new Set(['Q23442', 'Q33837', 'Q205895']);
 const PLANT_TYPES = new Set(['Q10884', 'Q506', 'Q756', 'Q16521', 'Q55983715']);
 const ANIMAL_ENTITY_TYPES = new Set(['Q16521', 'Q55983715', 'Q427626']);
+const CONSTELLATION_TYPES = new Set(['Q8928']);
+const DESSERT_TYPES = new Set([
+  'Q182940', 'Q13233', 'Q15800668', 'Q2095', 'Q746549', 'Q19861951',
+  'Q477248', 'Q13276', 'Q13266', 'Q1210884', 'Q263053', 'Q193372',
+  'Q12200', 'Q878362', 'Q1319955', 'Q423180', 'Q5140468',
+]);
+const OCCUPATION_TYPES = new Set(['Q28640', 'Q12737077', 'Q4164871']);
+const VEHICLE_TYPES = new Set(['Q42889', 'Q1420', 'Q11446', 'Q11436', 'Q870', 'Q11442', 'Q34493', 'Q3918', 'Q193551']);
+const TOOL_TYPES = new Set(['Q39546', 'Q106205', 'Q208568', 'Q23834']);
+const CLOTHING_TYPES = new Set(['Q11460', 'Q22676', 'Q161928', 'Q3260725']);
+const BOARD_GAME_TYPES = new Set(['Q131436', 'Q11410', 'Q142714', 'Q47883']);
+const SPICE_TYPES = new Set(['Q42527', 'Q2596997', 'Q207123', 'Q178559', 'Q3314483']);
+const WEATHER_TYPES = new Set(['Q11663', 'Q16332653', 'Q8092', 'Q7925', 'Q25200', 'Q37454']);
+const DRINK_TYPES = new Set(['Q40050', 'Q13233', 'Q282', 'Q44', 'Q8486', 'Q1297', 'Q2095']);
+const GEM_TYPES = new Set(['Q83437', 'Q7946', 'Q180756', 'Q1297950']);
+const DANCE_TYPES = new Set(['Q11639', 'Q188451', 'Q263560']);
+const DOG_BREED_TYPES = new Set(['Q39367']);
+const CAT_BREED_TYPES = new Set(['Q43577']);
+const CHEESE_TYPES = new Set(['Q10943', 'Q2095']);
+const BREAD_TYPES = new Set(['Q7802', 'Q2095']);
+const INVENTION_TYPES = new Set(['Q1420', 'Q2424752', 'Q11019', 'Q39546', 'Q1183543', 'Q11016']);
 
 const COUNTRY_NAME_TO_QID: Record<string, string> = {
   espana: 'Q29',
@@ -591,15 +633,34 @@ function verifyEntityAgainstQuestion(entity: WikidataEntity, question: RarisimoQ
     return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Río verificado en Wikidata' };
   }
 
-  if (tpl === 'geo_country_continent' || tpl === 'geo_country_letter') {
-    if (!isTypeMatch(entity, COUNTRY_TYPES)) return { outcome: 'SKIP' };
+  if (
+    tpl === 'geo_country_continent' ||
+    tpl === 'geo_country_subregion' ||
+    tpl === 'geo_country_feature' ||
+    tpl === 'geo_country_letter'
+  ) {
+    if (!isTypeMatch(entity, COUNTRY_TYPES) && !/\b(país|country|estado soberano|sovereign state|nación|nation|república|republic|isla nación|island country)\b/i.test(desc)) {
+      return { outcome: 'SKIP' };
+    }
     if (tpl === 'geo_country_continent' && CONTINENT_QIDS[subKey]) {
       const conts = getClaimIds(entity, 'P30');
       if (conts.length > 0 && !conts.includes(CONTINENT_QIDS[subKey])) {
         return { outcome: 'REJECT', reason: `«${label}» no está ubicado en ${subKey}.` };
       }
     }
-    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'País verificado en Wikidata' };
+    if (tpl === 'geo_country_subregion' && subKey === 'sudamerica') {
+      const conts = getClaimIds(entity, 'P30');
+      if (conts.length > 0 && !conts.includes('Q18') && !conts.includes('Q828')) {
+        return { outcome: 'REJECT', reason: `«${label}» no pertenece a Sudamérica.` };
+      }
+    }
+    if (tpl === 'geo_country_subregion' && subKey === 'centroamerica-caribe') {
+      const conts = getClaimIds(entity, 'P30');
+      if (conts.length > 0 && !conts.includes('Q49') && !conts.includes('Q828') && !conts.includes('Q27611') && !conts.includes('Q664609')) {
+        return { outcome: 'REJECT', reason: `«${label}» no pertenece a Centroamérica ni al Caribe.` };
+      }
+    }
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'País verificado' };
   }
 
   if (tpl === 'geo_capital_continent') {
@@ -730,6 +791,89 @@ function verifyEntityAgainstQuestion(entity: WikidataEntity, question: RarisimoQ
     return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Elemento químico' };
   }
 
+  // ---------- RARÍSIMO 6.0 & 7.0 EXPANDED FAMILIES ----------
+  if (tpl.startsWith('desserts_')) {
+    if (
+      isTypeMatch(entity, DESSERT_TYPES) ||
+      /\b(postre|dessert|dulce|sweet|pastel|cake|tarta|pie|pastry|repostería|confection|caramelo|candy|helado|ice cream|galleta|cookie|chocolate|flan|pudín|pudding|mousse|merengue|crema|crepe|bizcocho|dulce de leche|manjar|arequipe|cajeta|bombón|turrón|mazapán|buñuelo|tart)\b/i.test(desc)
+    ) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Postre o dulce tradicional' };
+    }
+    return { outcome: 'SKIP' };
+  }
+  if (tpl.startsWith('prof_') && (isTypeMatch(entity, OCCUPATION_TYPES) || /\b(profesión|profession|oficio|occupation|trabajo|job|especialista|specialist|persona que|técnico|ingeniero|médico)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Profesión u oficio' };
+  }
+  if (tpl.startsWith('veh_') && (isTypeMatch(entity, VEHICLE_TYPES) || /\b(vehículo|vehicle|transporte|transport|embarcación|boat|ship|aeronave|aircraft|avión|airplane|coche|car|tren|train|nave|spacecraft)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Vehículo o medio de transporte' };
+  }
+  if (tpl.startsWith('tools_') && (isTypeMatch(entity, TOOL_TYPES) || /\b(herramienta|tool|instrumento|utensilio|carpintería|mecánica|bricolaje)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Herramienta real' };
+  }
+  if (tpl.startsWith('insects_') && (isTypeMatch(entity, ANIMAL_ENTITY_TYPES) || /\b(insecto|insect|artrópodo|arthropod|escarabajo|beetle|mariposa|butterfly|hormiga|ant|abeja|bee|mosca|fly|araña|spider|avispa|wasp|libélula|grillo|polilla|moth)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Insecto o artrópodo' };
+  }
+  if (tpl.startsWith('constellations_') && (isTypeMatch(entity, CONSTELLATION_TYPES) || /\b(constelación|constellation)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Constelación astronómica' };
+  }
+  if (tpl.startsWith('dinosaurs_') && (/\b(dinosaurio|dinosaur|género extinto|extinct genus|theropod|sauropod|ornithischian)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Dinosaurio reconocido' };
+  }
+  if (tpl.startsWith('clothing_') && (isTypeMatch(entity, CLOTHING_TYPES) || /\b(prenda|garment|ropa|clothing|vestimenta|calzado|footwear|sombrero|hat|abrigo|coat|camisa|shirt|falda|skirt|vestido|dress|pantalón|trousers|accesorio de vestir)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Prenda o accesorio' };
+  }
+  if (tpl.startsWith('board_games_') && (isTypeMatch(entity, BOARD_GAME_TYPES) || /\b(juego de mesa|board game|juego de cartas|card game|juego de tablero|tabletop game|juego abstracto)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Juego de mesa' };
+  }
+  if (tpl.startsWith('spices_') && (isTypeMatch(entity, SPICE_TYPES) || /\b(especia|spice|condimento|condiment|hierba aromática|culinary herb|seasoning|sazonador)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Especia o hierba aromática' };
+  }
+  if (tpl.startsWith('weather_') && (isTypeMatch(entity, WEATHER_TYPES) || /\b(fenómeno meteorológico|weather phenomenon|meteorológic|meteorological|tormenta|storm|viento|wind|lluvia|rain|nieve|snow|ciclón|cyclone|nube|cloud|atmosféric|atmospheric)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Fenómeno meteorológico' };
+  }
+  if (tpl.startsWith('drinks_') && (isTypeMatch(entity, DRINK_TYPES) || /\b(bebida|beverage|drink|infusión|infusion|cóctel|cocktail|zumo|juice|refresco|soda|café|coffee|té|tea|vino|wine|cerveza|beer|licor|liqueur)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Bebida real' };
+  }
+  if (tpl.startsWith('cheeses_') && (isTypeMatch(entity, CHEESE_TYPES) || /\b(queso|cheese)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Queso real' };
+  }
+  if (tpl.startsWith('breads_') && (isTypeMatch(entity, BREAD_TYPES) || /\b(pan|bread|panecillo|hogaza|bollería|flatbread|masa)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Pan o masa tradicional' };
+  }
+  if (tpl.startsWith('gems_') && (isTypeMatch(entity, GEM_TYPES) || /\b(mineral|gema|gemstone|piedra preciosa|gem|cristal|crystal|cuarzo|quartz)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Mineral o gema' };
+  }
+  if (tpl.startsWith('dances_') && (isTypeMatch(entity, DANCE_TYPES) || /\b(danza|dance|baile|bailes)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Baile o danza' };
+  }
+  if (tpl.startsWith('dogs_') && (isTypeMatch(entity, DOG_BREED_TYPES) || /\b(raza de perro|dog breed)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Raza canina' };
+  }
+  if (tpl.startsWith('cats_') && (isTypeMatch(entity, CAT_BREED_TYPES) || /\b(raza de gato|cat breed)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Raza felina' };
+  }
+  if (tpl.startsWith('inventions_') && (isTypeMatch(entity, INVENTION_TYPES) || /\b(invento|invention|dispositivo|device|máquina|machine|aparato|apparatus|tecnología|technology)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Invento histórico' };
+  }
+  if (tpl.startsWith('flowers_') || tpl.startsWith('trees_')) {
+    if (isTypeMatch(entity, PLANT_TYPES) || /\b(flor|flower|árbol|tree|planta|plant|especie de planta|arbusto|shrub)\b/i.test(desc)) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Planta, flor o árbol' };
+    }
+    return { outcome: 'SKIP' };
+  }
+  if (tpl.startsWith('arch_')) {
+    if (isTypeMatch(entity, LANDMARK_TYPES) || /\b(edificio|building|estilo arquitectónico|architectural|estructura|structure|puente|bridge|torre|tower|catedral|cathedral|templo|temple|palacio|palace)\b/i.test(desc)) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Arquitectura o estructura' };
+    }
+    return { outcome: 'SKIP' };
+  }
+  if (tpl.startsWith('space_missions_')) {
+    if (/\b(misión espacial|space mission|sonda espacial|spacecraft|programa espacial|spaceflight|vuelo espacial|rover|telescopio espacial)\b/i.test(desc)) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Misión o nave espacial' };
+    }
+    return { outcome: 'SKIP' };
+  }
+
   return { outcome: 'SKIP' };
 }
 
@@ -759,6 +903,10 @@ export async function validateOpenAnswerWithWikidata(
   const cached = getCache(cacheKey);
   if (cached) return cached;
 
+  const existingInflight = inflightValidations.get(cacheKey);
+  if (existingInflight) return existingInflight;
+
+  const task = (async (): Promise<RarisimoMatchResult> => {
   try {
     // Search Spanish first, then English (so "Sea lion", "Sonic Frontiers", etc. resolve effortlessly)
     let ids = await searchWikidataEntities(trimmed, 'es');
@@ -868,5 +1016,13 @@ export async function validateOpenAnswerWithWikidata(
       provisionalAllowed: true,
       scoringVersion: RARISIMO_SCORING_VERSION,
     };
+  }
+  })();
+
+  inflightValidations.set(cacheKey, task);
+  try {
+    return await task;
+  } finally {
+    inflightValidations.delete(cacheKey);
   }
 }

@@ -21,6 +21,7 @@ interface RarisimoTypingInputProps {
   validating?: boolean;
   pulseSuccess?: boolean;
   placeholder?: string;
+  accentColor?: string;
 }
 
 export const RarisimoTypingInput: React.FC<RarisimoTypingInputProps> = ({
@@ -31,6 +32,7 @@ export const RarisimoTypingInput: React.FC<RarisimoTypingInputProps> = ({
   validating = false,
   pulseSuccess = false,
   placeholder = 'Escribe tu respuesta rara...',
+  accentColor,
 }) => {
   const [particles, setParticles] = useState<TypingParticle[]>([]);
   const prevLenRef = useRef(value.length);
@@ -45,8 +47,8 @@ export const RarisimoTypingInput: React.FC<RarisimoTypingInputProps> = ({
 
   const spawnParticles = useCallback((charCount: number) => {
     if (reducedMotionRef.current) return;
+    const palette = accentColor ? [accentColor, ...PARTICLE_COLORS] : PARTICLE_COLORS;
     const count = Math.min(3, Math.max(2, Math.floor(Math.random() * 2) + 2));
-    // Anchor gently across input width following approximate typing cursor position
     const anchorPct = Math.min(88, Math.max(10, 8 + charCount * 2.4));
     const nowBatch: TypingParticle[] = [];
 
@@ -57,7 +59,7 @@ export const RarisimoTypingInput: React.FC<RarisimoTypingInputProps> = ({
       const driftY = -(32 + Math.random() * 34);
       const size = 4 + Math.random() * 5;
       const duration = 560 + Math.round(Math.random() * 300);
-      const color = PARTICLE_COLORS[Math.floor(Math.random() * PARTICLE_COLORS.length)];
+      const color = palette[Math.floor(Math.random() * palette.length)];
       nowBatch.push({
         id,
         xPct: Math.max(6, Math.min(94, anchorPct + jitterX)),
@@ -78,11 +80,10 @@ export const RarisimoTypingInput: React.FC<RarisimoTypingInputProps> = ({
     setTimeout(() => {
       setParticles((prev) => prev.filter((p) => !ids.has(p.id)));
     }, 920);
-  }, []);
+  }, [accentColor]);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const nextVal = e.target.value;
-    // Only emit particles when ADDING characters (never on delete/backspace!)
     if (nextVal.length > prevLenRef.current) {
       spawnParticles(nextVal.length);
     }
@@ -101,7 +102,6 @@ export const RarisimoTypingInput: React.FC<RarisimoTypingInputProps> = ({
         pulseSuccess ? 'rarisimo-submit-pulse rounded-2xl' : ''
       }`}
     >
-      {/* Magical upward-floating typing particle layer (above border, never blocks text!) */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-10 left-0 right-20 h-14 overflow-visible"
@@ -136,13 +136,13 @@ export const RarisimoTypingInput: React.FC<RarisimoTypingInputProps> = ({
         value={value}
         onChange={handleChange}
         placeholder={placeholder}
-        className="flex-1 min-w-0 min-h-[50px] sm:min-h-[54px] px-4 rounded-2xl bg-[#0d0622]/90 border-2 border-violet-300/50 focus:border-fuchsia-400 focus:outline-none disabled:opacity-60 text-white placeholder:text-violet-200/45 text-base font-bold backdrop-blur-xl shadow-[0_8px_30px_rgba(0,0,0,0.45),0_0_20px_rgba(168,85,247,0.2)] transition"
+        className="flex-1 min-w-0 min-h-[50px] sm:min-h-[54px] px-4 rounded-2xl bg-[#07091f]/94 border-2 border-indigo-300/45 focus:border-cyan-300 focus:outline-none disabled:opacity-60 text-white placeholder:text-violet-200/45 text-base font-bold sm:backdrop-blur-md shadow-[0_8px_30px_rgba(0,0,0,0.45),0_0_20px_rgba(99,102,241,0.2)] transition"
       />
 
       <button
         type="submit"
         disabled={!value.trim() || disabled || validating}
-        className="min-h-[50px] sm:min-h-[54px] px-4 sm:px-6 rounded-2xl bg-gradient-to-r from-violet-600 via-fuchsia-600 to-amber-500 hover:brightness-110 disabled:opacity-45 text-white font-black text-sm sm:text-base flex items-center justify-center gap-1.5 shadow-[0_8px_28px_rgba(168,85,247,0.45)] transition cursor-pointer shrink-0"
+        className="min-h-[50px] sm:min-h-[54px] px-4 sm:px-6 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-cyan-500 hover:brightness-110 disabled:opacity-45 text-white font-black text-sm sm:text-base flex items-center justify-center gap-1.5 shadow-[0_8px_28px_rgba(99,102,241,0.45)] transition cursor-pointer shrink-0"
       >
         {validating ? (
           <Loader2 className="w-5 h-5 animate-spin" />

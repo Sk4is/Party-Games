@@ -8,13 +8,17 @@ import {
   RARISIMO_COUNTDOWN_SECONDS,
   RARISIMO_DEFAULT_CONFIG,
   RARISIMO_GAME_TYPE,
+  RARISIMO_IMPACT_MS,
   RARISIMO_MAX_PLAYERS,
   RARISIMO_MIN_PLAYERS,
   RARISIMO_TIERS,
   createEmptyRarityHits,
+  getDefaultCometForIndex,
+  sanitizeCometStyle,
   type RarisimoAnswerOption,
   type RarisimoCategoryId,
   type RarisimoClientMessage,
+  type RarisimoCometStyle,
   type RarisimoConfig,
   type RarisimoLeaderboardRow,
   type RarisimoMissingAnswerReport,
@@ -98,6 +102,9 @@ interface InternalRoom {
   correctionLog: RarisimoReviewAuditRecord[];
   revealHistory: Map<number, RarisimoRevealPayload>;
   usedConfigKeys: Set<string>;
+  usedSemanticGroups: Set<string>;
+  recentTemplateIds: string[];
+  recentCategories: RarisimoCategoryId[];
   lastTemplateId: string | null;
   lastCategory: RarisimoCategoryId | null;
   lastReveal: RarisimoRevealPayload | null;
@@ -222,7 +229,7 @@ export class RarisimoServer {
   }
 
   public createRoomDirect(
-    hostPlayer: { id: string; name: string; avatar?: string; color?: string },
+    hostPlayer: { id: string; name: string; avatar?: string; color?: string; comet?: RarisimoCometStyle },
     config?: Partial<RarisimoConfig>,
   ): {
     code: string;
@@ -241,6 +248,7 @@ export class RarisimoServer {
       id: hostId,
       name: sanitizeName(hostPlayer.name),
       avatar: sanitizeAvatar(hostPlayer.avatar || RARISIMO_AVATARS[0]),
+      comet: sanitizeCometStyle(hostPlayer.comet, getDefaultCometForIndex(0)),
       laneIndex: 0,
       score: 0,
       connected: false, // Will flip to true upon WS JOIN_ROOM
@@ -316,6 +324,9 @@ export class RarisimoServer {
       correctionLog: [],
       revealHistory: new Map(),
       usedConfigKeys: new Set(),
+      usedSemanticGroups: new Set(),
+      recentTemplateIds: [],
+      recentCategories: [],
       lastTemplateId: null,
       lastCategory: null,
       lastReveal: null,
@@ -416,6 +427,7 @@ export class RarisimoServer {
         id: p.id,
         name: p.name,
         avatar: p.avatar,
+        comet: { ...p.comet },
         laneIndex: p.laneIndex,
         score: p.score,
         connected: p.connected,
@@ -478,10 +490,15 @@ export class RarisimoServer {
       pendingFeedback,
       reportConfirmation,
       lastReveal:
-        room.phase === 'ROUND_ASCENT' || room.phase === 'ROUND_REVEAL'
+        room.phase === 'ROUND_ASCENT' ||
+        room.phase === 'ROUND_REVEAL' ||
+        room.phase === 'PLANET_IMPACT'
           ? room.lastReveal
           : null,
-      finalLeaderboard: room.phase === 'FINAL_RESULTS' ? room.finalLeaderboard : null,
+      finalLeaderboard:
+        room.phase === 'PLANET_IMPACT' || room.phase === 'FINAL_RESULTS'
+          ? room.finalLeaderboard
+          : null,
       submittedPlayerIds: submittedIds,
       ownValidating: room.validatingPlayerIds.has(playerId),
       awaitingHostAdvance: room.phase === 'ROUND_REVEAL',
@@ -573,6 +590,9 @@ export class RarisimoServer {
       case 'UPDATE_AVATAR':
         this.handleUpdateAvatar(room, player, msg.avatar);
         break;
+      case 'UPDATE_COMET':
+        this.handleUpdateComet(room, player, msg.comet);
+        break;
       case 'UPDATE_CONFIG':
         this.handleUpdateConfig(room, player, ws, msg.config, msg.requestId);
         break;
@@ -605,6 +625,11 @@ export class RarisimoServer {
       case 'SKIP_REVEAL':
         if (player.id === room.hostId && room.phase === 'ROUND_REVEAL') {
           this.advanceAfterReveal(room);
+        }
+        break;
+      case 'SKIP_IMPACT':
+        if (player.id === room.hostId && room.phase === 'PLANET_IMPACT') {
+          this.enterFinalResults(room);
         }
         break;
       case 'NEXT_ROUND':
@@ -659,6 +684,9 @@ export class RarisimoServer {
       existing.lastSeenAt = Date.now();
       if (msg.name) existing.name = sanitizeName(msg.name);
       if (!existing.avatar && msg.avatar) existing.avatar = sanitizeAvatar(msg.avatar);
+      if (!existing.comet && msg.comet) {
+        existing.comet = sanitizeCometStyle(msg.comet, getDefaultCometForIndex(existing.laneIndex));
+      }
       this.socketMeta.set(ws, { roomCode: room.roomCode, playerId: existing.id });
 
       if (existing.id === room.hostId && room.hostTransferTimer) {
@@ -682,11 +710,13 @@ export class RarisimoServer {
     }
 
     const now = Date.now();
+    const laneIndex = assignStableLane(room);
     const newPlayer: InternalPlayer = {
       id: playerId,
       name: sanitizeName(msg.name),
-      avatar: sanitizeAvatar(msg.avatar),
-      laneIndex: assignStableLane(room),
+      avatar: sanitizeAvatar(msg.avatar || RARISIMO_AVATARS[0]),
+      comet: sanitizeCometStyle(msg.comet, getDefaultCometForIndex(laneIndex)),
+      laneIndex,
       score: 0,
       connected: true,
       isHost: room.players.size === 0 || !room.hostId,
@@ -719,6 +749,23 @@ export class RarisimoServer {
     const clean = sanitizeAvatar(rawAvatar);
     if (player.avatar === clean) return;
     player.avatar = clean;
+    this.broadcastState(room);
+  }
+
+  private handleUpdateComet(
+    room: InternalRoom,
+    player: InternalPlayer,
+    rawComet: RarisimoCometStyle,
+  ): void {
+    const clean = sanitizeCometStyle(rawComet, player.comet);
+    if (
+      player.comet.color === clean.color &&
+      player.comet.core === clean.core &&
+      player.comet.trail === clean.trail
+    ) {
+      return;
+    }
+    player.comet = clean;
     this.broadcastState(room);
   }
 
@@ -788,6 +835,9 @@ export class RarisimoServer {
     room.matchId = randomUUID();
     room.round = 0;
     room.usedConfigKeys.clear();
+    room.usedSemanticGroups.clear();
+    room.recentTemplateIds = [];
+    room.recentCategories = [];
     room.lastTemplateId = null;
     room.lastCategory = null;
     room.lastReveal = null;
@@ -826,20 +876,28 @@ export class RarisimoServer {
       categories: room.config.categories,
       familyFriendlyOnly: room.config.familyFriendlyOnly,
       usedConfigKeys: room.usedConfigKeys,
+      usedSemanticGroups: room.usedSemanticGroups,
       lastTemplateId: room.lastTemplateId,
       lastCategory: room.lastCategory,
+      recentTemplateIds: room.recentTemplateIds,
+      recentCategories: room.recentCategories,
     });
 
     if (!nextQuestion) {
-      this.enterFinalResults(room);
+      this.enterPlanetImpact(room);
       return;
     }
 
     room.round += 1;
     room.currentQuestion = nextQuestion;
     room.usedConfigKeys.add(nextQuestion.configKey);
+    if (nextQuestion.semanticGroup) {
+      room.usedSemanticGroups.add(nextQuestion.semanticGroup);
+    }
     room.lastTemplateId = nextQuestion.templateId;
     room.lastCategory = nextQuestion.category;
+    room.recentTemplateIds = [...room.recentTemplateIds.slice(-3), nextQuestion.templateId];
+    room.recentCategories = [...room.recentCategories.slice(-3), nextQuestion.category];
     room.submissions.clear();
     room.provisionalSubmissions.clear();
     room.pendingClarifications.clear();
@@ -1410,6 +1468,7 @@ export class RarisimoServer {
         playerId: p.id,
         playerName: p.name,
         playerAvatar: p.avatar,
+        comet: { ...p.comet },
         laneIndex: p.laneIndex,
         score: p.score,
         previousScore: prevScore,
@@ -1531,6 +1590,7 @@ export class RarisimoServer {
           playerId: p.id,
           playerName: p.name,
           playerAvatar: p.avatar,
+          comet: { ...p.comet },
           rawText: sub.rawText,
           acceptedLabel: sub.answer.label,
           autoCorrected: sub.autoCorrected,
@@ -1552,6 +1612,7 @@ export class RarisimoServer {
           playerId: p.id,
           playerName: p.name,
           playerAvatar: p.avatar,
+          comet: { ...p.comet },
           rawText: prov.rawText,
           acceptedLabel: prov.rawText,
           autoCorrected: false,
@@ -1570,6 +1631,7 @@ export class RarisimoServer {
           playerId: p.id,
           playerName: p.name,
           playerAvatar: p.avatar,
+          comet: { ...p.comet },
           rawText: '',
           acceptedLabel: null,
           autoCorrected: false,
@@ -1682,10 +1744,30 @@ export class RarisimoServer {
     }
 
     if (room.round >= room.config.totalRounds) {
-      this.enterFinalResults(room);
+      this.enterPlanetImpact(room);
     } else {
       this.startNextRound(room);
     }
+  }
+
+  private enterPlanetImpact(room: InternalRoom): void {
+    if (room.phaseTimer) {
+      clearTimeout(room.phaseTimer);
+      room.phaseTimer = null;
+    }
+    const now = Date.now();
+    // Precompute authoritative leaderboard WITHOUT altering scores or standings!
+    room.finalLeaderboard = this.buildLeaderboard(room, new Map());
+    room.phase = 'PLANET_IMPACT';
+    room.phaseStartedAt = now;
+    room.phaseEndsAt = now + RARISIMO_IMPACT_MS;
+    room.advancingRound = false;
+    this.broadcastState(room);
+
+    room.phaseTimer = setTimeout(() => {
+      this.enterFinalResults(room);
+    }, RARISIMO_IMPACT_MS);
+    room.phaseTimer.unref?.();
   }
 
   private enterFinalResults(room: InternalRoom): void {

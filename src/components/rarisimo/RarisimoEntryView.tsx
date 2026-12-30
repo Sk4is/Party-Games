@@ -1,20 +1,21 @@
 import React, { useState } from 'react';
-import { ArrowLeft, Plus, LogIn, HelpCircle, Sparkles, Diamond } from 'lucide-react';
+import { ArrowLeft, Plus, LogIn, HelpCircle, Sparkles, Orbit } from 'lucide-react';
 import {
   RARISIMO_GAME_NAME,
   RARISIMO_TAGLINE,
   RARISIMO_TIERS,
   RARISIMO_TIER_ORDER,
+  type RarisimoCometStyle,
 } from '../../types/rarisimo';
-import { RarisimoEmojiPicker } from './RarisimoEmojiPicker';
+import { RarisimoCometCustomizer } from './RarisimoCometCustomizer';
 
 interface RarisimoEntryViewProps {
   playerName: string;
-  playerAvatar: string;
+  playerComet: RarisimoCometStyle;
   onChangeName: (name: string) => void;
-  onChangeAvatar: (avatar: string) => void;
-  onCreateRoom: (name: string, avatar: string) => void;
-  onJoinRoom: (code: string, name: string, avatar: string) => void;
+  onChangeComet: (comet: RarisimoCometStyle) => void;
+  onCreateRoom: (name: string, comet: RarisimoCometStyle) => void;
+  onJoinRoom: (code: string, name: string, comet: RarisimoCometStyle) => void;
   onBackToMenu: () => void;
   onOpenInfo: () => void;
   busy: boolean;
@@ -24,9 +25,9 @@ interface RarisimoEntryViewProps {
 
 export const RarisimoEntryView: React.FC<RarisimoEntryViewProps> = ({
   playerName,
-  playerAvatar,
+  playerComet,
   onChangeName,
-  onChangeAvatar,
+  onChangeComet,
   onCreateRoom,
   onJoinRoom,
   onBackToMenu,
@@ -40,12 +41,12 @@ export const RarisimoEntryView: React.FC<RarisimoEntryViewProps> = ({
 
   const handleSubmitCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    onCreateRoom(playerName.trim() || 'Anfitrión', playerAvatar);
+    onCreateRoom(playerName.trim() || 'Anfitrión', playerComet);
   };
 
   const handleSubmitJoin = (e: React.FormEvent) => {
     e.preventDefault();
-    onJoinRoom(joinCode, playerName.trim() || 'Jugador', playerAvatar);
+    onJoinRoom(joinCode, playerName.trim() || 'Jugador', playerComet);
   };
 
   return (
@@ -63,47 +64,43 @@ export const RarisimoEntryView: React.FC<RarisimoEntryViewProps> = ({
         <button
           type="button"
           onClick={onOpenInfo}
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-400/35 text-violet-100 text-sm font-semibold transition cursor-pointer"
+          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-500/18 hover:bg-indigo-500/28 border border-violet-300/30 text-violet-100 text-sm font-semibold transition cursor-pointer"
         >
-          <HelpCircle className="w-4 h-4 text-fuchsia-300" /> Reglas y rareza
+          <HelpCircle className="w-4 h-4 text-cyan-300" /> Reglas y rareza
         </button>
       </header>
 
       <main className="flex-1 flex flex-col items-center justify-center px-4 pb-10 pt-2 max-w-4xl mx-auto w-full">
         {/* Hero brand */}
-        <div className="text-center mb-7">
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-violet-500/15 border border-violet-400/35 text-violet-200 text-xs font-bold tracking-wider uppercase mb-4">
-            <Diamond className="w-3.5 h-3.5 text-fuchsia-300" /> 1–10 jugadores · Solitario o grupo
-          </div>
-          <h1 className="font-display text-5xl sm:text-7xl tracking-wider bg-gradient-to-r from-white via-violet-200 to-fuchsia-300 bg-clip-text text-transparent drop-shadow-[0_0_32px_rgba(168,85,247,0.55)]">
+        <div className="text-center mb-6">
+          <p className="inline-flex items-center gap-2 text-cyan-200/85 text-xs font-bold tracking-[0.2em] uppercase mb-3">
+            <Orbit className="w-3.5 h-3.5 text-amber-300" /> Carrera cósmica · 1–10 jugadores
+          </p>
+          <h1 className="font-display text-5xl sm:text-7xl tracking-wider bg-gradient-to-r from-white via-cyan-100 to-violet-300 bg-clip-text text-transparent drop-shadow-[0_0_32px_rgba(129,140,248,0.55)]">
             {RARISIMO_GAME_NAME}
           </h1>
-          <p className="mt-2.5 text-base sm:text-xl text-violet-200/90 font-medium">
+          <p className="mt-2 text-base sm:text-xl text-violet-100/85 font-medium">
             {RARISIMO_TAGLINE}
           </p>
         </div>
 
-        {/* Rarity strip */}
-        <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 mb-7 max-w-2xl">
+        {/* Clean rarity legend */}
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 mb-6 max-w-2xl text-[10px] sm:text-xs font-black tracking-wide tabular-nums">
           {RARISIMO_TIER_ORDER.map((id) => {
             const t = RARISIMO_TIERS[id];
             return (
-              <span
-                key={id}
-                className="px-2.5 py-1 rounded-lg border border-white/10 text-[10px] sm:text-xs font-black tracking-wide tabular-nums"
-                style={{ background: t.badgeBg, color: t.color }}
-              >
-                {t.label} · {t.points}
+              <span key={id} style={{ color: t.color }} className="opacity-95">
+                {t.label} +{t.points}m
               </span>
             );
           })}
         </div>
 
         {/* Entry Card */}
-        <div className="w-full max-w-md rounded-3xl border border-violet-400/35 bg-[#120826]/85 backdrop-blur-xl shadow-[0_24px_70px_rgba(0,0,0,0.65),0_0_45px_rgba(139,92,246,0.2)] p-5 sm:p-7 space-y-5">
+        <div className="w-full max-w-lg rounded-3xl border border-violet-300/25 bg-[#090b24]/82 backdrop-blur-xl shadow-[0_24px_70px_rgba(0,0,0,0.68),0_0_45px_rgba(99,102,241,0.2)] p-5 sm:p-7 space-y-5">
           {/* Player identity */}
           <div className="space-y-3">
-            <label className="block text-xs font-bold uppercase tracking-wider text-violet-300">
+            <label className="block text-xs font-bold uppercase tracking-wider text-violet-200/80">
               Tu nombre
             </label>
             <input
@@ -112,17 +109,15 @@ export const RarisimoEntryView: React.FC<RarisimoEntryViewProps> = ({
               value={playerName}
               onChange={(e) => onChangeName(e.target.value)}
               placeholder="Escribe tu apodo..."
-              className="w-full min-h-[48px] px-4 rounded-2xl bg-[#090314] border border-violet-400/30 focus:border-fuchsia-400 focus:outline-none text-white placeholder:text-violet-300/40 font-semibold text-base"
+              className="w-full min-h-[48px] px-4 rounded-2xl bg-[#050718] border border-violet-300/25 focus:border-cyan-300 focus:outline-none text-white placeholder:text-violet-300/40 font-semibold text-base"
             />
 
-            <div className="pt-1">
-              <RarisimoEmojiPicker
-                selected={playerAvatar}
-                playerName={playerName}
-                onSelect={onChangeAvatar}
-                compact
-              />
-            </div>
+            <RarisimoCometCustomizer
+              value={playerComet}
+              onChange={onChangeComet}
+              playerName={playerName}
+              compact
+            />
           </div>
 
           {/* Mode tabs */}
@@ -132,7 +127,7 @@ export const RarisimoEntryView: React.FC<RarisimoEntryViewProps> = ({
               onClick={() => setMode('create')}
               className={`min-h-[42px] rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 mode === 'create'
-                  ? 'bg-violet-600 text-white shadow-lg shadow-violet-600/35'
+                  ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-600/35'
                   : 'text-violet-200/75 hover:text-white'
               }`}
             >
@@ -143,7 +138,7 @@ export const RarisimoEntryView: React.FC<RarisimoEntryViewProps> = ({
               onClick={() => setMode('join')}
               className={`min-h-[42px] rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 mode === 'join'
-                  ? 'bg-fuchsia-600 text-white shadow-lg shadow-fuchsia-600/35'
+                  ? 'bg-violet-600 text-white shadow-lg shadow-violet-600/35'
                   : 'text-violet-200/75 hover:text-white'
               }`}
             >
@@ -160,12 +155,12 @@ export const RarisimoEntryView: React.FC<RarisimoEntryViewProps> = ({
           {mode === 'create' ? (
             <form onSubmit={handleSubmitCreate} className="space-y-3">
               <p className="text-xs text-violet-200/75 leading-relaxed">
-                Crea una sala privada para jugar en solitario o comparte el código de 5 letras con hasta 9 amigos.
+                Lanza una carrera en solitario o comparte el código con hasta 9 pilotos más hacia el planeta destino.
               </p>
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full min-h-[52px] rounded-2xl bg-gradient-to-r from-violet-600 via-purple-600 to-fuchsia-600 hover:from-violet-500 hover:to-fuchsia-500 disabled:opacity-50 text-white font-extrabold text-base tracking-wide shadow-[0_10px_30px_rgba(168,85,247,0.45)] flex items-center justify-center gap-2 transition cursor-pointer"
+                className="w-full min-h-[52px] rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-cyan-500 hover:brightness-110 disabled:opacity-50 text-white font-extrabold text-base tracking-wide shadow-[0_10px_30px_rgba(99,102,241,0.45)] flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 <Sparkles className="w-5 h-5" />
                 {busy ? 'Creando sala...' : 'Crear sala ahora'}
@@ -174,7 +169,7 @@ export const RarisimoEntryView: React.FC<RarisimoEntryViewProps> = ({
           ) : (
             <form onSubmit={handleSubmitJoin} className="space-y-3">
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-violet-300 mb-1.5">
+                <label className="block text-xs font-bold uppercase tracking-wider text-violet-200/80 mb-1.5">
                   Código de sala
                 </label>
                 <input
@@ -183,13 +178,13 @@ export const RarisimoEntryView: React.FC<RarisimoEntryViewProps> = ({
                   value={joinCode}
                   onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
                   placeholder="EJ: K7M2P"
-                  className="w-full min-h-[52px] px-4 rounded-2xl bg-[#090314] border border-fuchsia-400/35 focus:border-fuchsia-300 focus:outline-none text-white placeholder:text-violet-300/35 font-mono text-2xl font-black tracking-[0.28em] text-center uppercase"
+                  className="w-full min-h-[52px] px-4 rounded-2xl bg-[#050718] border border-cyan-300/30 focus:border-cyan-300 focus:outline-none text-white placeholder:text-violet-300/35 font-mono text-2xl font-black tracking-[0.28em] text-center uppercase"
                 />
               </div>
               <button
                 type="submit"
                 disabled={busy || joinCode.length < 4}
-                className="w-full min-h-[52px] rounded-2xl bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:from-fuchsia-500 hover:to-pink-500 disabled:opacity-50 text-white font-extrabold text-base tracking-wide shadow-[0_10px_30px_rgba(236,72,153,0.4)] flex items-center justify-center gap-2 transition cursor-pointer"
+                className="w-full min-h-[52px] rounded-2xl bg-gradient-to-r from-violet-600 to-fuchsia-600 hover:brightness-110 disabled:opacity-50 text-white font-extrabold text-base tracking-wide shadow-[0_10px_30px_rgba(168,85,247,0.4)] flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 <LogIn className="w-5 h-5" />
                 {busy ? 'Entrando...' : 'Entrar a la sala'}

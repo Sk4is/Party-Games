@@ -152,7 +152,11 @@ export const GEO_COUNTRIES: GeoCountryEntry[] = [
   { id: 'sr', label: 'Surinam', aliases: ['Suriname'], continent: 'america', subregion: 'sudamerica', baseFamiliarity: 6, familyFriendly: true },
   { id: 'tt', label: 'Trinidad y Tobago', aliases: ['Trinidad'], continent: 'america', subregion: 'centroamerica-caribe', island: true, baseFamiliarity: 4, familyFriendly: true },
   { id: 'lc', label: 'Santa Lucía', aliases: ['Santa Lucia'], continent: 'america', subregion: 'centroamerica-caribe', island: true, baseFamiliarity: 5, familyFriendly: true },
-  { id: 'ag', label: 'Antigua y Barbuda', aliases: [], continent: 'america', subregion: 'centroamerica-caribe', island: true, baseFamiliarity: 6, familyFriendly: true },
+  { id: 'ag', label: 'Antigua y Barbuda', aliases: [], continent: 'america', subregion: 'centroamerica-caribe', island: true, baseFamiliarity: 5, familyFriendly: true },
+  { id: 'kn', label: 'San Cristóbal y Nieves', aliases: ['San Cristobal y Nieves', 'Saint Kitts and Nevis', 'San Kitts y Nevis'], continent: 'america', subregion: 'centroamerica-caribe', island: true, baseFamiliarity: 5, familyFriendly: true },
+  { id: 'gd', label: 'Granada', aliases: ['Grenada'], continent: 'america', subregion: 'centroamerica-caribe', island: true, baseFamiliarity: 5, familyFriendly: true },
+  { id: 'dm', label: 'Dominica', aliases: [], continent: 'america', subregion: 'centroamerica-caribe', island: true, baseFamiliarity: 5, familyFriendly: true },
+  { id: 'vc', label: 'San Vicente y las Granadinas', aliases: ['San Vicente', 'Saint Vincent and the Grenadines'], continent: 'america', subregion: 'centroamerica-caribe', island: true, baseFamiliarity: 6, familyFriendly: true },
 
   // ASIA
   { id: 'jp', label: 'Japón', aliases: ['Japon', 'Nipón'], continent: 'asia', island: true, baseFamiliarity: 1, familyFriendly: true },

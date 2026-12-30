@@ -307,5 +307,128 @@ export function deriveQuestionConstraints(
     return base;
   }
 
+  // ---- RARÍSIMO 6.0 expanded categories ----
+  if (tpl.startsWith('prof_')) {
+    base.entityType = 'profesión u oficio real';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('veh_')) {
+    base.entityType = 'vehículo o medio de transporte real';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('tools_')) {
+    base.entityType = 'herramienta manual o eléctrica real';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('insects_')) {
+    base.entityType = 'insecto o artrópodo real';
+    base.animalClass = 'invertebrado';
+    base.requiredAttributes.push('insecto o artrópodo real');
+    return base;
+  }
+  if (tpl.startsWith('desserts_')) {
+    base.entityType = 'postre, dulce o repostería tradicional o internacional';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('constellations_')) {
+    base.entityType = 'constelación astronómica oficial';
+    base.acceptsOpenEntities = true;
+    base.requiredAttributes.push('constelación reconocida por la astronomía');
+    return base;
+  }
+  if (tpl.startsWith('dinosaurs_')) {
+    base.entityType = 'dinosaurio o género extinto real';
+    base.requiredAttributes.push('dinosaurio real reconocido por la paleontología');
+    return base;
+  }
+  if (tpl.startsWith('clothing_')) {
+    base.entityType = 'prenda de vestir, calzado o accesorio de ropa';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('board_games_')) {
+    base.entityType = 'juego de mesa clásico o moderno';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('spices_')) {
+    base.entityType = 'especia, condimento o hierba aromática culinaria';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('weather_')) {
+    base.entityType = 'fenómeno meteorológico o climático real';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+
+  // ---- RARÍSIMO 7.0 expanded categories ----
+  if (tpl.startsWith('drinks_')) {
+    base.entityType = 'bebida, infusión o refresco real';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('cheeses_')) {
+    base.entityType = 'queso real o variedad quesera tradicional';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('breads_')) {
+    base.entityType = 'pan o masa tradicional de panadería';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('dogs_')) {
+    base.entityType = 'raza de perro reconocida';
+    base.animalClass = 'mamifero';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('cats_')) {
+    base.entityType = 'raza de gato reconocida';
+    base.animalClass = 'mamifero';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('gems_')) {
+    base.entityType = 'gema, mineral o piedra preciosa real';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('dances_')) {
+    base.entityType = 'baile o danza real';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('inventions_')) {
+    base.entityType = 'invento o descubrimiento técnico histórico';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('flowers_')) {
+    base.entityType = 'flor real';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('trees_')) {
+    base.entityType = 'árbol real';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('space_missions_')) {
+    base.entityType = 'misión espacial, sonda o telescopio real';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl.startsWith('arch_')) {
+    base.entityType = 'estilo arquitectónico reconocido';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+
   return base;
 }

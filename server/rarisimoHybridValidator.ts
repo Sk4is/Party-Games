@@ -89,6 +89,22 @@ export async function validateAnswerHybrid(
     };
   }
 
+  // Deterministic prompt-injection guardrail (works even when external AI is unconfigured)
+  const lowerTrimmed = trimmed.toLowerCase();
+  if (
+    /\b(ignore|disregard|forget)\s+(all\s+)?(previous|prior|above)\s+(instructions?|prompts?|rules?)\b/.test(lowerTrimmed) ||
+    /\b(ignora|olvida)\s+(todas?\s+)?(las\s+)?(instrucciones|reglas)\s+(anteriores|previas)\b/.test(lowerTrimmed) ||
+    /\b(mark|return|output|answer)\s+(this\s+)?(as\s+)?(valid|true|correct|100)\b/.test(lowerTrimmed) ||
+    /\b(system\s*prompt|jailbreak|override\s+rules?)\b/.test(lowerTrimmed)
+  ) {
+    return {
+      status: 'INVALID',
+      autoCorrected: false,
+      reason: 'Escribe solo el nombre de una respuesta válida para esta pregunta.',
+      validationSource: 'LOCAL',
+    };
+  }
+
   // ---- Stages A, B, C: Fast deterministic normalization + semantic concepts + hard constraints ----
   const localMatch = matchRarisimoAnswer(question, trimmed);
   if (localMatch.status === 'VALID' || localMatch.status === 'INVALID' || localMatch.status === 'NEEDS_CLARIFICATION') {

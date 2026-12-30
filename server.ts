@@ -376,6 +376,7 @@ app.post('/api/rooms/create', (req, res) => {
       name: (hostPlayer.name || 'Jugador').trim(),
       avatar: hostPlayer.avatar || '🦊',
       color: hostPlayer.color || '#f59e0b',
+      comet: hostPlayer.comet,
       moleCustomization: hostPlayer.moleCustomization || config?.moleCustomization,
     };
 

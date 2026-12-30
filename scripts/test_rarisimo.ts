@@ -22,10 +22,14 @@ import { RarisimoServer } from '../server/rarisimoGameServer';
 import { validateOpenAnswerWithWikidata } from '../server/rarisimoWikidataValidator';
 import { interpretUnverifiedAnswerWithAI } from '../server/rarisimoAiValidator';
 import {
-  computeStableLaneXPct,
-  computeTowerMaxMeters,
-  computeWorldY,
-} from '../src/components/rarisimo/rarisimoTowerMath';
+  COSMIC_REGIONS,
+  computePlanetScale,
+  computeRaceMaxMeters,
+  computeStableLaneYPct,
+  computeWorldLength,
+  computeWorldX,
+  interpolateCosmicPalette,
+} from '../src/components/rarisimo/rarisimoSpaceMath';
 
 class TestClient {
   public ws: WebSocket;
@@ -290,14 +294,19 @@ async function runTests() {
 
     await c1.waitForState((s) => s.players.length === 2, 4000, '2 players in lobby');
 
-    // RARÍSIMO 3.0: UPDATE_AVATAR broadcasts chosen emoji to other players and survives reconnect
-    c2.send({ type: 'UPDATE_AVATAR', avatar: '🐉' });
-    const avatarSynced = await c1.waitForState(
-      (s) => s.players.find((p) => p.id === 'p2')?.avatar === '🐉',
+    // RARÍSIMO 6.0: UPDATE_COMET broadcasts custom comet style and allows shared styles across players
+    const sharedCustomComet = { color: '#22d3ee', core: 'plasma-core' as const, trail: 'electric' as const };
+    c1.send({ type: 'UPDATE_COMET', comet: sharedCustomComet });
+    c2.send({ type: 'UPDATE_COMET', comet: sharedCustomComet });
+    const cometSynced = await c1.waitForState(
+      (s) =>
+        s.players.find((p) => p.id === 'p1')?.comet?.core === 'plasma-core' &&
+        s.players.find((p) => p.id === 'p2')?.comet?.color === '#22d3ee' &&
+        s.players.find((p) => p.id === 'p2')?.comet?.trail === 'electric',
       3000,
-      'p2 avatar updated',
+      'p1 and p2 custom comets updated',
     );
-    assert.equal(avatarSynced.players.find((p) => p.id === 'p2')?.avatar, '🐉');
+    assert.deepEqual(cometSynced.players.find((p) => p.id === 'p2')?.comet, sharedCustomComet);
 
     // Configure 2 rounds, 15s timer, attempt restricting to only geography -> server MUST force all 15 categories!
     c1.send({
@@ -380,20 +389,31 @@ async function runTests() {
     assert.equal(e2?.points, sharedAnswer.points, 'P2 must ALSO receive FULL rarity points (NO duplicate cancellation!)');
     assert.equal(e1?.sameAnswerCount, 2);
 
-    // Reconnection test: disconnect c2, reconnect, verify score AND custom emoji preserved
+    // Reconnection test: disconnect c2, reconnect with a different fallback comet, verify score AND custom comet preserved
     const scoreBeforeDrop = e2!.newTotalScore;
     c2.close();
     await new Promise((r) => setTimeout(r, 100));
     const c2b = new TestClient(wsUrl);
     await c2b.open();
-    c2b.send({ type: 'JOIN_ROOM', roomCode: code, playerId: 'p2', name: 'Luis', avatar: '💎' });
+    c2b.send({
+      type: 'JOIN_ROOM',
+      roomCode: code,
+      playerId: 'p2',
+      name: 'Luis',
+      avatar: 'COMET',
+      comet: { color: '#ef4444', core: 'fireball', trail: 'fire' },
+    });
     const reconnectedState = await c2b.waitForState(
       (s) => s.players.find((p) => p.id === 'p2')?.connected === true,
       3000,
       'p2 reconnected',
     );
     assert.equal(reconnectedState.players.find((p) => p.id === 'p2')?.score, scoreBeforeDrop);
-    assert.equal(reconnectedState.players.find((p) => p.id === 'p2')?.avatar, '🐉', 'Custom emoji must persist across reconnect');
+    assert.deepEqual(
+      reconnectedState.players.find((p) => p.id === 'p2')?.comet,
+      sharedCustomComet,
+      'Custom comet must persist across reconnect without being overwritten',
+    );
 
     // Skip reveal -> Round 2 -> hit the 100-pt RARÍSIMO answer -> Final Results
     c1.send({ type: 'SKIP_REVEAL' });
@@ -431,6 +451,20 @@ async function runTests() {
     assert.equal(r2Board.find((r) => r.playerId === 'p2')!.laneIndex, initialLaneP2, 'P2 laneIndex must never shift on falling behind');
 
     c1.send({ type: 'SKIP_REVEAL' });
+    const impactState = await c1.waitForState((s) => s.phase === 'PLANET_IMPACT', 4000, 'planet impact');
+    assert.equal(impactState.finalLeaderboard?.[0].playerId, 'p1', 'finalLeaderboard must be precomputed during PLANET_IMPACT');
+    assert.equal(impactState.finalLeaderboard?.[0].score, sharedAnswer.points + 100, 'PLANET_IMPACT must never alter scores');
+    assert.ok(impactState.phaseEndsAt > Date.now(), 'PLANET_IMPACT must have a synchronized auto-advance deadline');
+
+    // Non-host SKIP_IMPACT must be ignored
+    c2b.send({ type: 'SKIP_IMPACT' });
+    await new Promise((r) => setTimeout(r, 250));
+    const latestAfterNonHostSkip = [...c1.messages].reverse().find((m) => m.type === 'ROOM_STATE');
+    assert.ok(latestAfterNonHostSkip && latestAfterNonHostSkip.type === 'ROOM_STATE');
+    assert.equal(latestAfterNonHostSkip.state.phase, 'PLANET_IMPACT', 'Non-host must NOT skip PLANET_IMPACT');
+
+    // Host SKIP_IMPACT advances straight to FINAL_RESULTS
+    c1.send({ type: 'SKIP_IMPACT' });
     const finalState = await c1.waitForState((s) => s.phase === 'FINAL_RESULTS', 4000, 'final results');
     assert.equal(finalState.finalLeaderboard?.[0].playerId, 'p1');
     assert.equal(finalState.finalLeaderboard?.[0].score, sharedAnswer.points + 100);
@@ -446,13 +480,13 @@ async function runTests() {
 
     c1.close();
     c2b.close();
-    console.log('✓ Test 4: Flujo WS completo (seguridad, coincidencias con puntos completos, reporte, reconexión, 100 pts, podio y revancha)');
+    console.log('✓ Test 4: Flujo WS completo (seguridad, cometas personalizados, coincidencias con puntos completos, reporte, reconexión, 100 m, PLANET_IMPACT, podio y revancha)');
 
     // 5. Solo Mode (1 player) full lifecycle test
-    const soloRoom = rarisimoServer.createRoomDirect({ id: 'solo1', name: 'Explorador', avatar: '🚀' });
+    const soloRoom = rarisimoServer.createRoomDirect({ id: 'solo1', name: 'Explorador', avatar: 'COMET' });
     const cSolo = new TestClient(wsUrl);
     await cSolo.open();
-    cSolo.send({ type: 'JOIN_ROOM', roomCode: soloRoom.code, playerId: 'solo1', name: 'Explorador', avatar: '🚀' });
+    cSolo.send({ type: 'JOIN_ROOM', roomCode: soloRoom.code, playerId: 'solo1', name: 'Explorador', avatar: 'COMET' });
     await cSolo.waitForState((s) => s.players.length === 1, 3000, 'solo lobby');
     cSolo.send({ type: 'UPDATE_CONFIG', config: { totalRounds: 1, timerSeconds: 15, categories: ['geografia'] } });
     await cSolo.waitForState((s) => s.config.totalRounds === 1, 3000, 'solo config');
@@ -464,12 +498,15 @@ async function runTests() {
     assert.equal(soloReveal.lastReveal?.isSoloMode, true);
     assert.equal(soloReveal.lastReveal?.leaderboard.length, 1);
     cSolo.send({ type: 'SKIP_REVEAL' });
+    const soloImpact = await cSolo.waitForState((s) => s.phase === 'PLANET_IMPACT', 4000, 'solo planet impact');
+    assert.equal(soloImpact.finalLeaderboard?.length, 1);
+    cSolo.send({ type: 'SKIP_IMPACT' });
     const soloFinal = await cSolo.waitForState((s) => s.phase === 'FINAL_RESULTS', 4000, 'solo final');
     assert.equal(soloFinal.finalLeaderboard?.length, 1);
     cSolo.send({ type: 'PLAY_AGAIN' });
     await cSolo.waitForState((s) => s.phase === 'COUNTDOWN' && s.round === 1, 4000, 'solo rematch');
     cSolo.close();
-    console.log('✓ Test 5: Modo solitario (1 jugador) completo con inicio, revelación, resultado final y revancha');
+    console.log('✓ Test 5: Modo solitario (1 jugador) completo con inicio, revelación, impacto planetario, resultado final y revancha');
 
     // 6. 5-player overtake / leader-change test
     const room5 = rarisimoServer.createRoomDirect({ id: 'o0', name: 'P0', avatar: '⚡' });
@@ -704,23 +741,26 @@ async function runTests() {
       assert.equal(m.status, 'VALID', `Expected videogame "${title}" to be VALID in vg_any:all, got ${m.status}`);
     }
 
-    // Stable horizontal lanes across 10 players with >= 8.5% spacing
-    assert.equal(computeStableLaneXPct(0, true), 50, 'Solo mode must sit centered at 50%');
-    const xs = Array.from({ length: 10 }, (_, i) => computeStableLaneXPct(i, false)).sort((a, b) => a - b);
-    assert.equal(new Set(xs).size, 10, 'All 10 lane X positions must be unique');
-    for (let i = 1; i < xs.length; i++) {
-      assert.ok(xs[i] - xs[i - 1] >= 8.5, `Lane gap too narrow between ${xs[i - 1]} and ${xs[i]}`);
+    // Stable vertical lanes across 10 horizontal flight tracks with >= 8.5% spacing
+    assert.equal(computeStableLaneYPct(0, true), 50, 'Solo mode must sit centered at 50%');
+    const ys = Array.from({ length: 10 }, (_, i) => computeStableLaneYPct(i, false, 10)).sort((a, b) => a - b);
+    assert.equal(new Set(ys).size, 10, 'All 10 lane Y positions must be unique');
+    for (let i = 1; i < ys.length; i++) {
+      assert.ok(ys[i] - ys[i - 1] >= 8.5, `Lane gap too narrow between ${ys[i - 1]} and ${ys[i]}`);
     }
 
-    // Pure monotonic Y mapping & zero wobble on equal meters
-    const max5 = computeTowerMaxMeters(5, 0, false);
-    const max10 = computeTowerMaxMeters(10, 0, false);
-    const max20 = computeTowerMaxMeters(20, 0, false);
-    assert.ok(max5 < max10 && max10 < max20, `Adaptive tower scale must grow with rounds (${max5}, ${max10}, ${max20})`);
-    const maxExpanded = computeTowerMaxMeters(5, 650, false);
-    assert.ok(maxExpanded > 650, 'Tower scale must auto-expand when player exceeds visual cap');
-    assert.ok(computeWorldY(0, max10) > computeWorldY(100, max10), 'Higher meters must produce smaller Y (higher altitude)');
-    assert.equal(computeWorldY(80, max10), computeWorldY(80, max10), 'Equal meters must produce identical Y');
+    // Pure monotonic X mapping & zero wobble on equal meters
+    const max5 = computeRaceMaxMeters(5, 0);
+    const max10 = computeRaceMaxMeters(10, 0);
+    const max20 = computeRaceMaxMeters(20, 0);
+    assert.ok(max5 < max10 && max10 < max20, `Adaptive race scale must grow with rounds (${max5}, ${max10}, ${max20})`);
+    const maxExpanded = computeRaceMaxMeters(5, 650);
+    assert.ok(maxExpanded > 650, 'Race scale must auto-expand when player exceeds visual cap');
+    const desktopLen = computeWorldLength(false);
+    const mobileLen = computeWorldLength(true);
+    assert.ok(desktopLen > mobileLen, 'Desktop world length should exceed mobile world length');
+    assert.ok(computeWorldX(100, max10, desktopLen) > computeWorldX(0, max10, desktopLen), 'Higher meters must produce larger X');
+    assert.equal(computeWorldX(80, max10, desktopLen), computeWorldX(80, max10, desktopLen), 'Equal meters must produce identical X');
 
     // No technical jargon in coverageNote across all generated questions
     for (const q of all) {
@@ -775,25 +815,169 @@ async function runTests() {
     assert.equal(matchRarisimoAnswer(spainAll, 'Palencia').status, 'VALID');
     assert.equal(matchRarisimoAnswer(marine, 'Sea lion').status, 'VALID');
 
-    // Responsive tower height scaling (desktop 4080 vs mobile 2100) with invariant lane X%
-    for (const h of [4080, 2100]) {
-      const y0 = computeWorldY(0, max10, h);
-      const yMid = computeWorldY(max10 / 2, max10, h);
-      const yTop = computeWorldY(max10, max10, h);
-      assert.ok(y0 > yMid && yMid > yTop, `computeWorldY must decrease monotonically for height ${h}`);
-      assert.equal(computeWorldY(120, max10, h), computeWorldY(120, max10, h));
+    // Responsive horizontal cosmic race scaling (desktop 4200 vs mobile 3000) with invariant lane Y%
+    for (const len of [desktopLen, mobileLen]) {
+      const x0 = computeWorldX(0, max10, len);
+      const xMid = computeWorldX(max10 / 2, max10, len);
+      const xEnd = computeWorldX(max10, max10, len);
+      assert.ok(x0 < xMid && xMid < xEnd, `computeWorldX must increase monotonically for length ${len}`);
+      assert.equal(computeWorldX(120, max10, len), computeWorldX(120, max10, len));
     }
-    assert.equal(computeWorldY(0, max10, 4080) > computeWorldY(0, max10, 2100), true, 'Desktop base Y must exceed mobile base Y');
-    assert.equal(computeStableLaneXPct(3, false), computeStableLaneXPct(3, false));
+    assert.ok(computeWorldX(max10, max10, desktopLen) > computeWorldX(max10, max10, mobileLen), 'Desktop finish X must exceed mobile finish X');
+    assert.equal(computeStableLaneYPct(3, false, 10), computeStableLaneYPct(3, false, 10));
+    assert.ok(computePlanetScale(1) > computePlanetScale(0.5) && computePlanetScale(0.5) > computePlanetScale(0), 'Destination planet must grow with progress');
     console.log(
-      '✓ Test 13: RARÍSIMO 5.0 (Nikola Tesla 1856–1943 rechazado en Antigüedad/aceptado en ciencia moderna, Hastings 1066 Edad Media, Kirby/Palencia/Sea lion, escala vertical 4080/2100)',
+      '✓ Test 13: RARÍSIMO 5.0 (Nikola Tesla 1856–1943 rechazado en Antigüedad/aceptado en ciencia moderna, Hastings 1066 Edad Media, Kirby/Palencia/Sea lion, escala horizontal 4200/3000)',
+    );
+
+    // 14. RARÍSIMO 6.0: Cosmic regions, expanded catalog & templates, semantic non-repetition, kitchen objects
+    assert.equal(COSMIC_REGIONS.length, 6, `Expected 6 cosmic regions, got ${COSMIC_REGIONS.length}`);
+    for (const pct of [0, 0.25, 0.5, 0.75, 1]) {
+      const pal = interpolateCosmicPalette(pct);
+      assert.ok(pal.bgTop.startsWith('rgb(') && pal.nebulaA.startsWith('rgba(') && pal.regionLabel.length > 0);
+    }
+
+    assert.ok(QUESTION_TEMPLATES.length >= 65, `Expected >=65 templates in 6.0, got ${QUESTION_TEMPLATES.length}`);
+    assert.ok(all.length >= 245, `Expected >=245 validated configs in 6.0, got ${all.length}`);
+
+    const newPrefixes = [
+      'prof_',
+      'veh_',
+      'tools_',
+      'insects_',
+      'desserts_',
+      'constellations_',
+      'dinosaurs_',
+      'clothing_',
+      'board_games_',
+      'spices_',
+      'weather_',
+    ];
+    for (const prefix of newPrefixes) {
+      assert.ok(
+        all.some((q) => q.configKey.startsWith(prefix)),
+        `Expected at least one generated question for new 6.0 dataset prefix "${prefix}"`,
+      );
+    }
+
+    for (const q of all) {
+      assert.ok(q.semanticGroup && q.semanticGroup.length > 0, `Missing semanticGroup on ${q.configKey}`);
+    }
+
+    // Semantic non-repetition over a 15-round match
+    const usedKeys15 = new Set<string>();
+    const usedGroups15 = new Set<string>();
+    const recentTplIds: string[] = [];
+    const recentCats: (typeof RARISIMO_CATEGORIES)[number]['id'][] = [];
+    let repeatedGroups = 0;
+    for (let i = 0; i < 15; i++) {
+      const picked = pickNextRarisimoQuestion({
+        categories: RARISIMO_CATEGORIES.map((c) => c.id),
+        familyFriendlyOnly: true,
+        usedConfigKeys: usedKeys15,
+        usedSemanticGroups: usedGroups15,
+        recentTemplateIds: recentTplIds,
+        recentCategories: recentCats,
+        lastTemplateId: recentTplIds[recentTplIds.length - 1] ?? null,
+        lastCategory: recentCats[recentCats.length - 1] ?? null,
+      });
+      assert.ok(picked, `Failed to pick question for round ${i + 1}`);
+      if (picked.semanticGroup && usedGroups15.has(picked.semanticGroup)) repeatedGroups++;
+      usedKeys15.add(picked.configKey);
+      if (picked.semanticGroup) usedGroups15.add(picked.semanticGroup);
+      recentTplIds.push(picked.templateId);
+      recentCats.push(picked.category);
+    }
+    assert.equal(repeatedGroups, 0, `Expected 0 repeated semanticGroups over 15 rounds, got ${repeatedGroups}`);
+
+    // Kitchen objects expansion
+    const kitchenQ = all.find((q) => q.configKey === 'gen_object_property:cocina');
+    assert.ok(kitchenQ, 'Missing gen_object_property:cocina');
+    for (const obj of ['Olla exprés', 'Thermomix', 'Cafetera italiana', 'Wok']) {
+      const res = matchRarisimoAnswer(kitchenQ, obj);
+      assert.equal(res.status, 'VALID', `Expected kitchen object "${obj}" to be VALID, got ${res.status}`);
+    }
+
+    console.log(
+      `✓ Test 14: RARÍSIMO 6.0 (6 regiones cósmicas, ${QUESTION_TEMPLATES.length} plantillas, ${all.length} configs, 11 nuevos datasets, 0 repeticiones semánticas en 15 rondas, objetos de cocina ampliados)`,
+    );
+
+    // 15. RARÍSIMO 7.0: Expanded catalog (>=90 templates, >=260 configs), false-rejection fixes, open constellations
+    assert.ok(QUESTION_TEMPLATES.length >= 90, `Expected >=90 templates in 7.0, got ${QUESTION_TEMPLATES.length}`);
+    assert.ok(all.length >= 260, `Expected >=260 validated configs in 7.0, got ${all.length}`);
+
+    const prefixes7 = [
+      'drinks_',
+      'cheeses_',
+      'breads_',
+      'dogs_',
+      'cats_',
+      'gems_',
+      'dances_',
+      'inventions_',
+      'flowers_',
+      'trees_',
+      'space_missions_',
+      'arch_',
+    ];
+    for (const prefix of prefixes7) {
+      assert.ok(
+        all.some((q) => q.configKey.startsWith(prefix)),
+        `Expected at least one generated question for 7.0 dataset prefix "${prefix}"`,
+      );
+    }
+
+    // Desserts false rejection fix: dulce de leche & aliases
+    const dessertsAll = all.find((q) => q.configKey === 'desserts_all:all');
+    assert.ok(dessertsAll, 'Missing desserts_all:all');
+    for (const sweet of ['dulce de leche', 'Arequipe', 'Cajeta']) {
+      const res = matchRarisimoAnswer(dessertsAll, sweet);
+      assert.equal(res.status, 'VALID', `Expected "${sweet}" to be VALID in desserts_all, got ${res.status}`);
+    }
+
+    // Caribbean / Central America nations fix
+    const caribbeanQ = all.find((q) => q.configKey.includes('centroamerica-caribe'));
+    assert.ok(caribbeanQ, 'Missing centroamerica-caribe question');
+    for (const country of [
+      'Guatemala',
+      'Santa Lucía',
+      'Antigua y Barbuda',
+      'San Cristóbal y Nieves',
+      'Granada',
+      'Dominica',
+      'San Vicente y las Granadinas',
+    ]) {
+      const res = matchRarisimoAnswer(caribbeanQ, country);
+      assert.equal(res.status, 'VALID', `Expected "${country}" to be VALID in centroamerica-caribe, got ${res.status}`);
+    }
+
+    // Open constellation universe (not closed at 26/88)
+    const constellationsQ = all.find((q) => q.configKey === 'constellations_all:all');
+    assert.ok(constellationsQ, 'Missing constellations_all:all');
+    assert.ok(!constellationsQ.isCompleteUniverse, 'constellations_all must be open (88 IAU constellations)');
+
+    // Dinosaur typo fix
+    const dinosaursQ = all.find((q) => q.configKey === 'dinosaurs_all:all');
+    assert.ok(dinosaursQ, 'Missing dinosaurs_all:all');
+    const spinoRes = matchRarisimoAnswer(dinosaursQ, 'Espinosaurio');
+    assert.equal(spinoRes.status, 'VALID', `Expected Espinosaurio VALID, got ${spinoRes.status}`);
+    assert.equal(spinoRes.answer?.label, 'Espinosaurio');
+
+    // Every generated config keeps exactly 1 RARÍSIMO (100 m) answer
+    for (const q of all) {
+      const rares = q.answers.filter((a) => a.points === 100);
+      assert.equal(rares.length, 1, `Expected 1x100m answer on ${q.configKey}, got ${rares.length}`);
+    }
+
+    console.log(
+      `✓ Test 15: RARÍSIMO 7.0 (${QUESTION_TEMPLATES.length} plantillas, ${all.length} configs, 12 nuevos datasets, dulce de leche/Caribe/Espinosaurio corregidos, constelaciones abiertas, invariante 1x100m)`,
     );
   } finally {
     rarisimoServer.destroy();
     server.close();
   }
 
-  console.log('\n✅ TODAS LAS PRUEBAS DE RARÍSIMO 5.0 PASARON.');
+  console.log('\n✅ TODAS LAS PRUEBAS DE RARÍSIMO 7.0 PASARON.');
 }
 
 runTests().catch((err) => {

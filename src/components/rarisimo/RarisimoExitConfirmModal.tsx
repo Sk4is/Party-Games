@@ -38,7 +38,7 @@ export const RarisimoExitConfirmModal: React.FC<RarisimoExitConfirmModalProps> =
             </h2>
             <p className="text-sm text-violet-200/80 leading-relaxed">
               {inActiveMatch
-                ? 'Perderás tu progreso actual en la Torre Imposible si abandonas ahora.'
+                ? 'Perderás tu progreso actual en la carrera cósmica si abandonas ahora.'
                 : 'Volverás al menú principal de FAM2PLAY.'}
             </p>
           </div>

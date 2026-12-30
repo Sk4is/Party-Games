@@ -13,36 +13,111 @@ export const RARISIMO_DEFAULT_ROUNDS = 10;
 export const RARISIMO_DEFAULT_TIMER_SECONDS = 30;
 export const RARISIMO_COUNTDOWN_SECONDS = 3;
 export const RARISIMO_ASCENT_MS = 3000;
+export const RARISIMO_IMPACT_MS = 5200;
 export const RARISIMO_UNIT = 'm' as const;
 
 export function formatMeters(value: number): string {
   return `${Math.round(value)} m`;
 }
 
-export const RARISIMO_EMOJI_CATEGORIES = [
-  {
-    id: 'fantasia',
-    label: 'Fantasía',
-    emojis: ['⚡', '💎', '🔮', '🪐', '🐉', '🦄', '🧙', '🧚', '👑', '⚔️', '🛡️', '✨', '🔥', '🌟', '🎭', '🗝️'],
-  },
-  {
-    id: 'animales',
-    label: 'Animales',
-    emojis: ['🦊', '🦉', '🐙', '🐺', '🦁', '🐼', '🐸', '🦋', '🐬', '🐧', '🦅', '🐲', '🦈', '🐯', '🦩', '🐝'],
-  },
-  {
-    id: 'espacio',
-    label: 'Espacio',
-    emojis: ['🚀', '🌙', '☀️', '⭐', '☄️', '🌌', '🛸', '🌈', '❄️', '🌪️', '🌊', '🌋'],
-  },
-  {
-    id: 'juego',
-    label: 'Juego',
-    emojis: ['🎮', '🎲', '🎯', '🏆', '🎨', '🎵', '🎸', '🧩', '📚', '💡', '🍀', '❤️'],
-  },
+export type RarisimoCometCoreId =
+  | 'crystal'
+  | 'fireball'
+  | 'energy-orb'
+  | 'star-core'
+  | 'plasma-core';
+
+export type RarisimoCometTrailId =
+  | 'sparkles'
+  | 'fire'
+  | 'electric'
+  | 'cosmic-dust'
+  | 'neon-streak'
+  | 'stardust';
+
+export interface RarisimoCometStyle {
+  color: string;
+  core: RarisimoCometCoreId;
+  trail: RarisimoCometTrailId;
+}
+
+export interface RarisimoCometColorPreset {
+  id: string;
+  label: string;
+  hex: string;
+}
+
+export const RARISIMO_COMET_COLORS: readonly RarisimoCometColorPreset[] = [
+  { id: 'violet', label: 'Violeta eléctrico', hex: '#a855f7' },
+  { id: 'cyan', label: 'Cian', hex: '#22d3ee' },
+  { id: 'blue', label: 'Azul', hex: '#3b82f6' },
+  { id: 'pink', label: 'Rosa', hex: '#ec4899' },
+  { id: 'red', label: 'Rojo', hex: '#ef4444' },
+  { id: 'orange', label: 'Naranja', hex: '#f97316' },
+  { id: 'green', label: 'Verde', hex: '#22c55e' },
+  { id: 'gold', label: 'Oro', hex: '#fbbf24' },
+  { id: 'white', label: 'Blanco estelar', hex: '#f8fafc' },
 ] as const;
 
-export const RARISIMO_AVATARS: readonly string[] = RARISIMO_EMOJI_CATEGORIES.flatMap((c) => [...c.emojis]);
+export const RARISIMO_COMET_CORES: readonly { id: RarisimoCometCoreId; label: string }[] = [
+  { id: 'crystal', label: 'Cristal' },
+  { id: 'fireball', label: 'Bola de fuego' },
+  { id: 'energy-orb', label: 'Orbe de energía' },
+  { id: 'star-core', label: 'Núcleo estelar' },
+  { id: 'plasma-core', label: 'Núcleo de plasma' },
+] as const;
+
+export const RARISIMO_COMET_TRAILS: readonly { id: RarisimoCometTrailId; label: string }[] = [
+  { id: 'sparkles', label: 'Destellos' },
+  { id: 'fire', label: 'Fuego' },
+  { id: 'electric', label: 'Energía eléctrica' },
+  { id: 'cosmic-dust', label: 'Polvo cósmico' },
+  { id: 'neon-streak', label: 'Estela neón' },
+  { id: 'stardust', label: 'Polvo de estrellas' },
+] as const;
+
+export const DEFAULT_COMET_STYLE: RarisimoCometStyle = {
+  color: '#a855f7',
+  core: 'star-core',
+  trail: 'sparkles',
+};
+
+const VALID_COMET_CORE_IDS = new Set<string>(RARISIMO_COMET_CORES.map((c) => c.id));
+const VALID_COMET_TRAIL_IDS = new Set<string>(RARISIMO_COMET_TRAILS.map((t) => t.id));
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+export function getDefaultCometForIndex(index: number): RarisimoCometStyle {
+  const safeIdx = Math.abs(Math.floor(index));
+  return {
+    color: RARISIMO_COMET_COLORS[safeIdx % RARISIMO_COMET_COLORS.length].hex,
+    core: RARISIMO_COMET_CORES[safeIdx % RARISIMO_COMET_CORES.length].id,
+    trail: RARISIMO_COMET_TRAILS[safeIdx % RARISIMO_COMET_TRAILS.length].id,
+  };
+}
+
+export function sanitizeCometStyle(
+  raw: unknown,
+  fallback: RarisimoCometStyle = DEFAULT_COMET_STYLE,
+): RarisimoCometStyle {
+  if (!raw || typeof raw !== 'object') return { ...fallback };
+  const candidate = raw as Partial<RarisimoCometStyle>;
+  const color =
+    typeof candidate.color === 'string' && HEX_COLOR_RE.test(candidate.color.trim())
+      ? candidate.color.trim().toLowerCase()
+      : fallback.color;
+  const core =
+    typeof candidate.core === 'string' && VALID_COMET_CORE_IDS.has(candidate.core)
+      ? (candidate.core as RarisimoCometCoreId)
+      : fallback.core;
+  const trail =
+    typeof candidate.trail === 'string' && VALID_COMET_TRAIL_IDS.has(candidate.trail)
+      ? (candidate.trail as RarisimoCometTrailId)
+      : fallback.trail;
+  return { color, core, trail };
+}
+
+/** Legacy compatibility token kept solely for room registry API compatibility. */
+export const RARISIMO_AVATARS: readonly string[] = ['COMET'] as const;
 
 export type RarisimoCategoryId =
   | 'geografia'
@@ -211,6 +286,8 @@ export interface RarisimoQuestionRecord {
   /** True when the answer universe is authoritatively complete (e.g., 50 Spanish provinces, 118 IUPAC elements) */
   isCompleteUniverse: boolean;
   coverageNote: string;
+  /** Semantic equivalence bucket used to avoid repeating conceptually identical prompts in a match */
+  semanticGroup?: string;
 }
 
 /** Public question view sent to clients BEFORE reveal — NEVER contains answer catalog! */
@@ -306,13 +383,16 @@ export type RarisimoPhase =
   | 'QUESTION_ACTIVE'
   | 'ROUND_ASCENT'
   | 'ROUND_REVEAL'
+  | 'PLANET_IMPACT'
   | 'FINAL_RESULTS';
 
 export interface RarisimoPlayer {
   id: string;
   name: string;
   avatar: string;
-  /** Persistent horizontal tower lane (0..9) assigned once on join and NEVER changed during a match */
+  /** Player's customized cosmic comet appearance (persisted in room state & reconnects) */
+  comet: RarisimoCometStyle;
+  /** Persistent horizontal flight lane (0..9) assigned once on join and NEVER changed during a match */
   laneIndex: number;
   score: number;
   connected: boolean;
@@ -354,6 +434,7 @@ export interface RarisimoRevealEntry {
   playerId: string;
   playerName: string;
   playerAvatar: string;
+  comet: RarisimoCometStyle;
   rawText: string;
   acceptedLabel: string | null;
   autoCorrected: boolean;
@@ -414,7 +495,8 @@ export interface RarisimoLeaderboardRow {
   playerId: string;
   playerName: string;
   playerAvatar: string;
-  /** Persistent horizontal tower lane (0..9) — never recalculated from ranking! */
+  comet: RarisimoCometStyle;
+  /** Persistent horizontal flight lane (0..9) — never recalculated from ranking! */
   laneIndex: number;
   score: number;
   previousScore: number;
@@ -480,8 +562,17 @@ export interface RarisimoRoomState {
 }
 
 export type RarisimoClientMessage =
-  | { type: 'JOIN_ROOM'; roomCode: string; playerId: string; name: string; avatar: string; requestId?: string }
+  | {
+      type: 'JOIN_ROOM';
+      roomCode: string;
+      playerId: string;
+      name: string;
+      avatar?: string;
+      comet?: RarisimoCometStyle;
+      requestId?: string;
+    }
   | { type: 'UPDATE_AVATAR'; avatar: string; requestId?: string }
+  | { type: 'UPDATE_COMET'; comet: RarisimoCometStyle; requestId?: string }
   | { type: 'UPDATE_CONFIG'; config: Partial<RarisimoConfig>; requestId?: string }
   | { type: 'START_GAME'; requestId?: string }
   | { type: 'SUBMIT_ANSWER'; text: string; requestId?: string }
@@ -499,6 +590,7 @@ export type RarisimoClientMessage =
       requestId?: string;
     }
   | { type: 'SKIP_REVEAL'; requestId?: string }
+  | { type: 'SKIP_IMPACT'; requestId?: string }
   | { type: 'NEXT_ROUND'; requestId?: string }
   | { type: 'PLAY_AGAIN'; requestId?: string }
   | { type: 'RETURN_TO_LOBBY'; requestId?: string }

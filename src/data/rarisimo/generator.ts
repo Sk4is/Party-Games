@@ -51,6 +51,35 @@ import {
   MYTH_DEITIES,
   PLANTS_AND_TREES,
 } from './datasetsRarisimo4';
+import {
+  BOARD_GAMES,
+  CLOTHING_ITEMS,
+  CONSTELLATIONS,
+  DESSERTS_AND_SWEETS,
+  DINOSAURS,
+  INSECTS,
+  PROFESSIONS,
+  RARISIMO_EXPANSION_STATS,
+  SPICES_AND_HERBS,
+  TOOLS,
+  VEHICLES,
+  WEATHER_PHENOMENA,
+} from './datasetsExpansion6';
+import {
+  ARCHITECTURE_STYLES,
+  BREADS,
+  CAT_BREEDS,
+  CHEESES,
+  DANCES,
+  DOG_BREEDS,
+  DRINKS,
+  FLOWERS,
+  GEMS_AND_MINERALS,
+  INVENTIONS,
+  RARISIMO_EXPANSION_7_STATS,
+  SPACE_MISSIONS,
+  TREES,
+} from './datasetsExpansion7';
 import { getCanonicalLetter, normalizeRarisimoText, stripLeadingArticle } from './matcher';
 
 const ALL_CHEMICAL_ELEMENTS = [...SCIENCE_ELEMENTS, ...EXTRA_CHEMICAL_ELEMENTS];
@@ -126,9 +155,18 @@ function buildCalibratedAnswers(rawItems: RawCandidate[], salt: string): Rarisim
   }
 
   // Assign tiers editorially, guaranteeing EXACTLY 1 RARISIMO (100 m).
-  // Improved rarity balance: recognizable unusual answers can comfortably reach 55–80 m!
+  // Rarity balance (7.0): make the single 100 m jewel uncommon yet genuinely attainable
+  // by picking the most recognizable familiarity-5 entry rather than obscure 6s.
+  let rarisimoIdx = sorted.length - 1;
+  const fam5Indices = sorted
+    .map((item, idx) => (item.baseFamiliarity === 5 ? idx : -1))
+    .filter((idx) => idx >= 0);
+  if (fam5Indices.length > 0 && sorted[rarisimoIdx].baseFamiliarity >= 5) {
+    rarisimoIdx = fam5Indices[0];
+  }
+
   const options: RarisimoAnswerOption[] = sorted.map((item, idx) => {
-    const isTheOneRarisimo = idx === sorted.length - 1;
+    const isTheOneRarisimo = idx === rarisimoIdx;
     let tier: RarisimoTierId;
 
     if (isTheOneRarisimo) {
@@ -155,17 +193,19 @@ function buildCalibratedAnswers(rawItems: RawCandidate[], salt: string): Rarisim
   // Ensure at least one EXTRAORDINARIA (80 pts) if pool has >= 9 items and none exists
   const hasExtra = options.some((o) => o.tier === 'EXTRAORDINARIA');
   if (!hasExtra && options.length >= 9) {
-    const secondRarest = options[options.length - 2];
-    if (secondRarest.tier === 'INUSUAL' || secondRarest.tier === 'CURIOSA') {
-      secondRarest.tier = 'EXTRAORDINARIA';
-      secondRarest.points = 80;
+    for (let i = options.length - 1; i >= 0; i--) {
+      if (options[i].tier === 'INUSUAL' || options[i].tier === 'CURIOSA') {
+        options[i].tier = 'EXTRAORDINARIA';
+        options[i].points = 80;
+        break;
+      }
     }
   }
 
-  // Keep EXTRAORDINARIA (80 m) generous enough to be rewarding (~25% of pool, min 1, max 5)
-  const maxExtra = Math.max(1, Math.min(5, Math.floor(options.length * 0.25)));
+  // Keep EXTRAORDINARIA (80 m) generous enough to be rewarding (~28% of pool, min 1, max 6)
+  const maxExtra = Math.max(1, Math.min(6, Math.floor(options.length * 0.28)));
   let extraCount = options.filter((o) => o.tier === 'EXTRAORDINARIA').length;
-  for (let i = 0; i < options.length - 1 && extraCount > maxExtra; i++) {
+  for (let i = 0; i < options.length && extraCount > maxExtra; i++) {
     if (options[i].tier === 'EXTRAORDINARIA') {
       options[i].tier = 'INUSUAL';
       options[i].points = 55;
@@ -197,6 +237,44 @@ function buildCalibratedAnswers(rawItems: RawCandidate[], salt: string): Rarisim
   return options;
 }
 
+function deriveSemanticGroup(templateId: string, configKey: string): string {
+  const [, sub = 'all'] = configKey.split(':');
+  if (templateId === 'geo_spain_provinces') return 'spain_provinces';
+  if (templateId.startsWith('sci_element')) return `elements:${sub}`;
+  if (templateId === 'ani_continent' || (templateId === 'ani_trait' && sub.includes('africa'))) {
+    return sub.includes('africa') ? 'animals_africa' : `animals:${sub}`;
+  }
+  if (templateId === 'ani_trait' && sub.includes('america')) return 'animals_america';
+  if (templateId === 'ani_trait' && sub.includes('oceania')) return 'animals_oceania';
+  if (templateId === 'ani_trait' && (sub.includes('marine') || sub.includes('aqua'))) return 'animals_aquatic';
+  if (templateId === 'ani_trait' && sub.includes('nocturnal')) return 'animals_nocturnal';
+  if (templateId === 'ani_trait' && (sub.includes('fly') || sub === 'flying_bird')) return 'animals_flying';
+  if (templateId === 'myt_creatures' || templateId === 'cul_mythology') return 'myth_creatures';
+  if (templateId === 'his_painters' || templateId === 'art_painters_era') return 'painters';
+  if (templateId === 'gen_object_letter') return `objects_letter:${sub}`;
+  if (templateId.startsWith('drinks_')) return 'drinks';
+  if (templateId.startsWith('cheeses_')) return 'cheeses';
+  if (templateId.startsWith('breads_')) return 'breads';
+  if (templateId.startsWith('dogs_')) return 'dogs';
+  if (templateId.startsWith('cats_')) return 'cats';
+  if (templateId.startsWith('gems_')) return 'gems';
+  if (templateId.startsWith('dances_')) return 'dances';
+  if (templateId.startsWith('inventions_')) return 'inventions';
+  if (templateId.startsWith('flowers_')) return 'flowers';
+  if (templateId.startsWith('trees_')) return 'trees';
+  if (templateId.startsWith('desserts_')) return 'desserts';
+  if (templateId.startsWith('board_games_')) return 'board_games';
+  if (templateId.startsWith('spices_')) return 'spices';
+  if (templateId.startsWith('clothing_')) return 'clothing';
+  if (templateId.startsWith('tools_')) return 'tools';
+  if (templateId.startsWith('insects_')) return 'insects';
+  if (templateId.startsWith('dinosaurs_')) return 'dinosaurs';
+  if (templateId.startsWith('prof_')) return 'professions';
+  if (templateId.startsWith('veh_')) return 'vehicles';
+  if (templateId.startsWith('constellations_')) return 'constellations';
+  return `${templateId}:${sub}`;
+}
+
 function makeQuestion(params: {
   templateId: string;
   configKey: string;
@@ -208,6 +286,7 @@ function makeQuestion(params: {
   editorialNote?: string;
   isCompleteUniverse?: boolean;
   coverageNote?: string;
+  semanticGroup?: string;
 }): RarisimoQuestionRecord | null {
   const answers = buildCalibratedAnswers(params.rawItems, params.configKey);
   if (!answers) return null;
@@ -234,6 +313,7 @@ function makeQuestion(params: {
       (isComplete
         ? `Universo completo (${answers.length} respuestas válidas).`
         : `Amplio abanico de respuestas válidas verificables.`),
+    semanticGroup: params.semanticGroup ?? deriveSemanticGroup(params.templateId, params.configKey),
   };
 
   return validateGeneratedQuestion(record) ? record : null;
@@ -1683,6 +1763,836 @@ export const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
       return q ? [q] : [];
     },
   },
+  // ---- RARÍSIMO 6.0 Expanded Templates ----
+  {
+    id: 'prof_all',
+    category: 'conocimiento-general',
+    description: 'Profesiones y oficios del mundo',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'prof_all',
+        configKey: 'prof_all:all',
+        category: 'conocimiento-general',
+        prompt: 'Nombra una profesión u oficio real',
+        constraintHint: 'Cualquier profesión u oficio reconocido',
+        rawItems: PROFESSIONS,
+        sourceSummary: 'Clasificación de oficios y profesiones',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'prof_sector',
+    category: 'conocimiento-general',
+    description: 'Profesiones por sector',
+    generate: () => {
+      const specs: [string, string, string, (p: (typeof PROFESSIONS)[number]) => boolean][] = [
+        ['ciencia_salud', 'Nombra una profesión de ciencia o salud', 'Ámbito científico o sanitario', (p) => p.sector === 'ciencia' || p.sector === 'salud'],
+        ['tecnica_arte', 'Nombra un oficio técnico, artesanal o artístico', 'Técnica, artesanía o arte', (p) => p.sector === 'tecnica' || p.sector === 'arte'],
+      ];
+      return specs
+        .map(([key, prompt, hint, fn]) =>
+          makeQuestion({
+            templateId: 'prof_sector',
+            configKey: `prof_sector:${key}`,
+            category: 'conocimiento-general',
+            prompt,
+            constraintHint: hint,
+            rawItems: PROFESSIONS.filter(fn),
+            sourceSummary: 'Profesiones por especialidad',
+          }),
+        )
+        .filter((x): x is RarisimoQuestionRecord => x !== null);
+    },
+  },
+  {
+    id: 'veh_all',
+    category: 'tecnologia',
+    description: 'Vehículos y medios de transporte',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'veh_all',
+        configKey: 'veh_all:all',
+        category: 'tecnologia',
+        prompt: 'Nombra un vehículo o medio de transporte',
+        constraintHint: 'Terrestre, acuático, aéreo o espacial',
+        rawItems: VEHICLES,
+        sourceSummary: 'Transporte e ingeniería moderna',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'veh_medium',
+    category: 'tecnologia',
+    description: 'Vehículos por medio de desplazamiento',
+    generate: () => {
+      const specs: [string, string, string, (v: (typeof VEHICLES)[number]) => boolean][] = [
+        ['tierra', 'Nombra un vehículo terrestre', 'Circula por tierra o raíles', (v) => v.medium === 'tierra'],
+        ['agua', 'Nombra una embarcación o vehículo acuático', 'Navega por agua o bajo ella', (v) => v.medium === 'agua'],
+        ['aire_espacio', 'Nombra una aeronave o vehículo aéreo/espacial', 'Vuela por aire o espacio', (v) => v.medium === 'aire' || v.medium === 'espacio'],
+      ];
+      return specs
+        .map(([key, prompt, hint, fn]) =>
+          makeQuestion({
+            templateId: 'veh_medium',
+            configKey: `veh_medium:${key}`,
+            category: 'tecnologia',
+            prompt,
+            constraintHint: hint,
+            rawItems: VEHICLES.filter(fn),
+            sourceSummary: 'Medios de transporte por entorno',
+          }),
+        )
+        .filter((x): x is RarisimoQuestionRecord => x !== null);
+    },
+  },
+  {
+    id: 'tools_all',
+    category: 'conocimiento-general',
+    description: 'Herramientas de taller y bricolaje',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'tools_all',
+        configKey: 'tools_all:all',
+        category: 'conocimiento-general',
+        prompt: 'Nombra una herramienta manual o eléctrica',
+        constraintHint: 'Herramienta de taller, carpintería u obra',
+        rawItems: TOOLS,
+        sourceSummary: 'Herramientas y bricolaje',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'insects_all',
+    category: 'animales-naturaleza',
+    description: 'Insectos y artrópodos reales',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'insects_all',
+        configKey: 'insects_all:all',
+        category: 'animales-naturaleza',
+        prompt: 'Nombra un insecto o artrópodo real',
+        constraintHint: 'Insectos, arácnidos y bichos reales',
+        rawItems: INSECTS,
+        sourceSummary: 'Entomología general en español',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'desserts_all',
+    category: 'comida',
+    description: 'Postres y dulces del mundo',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'desserts_all',
+        configKey: 'desserts_all:all',
+        category: 'comida',
+        prompt: 'Nombra un postre o dulce típico',
+        constraintHint: 'Repostería tradicional o internacional',
+        rawItems: DESSERTS_AND_SWEETS,
+        sourceSummary: 'Repostería y dulces internacionales',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'constellations_all',
+    category: 'ciencia',
+    description: 'Constelaciones astronómicas',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'constellations_all',
+        configKey: 'constellations_all:all',
+        category: 'ciencia',
+        prompt: 'Nombra una constelación del cielo',
+        constraintHint: 'Constelación astronómica oficial',
+        rawItems: CONSTELLATIONS,
+        sourceSummary: 'Catálogo astronómico de constelaciones',
+        coverageNote: 'Acepta las 88 constelaciones astronómicas oficiales reconocidas internacionalmente.',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'dinosaurs_all',
+    category: 'animales-naturaleza',
+    description: 'Dinosaurios prehistóricos',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'dinosaurs_all',
+        configKey: 'dinosaurs_all:all',
+        category: 'animales-naturaleza',
+        prompt: 'Nombra un dinosaurio real',
+        constraintHint: 'Género de dinosaurio extinto real',
+        rawItems: DINOSAURS,
+        sourceSummary: 'Paleontología básica',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'clothing_all',
+    category: 'cultura',
+    description: 'Prendas de vestir y calzado',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'clothing_all',
+        configKey: 'clothing_all:all',
+        category: 'cultura',
+        prompt: 'Nombra una prenda de vestir o calzado',
+        constraintHint: 'Ropa, calzado o accesorio vestible',
+        rawItems: CLOTHING_ITEMS,
+        sourceSummary: 'Indumentaria cotidiana e histórica',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'board_games_all',
+    category: 'cultura',
+    description: 'Juegos de mesa clásicos y modernos',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'board_games_all',
+        configKey: 'board_games_all:all',
+        category: 'cultura',
+        prompt: 'Nombra un juego de mesa',
+        constraintHint: 'Clásico o moderno de tablero/cartas',
+        rawItems: BOARD_GAMES,
+        sourceSummary: 'Ludoteca internacional',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'spices_all',
+    category: 'comida',
+    description: 'Especias y hierbas aromáticas',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'spices_all',
+        configKey: 'spices_all:all',
+        category: 'comida',
+        prompt: 'Nombra una especia o hierba aromática',
+        constraintHint: 'Condimento natural para cocinar',
+        rawItems: SPICES_AND_HERBS,
+        sourceSummary: 'Gastronomía y especias del mundo',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'weather_all',
+    category: 'ciencia',
+    description: 'Fenómenos meteorológicos',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'weather_all',
+        configKey: 'weather_all:all',
+        category: 'ciencia',
+        prompt: 'Nombra un fenómeno meteorológico',
+        constraintHint: 'Evento atmosférico o climático real',
+        rawItems: WEATHER_PHENOMENA,
+        sourceSummary: 'Meteorología y climatología',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'prof_letter',
+    category: 'conocimiento-general',
+    description: 'Profesiones filtradas por letra inicial',
+    generate: () => {
+      const out: RarisimoQuestionRecord[] = [];
+      for (const letter of ['A', 'C', 'E', 'F', 'P']) {
+        const items = PROFESSIONS.filter((p) => getCanonicalLetter(p.label) === letter);
+        const q = makeQuestion({
+          templateId: 'prof_letter',
+          configKey: `prof_letter:${letter}`,
+          category: 'conocimiento-general',
+          prompt: `Nombra una profesión u oficio que empiece por ${letter}`,
+          constraintHint: `Empieza por la letra ${letter}`,
+          rawItems: items,
+          sourceSummary: 'Profesiones por inicial',
+        });
+        if (q) out.push(q);
+      }
+      return out;
+    },
+  },
+  {
+    id: 'veh_letter',
+    category: 'tecnologia',
+    description: 'Vehículos filtrados por letra inicial',
+    generate: () => {
+      const out: RarisimoQuestionRecord[] = [];
+      for (const letter of ['A', 'B', 'C', 'G', 'T']) {
+        const items = VEHICLES.filter((v) => getCanonicalLetter(v.label) === letter);
+        const q = makeQuestion({
+          templateId: 'veh_letter',
+          configKey: `veh_letter:${letter}`,
+          category: 'tecnologia',
+          prompt: `Nombra un vehículo que empiece por ${letter}`,
+          constraintHint: `Empieza por la letra ${letter}`,
+          rawItems: items,
+          sourceSummary: 'Vehículos por inicial',
+        });
+        if (q) out.push(q);
+      }
+      return out;
+    },
+  },
+  {
+    id: 'desserts_letter',
+    category: 'comida',
+    description: 'Postres filtrados por letra inicial',
+    generate: () => {
+      const out: RarisimoQuestionRecord[] = [];
+      for (const letter of ['B', 'C', 'F', 'P', 'T']) {
+        const items = DESSERTS_AND_SWEETS.filter((d) => getCanonicalLetter(d.label) === letter);
+        const q = makeQuestion({
+          templateId: 'desserts_letter',
+          configKey: `desserts_letter:${letter}`,
+          category: 'comida',
+          prompt: `Nombra un postre o dulce que empiece por ${letter}`,
+          constraintHint: `Empieza por la letra ${letter}`,
+          rawItems: items,
+          sourceSummary: 'Postres por inicial',
+        });
+        if (q) out.push(q);
+      }
+      return out;
+    },
+  },
+  {
+    id: 'constellations_letter',
+    category: 'ciencia',
+    description: 'Constelaciones por letra inicial',
+    generate: () => {
+      const out: RarisimoQuestionRecord[] = [];
+      for (const letter of ['A', 'C', 'L', 'O', 'P']) {
+        const items = CONSTELLATIONS.filter((c) => getCanonicalLetter(c.label) === letter);
+        const q = makeQuestion({
+          templateId: 'constellations_letter',
+          configKey: `constellations_letter:${letter}`,
+          category: 'ciencia',
+          prompt: `Nombra una constelación que empiece por ${letter}`,
+          constraintHint: `Empieza por la letra ${letter}`,
+          rawItems: items,
+          sourceSummary: 'Constelaciones por inicial',
+          isCompleteUniverse: true,
+        });
+        if (q) out.push(q);
+      }
+      return out;
+    },
+  },
+  // =========================================================================
+  // RARÍSIMO 7.0 EXPANSION: 30+ NATURAL QUESTION FORMATS & NEW THEMES
+  // =========================================================================
+  {
+    id: 'drinks_all',
+    category: 'comida',
+    description: 'Bebidas e infusiones del mundo',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'drinks_all',
+        configKey: 'drinks_all:all',
+        category: 'comida',
+        prompt: '¿Qué bebida o infusión sin alcohol conoces?',
+        constraintHint: 'Bebida real sin alcohol',
+        rawItems: DRINKS.filter((d) => d.nonAlcoholic),
+        sourceSummary: 'Bebidas e infusiones cotidianas del mundo',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'drinks_hot',
+    category: 'comida',
+    description: 'Bebidas calientes',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'drinks_hot',
+        configKey: 'drinks_hot:hot',
+        category: 'comida',
+        prompt: 'Di una bebida que se suele tomar caliente',
+        constraintHint: 'Infusión o bebida caliente habitual',
+        rawItems: DRINKS.filter((d) => d.hot),
+        sourceSummary: 'Bebidas calientes internacionales',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'cheeses_all',
+    category: 'comida',
+    description: 'Variedades de queso',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'cheeses_all',
+        configKey: 'cheeses_all:all',
+        category: 'comida',
+        prompt: '¿Qué tipo de queso te viene a la cabeza?',
+        constraintHint: 'Variedad real de queso',
+        rawItems: CHEESES,
+        sourceSummary: 'Quesos tradicionales de España y el mundo',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'cheeses_letter',
+    category: 'comida',
+    description: 'Quesos por letra inicial',
+    generate: () => {
+      const out: RarisimoQuestionRecord[] = [];
+      for (const letter of ['C', 'M', 'P']) {
+        const items = CHEESES.filter((c) => getCanonicalLetter(c.label) === letter);
+        if (items.length < 4) continue;
+        const q = makeQuestion({
+          templateId: 'cheeses_letter',
+          configKey: `cheeses_letter:${letter}`,
+          category: 'comida',
+          prompt: `Menciona un queso que empiece por la letra ${letter}`,
+          constraintHint: `Empieza por la letra ${letter}`,
+          rawItems: items,
+          sourceSummary: 'Variedades de queso por inicial',
+        });
+        if (q) out.push(q);
+      }
+      return out;
+    },
+  },
+  {
+    id: 'breads_all',
+    category: 'comida',
+    description: 'Panes tradicionales',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'breads_all',
+        configKey: 'breads_all:all',
+        category: 'comida',
+        prompt: 'Menciona un tipo de pan tradicional',
+        constraintHint: 'Pan o masa típica de panadería',
+        rawItems: BREADS,
+        sourceSummary: 'Panadería internacional',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'dogs_all',
+    category: 'animales-naturaleza',
+    description: 'Razas de perro',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'dogs_all',
+        configKey: 'dogs_all:all',
+        category: 'animales-naturaleza',
+        prompt: '¿Qué raza de perro conoces?',
+        constraintHint: 'Raza canina reconocida',
+        rawItems: DOG_BREEDS,
+        sourceSummary: 'Razas caninas reconocidas',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'dogs_letter',
+    category: 'animales-naturaleza',
+    description: 'Razas de perro por inicial',
+    generate: () => {
+      const out: RarisimoQuestionRecord[] = [];
+      for (const letter of ['B', 'C', 'S']) {
+        const items = DOG_BREEDS.filter((d) => getCanonicalLetter(d.label) === letter);
+        if (items.length < 4) continue;
+        const q = makeQuestion({
+          templateId: 'dogs_letter',
+          configKey: `dogs_letter:${letter}`,
+          category: 'animales-naturaleza',
+          prompt: `Di una raza de perro que empiece por ${letter}`,
+          constraintHint: `Empieza por la letra ${letter}`,
+          rawItems: items,
+          sourceSummary: 'Razas de perro por letra inicial',
+        });
+        if (q) out.push(q);
+      }
+      return out;
+    },
+  },
+  {
+    id: 'cats_all',
+    category: 'animales-naturaleza',
+    description: 'Razas de gato',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'cats_all',
+        configKey: 'cats_all:all',
+        category: 'animales-naturaleza',
+        prompt: '¿Qué raza de gato sabrías decir?',
+        constraintHint: 'Raza felina reconocida',
+        rawItems: CAT_BREEDS,
+        sourceSummary: 'Razas felinas reconocidas',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'gems_all',
+    category: 'ciencia',
+    description: 'Gemas y minerales',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'gems_all',
+        configKey: 'gems_all:all',
+        category: 'ciencia',
+        prompt: 'Di una gema, piedra preciosa o mineral',
+        constraintHint: 'Mineral o piedra real',
+        rawItems: GEMS_AND_MINERALS,
+        sourceSummary: 'Mineralogía y gemología básica',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'gems_letter',
+    category: 'ciencia',
+    description: 'Gemas y minerales por inicial',
+    generate: () => {
+      const out: RarisimoQuestionRecord[] = [];
+      for (const letter of ['A', 'C', 'T']) {
+        const items = GEMS_AND_MINERALS.filter((g) => getCanonicalLetter(g.label) === letter);
+        if (items.length < 4) continue;
+        const q = makeQuestion({
+          templateId: 'gems_letter',
+          configKey: `gems_letter:${letter}`,
+          category: 'ciencia',
+          prompt: `¿Qué mineral o gema empieza por la letra ${letter}?`,
+          constraintHint: `Empieza por la letra ${letter}`,
+          rawItems: items,
+          sourceSummary: 'Minerales por inicial',
+        });
+        if (q) out.push(q);
+      }
+      return out;
+    },
+  },
+  {
+    id: 'dances_all',
+    category: 'musica',
+    description: 'Bailes y danzas',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'dances_all',
+        configKey: 'dances_all:all',
+        category: 'musica',
+        prompt: '¿Qué baile o danza del mundo se te ocurre?',
+        constraintHint: 'Baile o danza tradicional o moderna',
+        rawItems: DANCES,
+        sourceSummary: 'Danzas tradicionales y contemporáneas',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'dances_letter',
+    category: 'musica',
+    description: 'Bailes por inicial',
+    generate: () => {
+      const out: RarisimoQuestionRecord[] = [];
+      for (const letter of ['B', 'C', 'S']) {
+        const items = DANCES.filter((d) => getCanonicalLetter(d.label) === letter);
+        if (items.length < 4) continue;
+        const q = makeQuestion({
+          templateId: 'dances_letter',
+          configKey: `dances_letter:${letter}`,
+          category: 'musica',
+          prompt: `Di un baile o danza que empiece por ${letter}`,
+          constraintHint: `Empieza por la letra ${letter}`,
+          rawItems: items,
+          sourceSummary: 'Bailes por letra inicial',
+        });
+        if (q) out.push(q);
+      }
+      return out;
+    },
+  },
+  {
+    id: 'inventions_all',
+    category: 'tecnologia',
+    description: 'Grandes inventos de la historia',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'inventions_all',
+        configKey: 'inventions_all:all',
+        category: 'tecnologia',
+        prompt: '¿Qué invento cambió la vida de las personas?',
+        constraintHint: 'Invento histórico real',
+        rawItems: INVENTIONS,
+        sourceSummary: 'Historia de la tecnología e inventos',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'inventions_era',
+    category: 'historia',
+    description: 'Inventos por época histórica',
+    generate: () => {
+      const specs: ['antigua' | 'siglo19' | 'siglo20', string, string][] = [
+        ['antigua', '¿Qué invento apareció antes del siglo XVIII?', 'Anterior al año 1700'],
+        ['siglo19', '¿Qué inventos aparecieron durante el siglo XIX?', 'Inventado entre 1800 y 1899'],
+        ['siglo20', 'Menciona un invento creado en el siglo XX', 'Inventado entre 1900 y 1999'],
+      ];
+      return specs
+        .map(([era, prompt, hint]) =>
+          makeQuestion({
+            templateId: 'inventions_era',
+            configKey: `inventions_era:${era}`,
+            category: 'historia',
+            prompt,
+            constraintHint: hint,
+            rawItems: INVENTIONS.filter((i) => i.era === era),
+            sourceSummary: 'Cronología histórica de inventos',
+          }),
+        )
+        .filter((x): x is RarisimoQuestionRecord => x !== null);
+    },
+  },
+  {
+    id: 'flowers_all',
+    category: 'animales-naturaleza',
+    description: 'Flores reales',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'flowers_all',
+        configKey: 'flowers_all:all',
+        category: 'animales-naturaleza',
+        prompt: 'Di el nombre de una flor real',
+        constraintHint: 'Flor o planta floral reconocible',
+        rawItems: FLOWERS,
+        sourceSummary: 'Botánica básica de flores',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'flowers_letter',
+    category: 'animales-naturaleza',
+    description: 'Flores por inicial',
+    generate: () => {
+      const out: RarisimoQuestionRecord[] = [];
+      for (const letter of ['A', 'C', 'G', 'H', 'L', 'M', 'P']) {
+        const items = FLOWERS.filter((f) => getCanonicalLetter(f.label) === letter);
+        if (items.length < 2) continue;
+        const q = makeQuestion({
+          templateId: 'flowers_letter',
+          configKey: `flowers_letter:${letter}`,
+          category: 'animales-naturaleza',
+          prompt: `¿Qué flor empieza por la letra ${letter}?`,
+          constraintHint: `Empieza por la letra ${letter}`,
+          rawItems: items,
+          sourceSummary: 'Flores por letra inicial',
+        });
+        if (q) out.push(q);
+      }
+      return out;
+    },
+  },
+  {
+    id: 'trees_all',
+    category: 'animales-naturaleza',
+    description: 'Árboles reales',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'trees_all',
+        configKey: 'trees_all:all',
+        category: 'animales-naturaleza',
+        prompt: '¿Qué árbol conoces que exista en la naturaleza?',
+        constraintHint: 'Especie o nombre común de árbol',
+        rawItems: TREES,
+        sourceSummary: 'Botánica básica de árboles',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'space_missions_all',
+    category: 'ciencia',
+    description: 'Misiones y telescopios espaciales',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'space_missions_all',
+        configKey: 'space_missions_all:all',
+        category: 'ciencia',
+        prompt: 'Menciona una misión, sonda o telescopio espacial',
+        constraintHint: 'Exploración espacial real',
+        rawItems: SPACE_MISSIONS,
+        sourceSummary: 'Historia de la exploración espacial',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'arch_styles_all',
+    category: 'arte',
+    description: 'Estilos arquitectónicos',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'arch_styles_all',
+        configKey: 'arch_styles_all:all',
+        category: 'arte',
+        prompt: '¿Qué estilo arquitectónico sabes nombrar?',
+        constraintHint: 'Estilo o movimiento arquitectónico real',
+        rawItems: ARCHITECTURE_STYLES,
+        sourceSummary: 'Historia de la arquitectura',
+      });
+      return q ? [q] : [];
+    },
+  },
+  // Letter variants for existing rich datasets (fast, fun, accessible)
+  {
+    id: 'board_games_letter',
+    category: 'conocimiento-general',
+    description: 'Juegos de mesa por letra inicial',
+    generate: () => {
+      const out: RarisimoQuestionRecord[] = [];
+      for (const letter of ['A', 'C', 'D', 'P']) {
+        const items = BOARD_GAMES.filter((b) => getCanonicalLetter(b.label) === letter);
+        if (items.length < 3) continue;
+        const q = makeQuestion({
+          templateId: 'board_games_letter',
+          configKey: `board_games_letter:${letter}`,
+          category: 'conocimiento-general',
+          prompt: `¿Qué juego de mesa empieza por la letra ${letter}?`,
+          constraintHint: `Empieza por la letra ${letter}`,
+          rawItems: items,
+          sourceSummary: 'Juegos de mesa por inicial',
+        });
+        if (q) out.push(q);
+      }
+      return out;
+    },
+  },
+  {
+    id: 'spices_letter',
+    category: 'comida',
+    description: 'Especias y hierbas por inicial',
+    generate: () => {
+      const out: RarisimoQuestionRecord[] = [];
+      for (const letter of ['A', 'C', 'P']) {
+        const items = SPICES_AND_HERBS.filter((s) => getCanonicalLetter(s.label) === letter);
+        if (items.length < 4) continue;
+        const q = makeQuestion({
+          templateId: 'spices_letter',
+          configKey: `spices_letter:${letter}`,
+          category: 'comida',
+          prompt: `Menciona una especia o hierba que empiece por ${letter}`,
+          constraintHint: `Empieza por la letra ${letter}`,
+          rawItems: items,
+          sourceSummary: 'Especias y condimentos por inicial',
+        });
+        if (q) out.push(q);
+      }
+      return out;
+    },
+  },
+  {
+    id: 'clothing_letter',
+    category: 'conocimiento-general',
+    description: 'Prendas de vestir por inicial',
+    generate: () => {
+      const out: RarisimoQuestionRecord[] = [];
+      for (const letter of ['B', 'C', 'P']) {
+        const items = CLOTHING_ITEMS.filter((c) => getCanonicalLetter(c.label) === letter);
+        if (items.length < 4) continue;
+        const q = makeQuestion({
+          templateId: 'clothing_letter',
+          configKey: `clothing_letter:${letter}`,
+          category: 'conocimiento-general',
+          prompt: `¿Qué prenda de ropa empieza por la letra ${letter}?`,
+          constraintHint: `Empieza por la letra ${letter}`,
+          rawItems: items,
+          sourceSummary: 'Prendas de vestir por inicial',
+        });
+        if (q) out.push(q);
+      }
+      return out;
+    },
+  },
+  {
+    id: 'tools_letter',
+    category: 'conocimiento-general',
+    description: 'Herramientas por inicial',
+    generate: () => {
+      const out: RarisimoQuestionRecord[] = [];
+      for (const letter of ['A', 'C', 'L', 'S']) {
+        const items = TOOLS.filter((t) => getCanonicalLetter(t.label) === letter);
+        if (items.length < 3) continue;
+        const q = makeQuestion({
+          templateId: 'tools_letter',
+          configKey: `tools_letter:${letter}`,
+          category: 'conocimiento-general',
+          prompt: `Di una herramienta que empiece por ${letter}`,
+          constraintHint: `Empieza por la letra ${letter}`,
+          rawItems: items,
+          sourceSummary: 'Herramientas por inicial',
+        });
+        if (q) out.push(q);
+      }
+      return out;
+    },
+  },
+  {
+    id: 'insects_letter',
+    category: 'animales-naturaleza',
+    description: 'Insectos por inicial',
+    generate: () => {
+      const out: RarisimoQuestionRecord[] = [];
+      for (const letter of ['A', 'E', 'M']) {
+        const items = INSECTS.filter((i) => getCanonicalLetter(i.label) === letter);
+        if (items.length < 3) continue;
+        const q = makeQuestion({
+          templateId: 'insects_letter',
+          configKey: `insects_letter:${letter}`,
+          category: 'animales-naturaleza',
+          prompt: `¿Qué insecto empieza por la letra ${letter}?`,
+          constraintHint: `Empieza por la letra ${letter}`,
+          rawItems: items,
+          sourceSummary: 'Insectos por inicial',
+        });
+        if (q) out.push(q);
+      }
+      return out;
+    },
+  },
+  {
+    id: 'dinosaurs_letter',
+    category: 'animales-naturaleza',
+    description: 'Dinosaurios por inicial',
+    generate: () => {
+      const out: RarisimoQuestionRecord[] = [];
+      for (const letter of ['A', 'B', 'C', 'D', 'T']) {
+        const items = DINOSAURS.filter((d) => getCanonicalLetter(d.label) === letter);
+        if (items.length < 2) continue;
+        const q = makeQuestion({
+          templateId: 'dinosaurs_letter',
+          configKey: `dinosaurs_letter:${letter}`,
+          category: 'animales-naturaleza',
+          prompt: `Di un dinosaurio que empiece por la letra ${letter}`,
+          constraintHint: `Empieza por la letra ${letter}`,
+          rawItems: items,
+          sourceSummary: 'Dinosaurios por inicial',
+        });
+        if (q) out.push(q);
+      }
+      return out;
+    },
+  },
 ];
 
 let cachedAllQuestions: RarisimoQuestionRecord[] | null = null;
@@ -1732,14 +2642,18 @@ export function toPublicQuestion(q: RarisimoQuestionRecord): RarisimoPublicQuest
 /**
  * Picks the next question while:
  * 1. Never repeating an exact `configKey` in the same match
- * 2. Strongly avoiding consecutive repeats of the same `templateId` or `category`
+ * 2. Strongly avoiding semantically equivalent questions (`semanticGroup`) in the same match
+ * 3. Avoiding consecutive/recent repeats of the same `templateId` or `category`
  */
 export function pickNextRarisimoQuestion(params: {
   categories: RarisimoCategoryId[];
   familyFriendlyOnly: boolean;
   usedConfigKeys: Set<string>;
+  usedSemanticGroups?: Set<string>;
   lastTemplateId?: string | null;
   lastCategory?: RarisimoCategoryId | null;
+  recentTemplateIds?: string[];
+  recentCategories?: RarisimoCategoryId[];
   rng?: () => number;
 }): RarisimoQuestionRecord | null {
   const pool = generateValidatedPool(params.categories, params.familyFriendlyOnly);
@@ -1748,15 +2662,31 @@ export function pickNextRarisimoQuestion(params: {
   const unused = pool.filter((q) => !params.usedConfigKeys.has(q.configKey));
   if (unused.length === 0) return null;
 
-  // Prefer different template AND different category
-  let candidates = unused.filter(
-    (q) => q.templateId !== params.lastTemplateId && q.category !== params.lastCategory,
+  const usedSem = params.usedSemanticGroups;
+  const recentTpls = new Set<string>(params.recentTemplateIds ?? []);
+  if (params.lastTemplateId) recentTpls.add(params.lastTemplateId);
+  const recentCats = new Set<RarisimoCategoryId>(params.recentCategories ?? []);
+  if (params.lastCategory) recentCats.add(params.lastCategory);
+
+  const semFree = usedSem
+    ? unused.filter((q) => !q.semanticGroup || !usedSem.has(q.semanticGroup))
+    : unused;
+  const baseCandidates = semFree.length > 0 ? semFree : unused;
+
+  // Prefer fresh template AND fresh category (not seen in recent rounds)
+  let candidates = baseCandidates.filter(
+    (q) => !recentTpls.has(q.templateId) && !recentCats.has(q.category),
   );
   if (candidates.length === 0) {
-    candidates = unused.filter((q) => q.templateId !== params.lastTemplateId);
+    candidates = baseCandidates.filter(
+      (q) => q.templateId !== params.lastTemplateId && q.category !== params.lastCategory,
+    );
   }
   if (candidates.length === 0) {
-    candidates = unused;
+    candidates = baseCandidates.filter((q) => q.templateId !== params.lastTemplateId);
+  }
+  if (candidates.length === 0) {
+    candidates = baseCandidates;
   }
 
   const rand = params.rng ?? Math.random;
@@ -1812,6 +2742,8 @@ export function getRarisimoCatalogStats(): RarisimoCatalogStats {
       deidadesMitologicas: MYTH_DEITIES.length,
       relieveYMares: GEO_LANDFORMS.length + GEO_WATER_BODIES.length + GEO_ISLANDS.length,
       plantasYArboles: PLANTS_AND_TREES.length,
+      ...RARISIMO_EXPANSION_STATS,
+      ...RARISIMO_EXPANSION_7_STATS,
     },
     standardOneRarisimoPerQuestion: all.every((q) => q.rareAnswerCount === 1),
   };
