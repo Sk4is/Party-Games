@@ -40,7 +40,8 @@ const REGIONAL_EQUIVALENCE_GROUPS: string[][] = [
   ['perrito caliente', 'pancho', 'hot dog', 'completo', 'jocho'],
   ['donut', 'dona', 'rosquilla', 'berlina'],
   ['calcetin', 'media', 'soquete'],
-  ['jersey', 'sueter', 'sudadera', 'buzo', 'pullover', 'chompa'],
+  ['jersey', 'sueter', 'pullover', 'chompa'],
+  ['sudadera', 'buzo'],
   ['chaqueta', 'campera', 'chamarra', 'cazadora'],
   ['manta', 'cobija', 'frazada', 'edredon'],
   ['zapatilla', 'tenis', 'bamba', 'championes'],
@@ -145,7 +146,6 @@ const SAFE_TOKEN_VARIANTS: Record<string, string> = {
   tictac: 'tic tac',
   postit: 'post it',
   postits: 'post it',
-  whatsapp: 'movil',
   celular: 'celular',
   tele: 'tv',
   bici: 'bicicleta',
@@ -157,7 +157,6 @@ const SAFE_TOKEN_VARIANTS: Record<string, string> = {
   celu: 'celular',
   champu: 'champu',
   captus: 'cactus',
-  wifi: 'internet',
   tv: 'television',
 };
 
@@ -455,27 +454,36 @@ export function matchSpanishAnswer(rawInput: string, question: T5iQuestion): T5i
   }
 
   // Tier 3: Conservative phrase-boundary match (for natural player phrasing like "mi telefono celular" or "una taza de cafe")
-  // Only triggers when player wrote >=2 words and a synonym appears as an intact word-bounded phrase.
+  // Only triggers when player wrote >=2 words, a synonym appears intact, AND the extra unmatched
+  // content words do not exceed 1 word (so e.g. "bufanda de abrigo" never merges into "Abrigo").
   const inputTokens = singularKey.split(' ').filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
-  if (inputTokens.length >= 2 && inputTokens.length <= 6) {
+  if (inputTokens.length >= 2 && inputTokens.length <= 5) {
     const paddedInput = ` ${singularKey} `;
-    const phraseScores: Array<{ entry: CandidateEntry; matchLen: number }> = [];
+    const phraseScores: Array<{ entry: CandidateEntry; matchLen: number; extraTokens: number }> = [];
 
     for (const c of candidates) {
       let bestLen = 0;
+      let bestExtra = Infinity;
       for (const form of c.singularForms) {
         if (form.length < 4) continue;
         if (paddedInput.includes(` ${form} `)) {
-          bestLen = Math.max(bestLen, form.length);
+          const formTokens = form.split(' ').filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
+          const extraTokens = Math.max(0, inputTokens.length - formTokens.length);
+          // Reject matches where too many extra content words change the meaning
+          if (extraTokens > 1 && formTokens.length === 1) continue;
+          if (form.length > bestLen || (form.length === bestLen && extraTokens < bestExtra)) {
+            bestLen = form.length;
+            bestExtra = extraTokens;
+          }
         }
       }
       if (bestLen > 0) {
-        phraseScores.push({ entry: c, matchLen: bestLen });
+        phraseScores.push({ entry: c, matchLen: bestLen, extraTokens: bestExtra });
       }
     }
 
     if (phraseScores.length > 0) {
-      phraseScores.sort((a, b) => b.matchLen - a.matchLen);
+      phraseScores.sort((a, b) => a.extraTokens - b.extraTokens || b.matchLen - a.matchLen);
       const topLen = phraseScores[0].matchLen;
       const topHits = phraseScores.filter((p) => p.matchLen === topLen);
       if (topHits.length === 1) {

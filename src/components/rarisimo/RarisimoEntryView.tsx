@@ -5,17 +5,13 @@ import {
   RARISIMO_TAGLINE,
   RARISIMO_TIERS,
   RARISIMO_TIER_ORDER,
-  type RarisimoCometStyle,
 } from '../../types/rarisimo';
-import { RarisimoCometCustomizer } from './RarisimoCometCustomizer';
 
 interface RarisimoEntryViewProps {
   playerName: string;
-  playerComet: RarisimoCometStyle;
   onChangeName: (name: string) => void;
-  onChangeComet: (comet: RarisimoCometStyle) => void;
-  onCreateRoom: (name: string, comet: RarisimoCometStyle) => void;
-  onJoinRoom: (code: string, name: string, comet: RarisimoCometStyle) => void;
+  onCreateRoom: (name: string) => void;
+  onJoinRoom: (code: string, name: string) => void;
   onBackToMenu: () => void;
   onOpenInfo: () => void;
   busy: boolean;
@@ -25,9 +21,7 @@ interface RarisimoEntryViewProps {
 
 export const RarisimoEntryView: React.FC<RarisimoEntryViewProps> = ({
   playerName,
-  playerComet,
   onChangeName,
-  onChangeComet,
   onCreateRoom,
   onJoinRoom,
   onBackToMenu,
@@ -41,12 +35,12 @@ export const RarisimoEntryView: React.FC<RarisimoEntryViewProps> = ({
 
   const handleSubmitCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    onCreateRoom(playerName.trim() || 'Anfitrión', playerComet);
+    onCreateRoom(playerName.trim() || 'Anfitrión');
   };
 
   const handleSubmitJoin = (e: React.FormEvent) => {
     e.preventDefault();
-    onJoinRoom(joinCode, playerName.trim() || 'Jugador', playerComet);
+    onJoinRoom(joinCode, playerName.trim() || 'Jugador');
   };
 
   return (
@@ -99,7 +93,7 @@ export const RarisimoEntryView: React.FC<RarisimoEntryViewProps> = ({
         {/* Entry Card */}
         <div className="w-full max-w-lg rounded-3xl border border-violet-300/25 bg-[#090b24]/82 backdrop-blur-xl shadow-[0_24px_70px_rgba(0,0,0,0.68),0_0_45px_rgba(99,102,241,0.2)] p-5 sm:p-7 space-y-5">
           {/* Player identity */}
-          <div className="space-y-3">
+          <div className="space-y-2.5">
             <label className="block text-xs font-bold uppercase tracking-wider text-violet-200/80">
               Tu nombre
             </label>
@@ -111,13 +105,9 @@ export const RarisimoEntryView: React.FC<RarisimoEntryViewProps> = ({
               placeholder="Escribe tu apodo..."
               className="w-full min-h-[48px] px-4 rounded-2xl bg-[#050718] border border-violet-300/25 focus:border-cyan-300 focus:outline-none text-white placeholder:text-violet-300/40 font-semibold text-base"
             />
-
-            <RarisimoCometCustomizer
-              value={playerComet}
-              onChange={onChangeComet}
-              playerName={playerName}
-              compact
-            />
+            <p className="text-[11px] text-violet-200/65">
+              Se te asignará un cometa automáticamente. Podrás personalizarlo después dentro del lobby.
+            </p>
           </div>
 
           {/* Mode tabs */}

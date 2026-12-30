@@ -20,9 +20,38 @@ import {
   safeCloseWebSocket,
   safeSendWebSocket,
 } from '../utils/safeWebSocket';
+import { createConnectionResilience, reportConnectionStatus } from '../utils/connectionResilience';
 
 const PLAYER_ID_KEY = 'fam2play_t5i_player_id';
 const CONFIG_PREFS_KEY = 'fam2play_t5i_config_prefs';
+const RECONNECT_TOKEN_PREFIX = 'fam2play_t5i_token_';
+
+function loadReconnectToken(code: string): string | undefined {
+  if (typeof window === 'undefined' || !code) return undefined;
+  try {
+    return localStorage.getItem(`${RECONNECT_TOKEN_PREFIX}${code.toUpperCase()}`) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function saveReconnectToken(code: string, token: string): void {
+  if (typeof window === 'undefined' || !code || !token) return;
+  try {
+    localStorage.setItem(`${RECONNECT_TOKEN_PREFIX}${code.toUpperCase()}`, token);
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function clearReconnectToken(code?: string): void {
+  if (typeof window === 'undefined' || !code) return;
+  try {
+    localStorage.removeItem(`${RECONNECT_TOKEN_PREFIX}${code.toUpperCase()}`);
+  } catch {
+    // ignore
+  }
+}
 
 export type T5iConnectionStatus = 'IDLE' | 'CONNECTING' | 'CONNECTED' | 'RECONNECTING' | 'ERROR';
 
@@ -90,6 +119,7 @@ export function useTop5ImposibleSocket(initialRoomCode?: string | null) {
   const reqSeqRef = useRef(0);
 
   const serverClockOffsetRef = useRef(0);
+  const lastActivityRef = useRef(Date.now());
   const activeSessionRef = useRef<{ code: string; player?: T5iPlayerPayload; isReconnect: boolean } | null>(null);
 
   const showNotification = useCallback((notif: T5iNotification) => {
@@ -122,7 +152,12 @@ export function useTop5ImposibleSocket(initialRoomCode?: string | null) {
 
   const handleServerMessage = useCallback(
     (msg: T5iServerMessage) => {
+      lastActivityRef.current = Date.now();
       switch (msg.type) {
+        case 'SESSION_TOKEN': {
+          saveReconnectToken(msg.code, msg.token);
+          break;
+        }
         case 'PONG': {
           if (typeof msg.clientSentAt === 'number') {
             const rtt = Math.max(0, Date.now() - msg.clientSentAt);
@@ -170,12 +205,14 @@ export function useTop5ImposibleSocket(initialRoomCode?: string | null) {
         }
         case 'ERROR': {
           setIsAnswerPending(false);
-          if (msg.code === 'ROOM_NOT_FOUND' || msg.code === 'PLAYER_NOT_FOUND') {
+          if (msg.code === 'ROOM_NOT_FOUND' || msg.code === 'PLAYER_NOT_FOUND' || msg.code === 'INVALID_RECONNECT_TOKEN') {
+            clearReconnectToken(activeSessionRef.current?.code);
             activeSessionRef.current = null;
             sessionRecovery.clearActiveSession();
             clearTimers();
             setRoomState(null);
             setConnectionStatus('ERROR');
+            reportConnectionStatus('idle');
           }
           setErrorMsg(msg.message);
           break;
@@ -206,8 +243,9 @@ export function useTop5ImposibleSocket(initialRoomCode?: string | null) {
         const delay = getBoundedBackoffDelay(reconnectAttemptRef.current);
         reconnectAttemptRef.current += 1;
         setConnectionStatus('RECONNECTING');
+        reportConnectionStatus('reconnecting');
         if (reconnectAttemptRef.current >= 2) {
-          setErrorMsg('Reconectando con la sala en tiempo real...');
+          setErrorMsg('Reconectando a la partida...');
         }
         reconnectTimerRef.current = setTimeout(() => {
           if (!unmountedRef.current && !manualLeaveRef.current && activeSessionRef.current) {
@@ -250,7 +288,9 @@ export function useTop5ImposibleSocket(initialRoomCode?: string | null) {
 
         socketRef.current = ws;
         reconnectAttemptRef.current = 0;
+        lastActivityRef.current = Date.now();
         setConnectionStatus('CONNECTED');
+        reportConnectionStatus('connected');
         setErrorMsg(null);
 
         if (session.isReconnect || !session.player) {
@@ -258,6 +298,7 @@ export function useTop5ImposibleSocket(initialRoomCode?: string | null) {
             type: 'RECONNECT',
             code: session.code,
             playerId,
+            reconnectToken: loadReconnectToken(session.code),
           });
         } else {
           safeSendWebSocket(ws, {
@@ -326,13 +367,29 @@ export function useTop5ImposibleSocket(initialRoomCode?: string | null) {
       void openSocket({ code: codeToResume, isReconnect: true });
     }
 
+    const cleanupResilience = createConnectionResilience({
+      getSocket: () => socketRef.current,
+      sendPing: () => {
+        safeSendWebSocket(socketRef.current, { type: 'PING', clientSentAt: Date.now() });
+      },
+      getLastActivityTime: () => lastActivityRef.current,
+      onReconnect: () => {
+        if (!unmountedRef.current && !manualLeaveRef.current && activeSessionRef.current) {
+          void openSocket({ ...activeSessionRef.current, isReconnect: true });
+        }
+      },
+      logTag: '[RespuestaPopular]',
+    });
+
     return () => {
       unmountedRef.current = true;
+      cleanupResilience();
       clearTimers();
       connectAbortRef.current?.abort();
       if (notifTimerRef.current) clearTimeout(notifTimerRef.current);
       safeCloseWebSocket(socketRef.current, 'Component unmounted');
       socketRef.current = null;
+      reportConnectionStatus('idle');
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -431,6 +488,7 @@ export function useTop5ImposibleSocket(initialRoomCode?: string | null) {
   const leaveRoom = useCallback(() => {
     manualLeaveRef.current = true;
     hasJoinedRoomRef.current = false;
+    clearReconnectToken(activeSessionRef.current?.code);
     activeSessionRef.current = null;
     clearTimers();
     connectAbortRef.current?.abort();
@@ -440,6 +498,7 @@ export function useTop5ImposibleSocket(initialRoomCode?: string | null) {
     sessionRecovery.clearActiveSession();
     setRoomState(null);
     setConnectionStatus('IDLE');
+    reportConnectionStatus('idle');
     setErrorMsg(null);
     setIsAnswerPending(false);
   }, [clearTimers]);

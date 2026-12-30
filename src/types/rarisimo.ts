@@ -569,6 +569,7 @@ export type RarisimoClientMessage =
       name: string;
       avatar?: string;
       comet?: RarisimoCometStyle;
+      reconnectToken?: string;
       requestId?: string;
     }
   | { type: 'UPDATE_AVATAR'; avatar: string; requestId?: string }
@@ -599,6 +600,7 @@ export type RarisimoClientMessage =
 
 export type RarisimoServerMessage =
   | { type: 'ROOM_STATE'; state: RarisimoRoomState }
+  | { type: 'SESSION_TOKEN'; roomCode: string; playerId: string; token: string }
   | { type: 'ERROR'; code: string; message: string; requestId?: string }
   | { type: 'PONG'; serverNow: number };
 

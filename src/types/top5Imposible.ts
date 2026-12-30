@@ -1,9 +1,9 @@
 /**
- * Shared types and constants for "TOP 5 IMPOSIBLE" inside FAM2PLAY.
+ * Shared types and constants for "LA RESPUESTA POPULAR" inside FAM2PLAY.
  */
 
 export const T5I_GAME_TYPE = 'top-5-imposible' as const;
-export const T5I_GAME_NAME = 'Top 5 Imposible';
+export const T5I_GAME_NAME = 'La Respuesta Popular';
 export const T5I_WS_PATH = '/ws/top-5-imposible';
 
 export type T5iGameMode = 'INDIVIDUAL' | 'TEAM';
@@ -293,7 +293,7 @@ export interface T5iPlayerPayload {
 
 export type T5iClientMessage =
   | { type: 'JOIN_ROOM'; code: string; player: T5iPlayerPayload }
-  | { type: 'RECONNECT'; code: string; playerId: string }
+  | { type: 'RECONNECT'; code: string; playerId: string; reconnectToken?: string }
   | { type: 'PING'; clientSentAt?: number }
   | { type: 'UPDATE_CONFIG'; config: Partial<T5iConfig>; requestId?: string }
   | { type: 'ADD_MANUAL_PLAYER'; name: string; teamId?: string; avatar?: string; requestId?: string }
@@ -317,6 +317,7 @@ export type T5iClientMessage =
 
 export type T5iServerMessage =
   | { type: 'ROOM_STATE'; state: T5iRoomState; serverNow: number }
+  | { type: 'SESSION_TOKEN'; code: string; playerId: string; token: string }
   | { type: 'ANSWER_ACK'; roundId: string; accepted: boolean; reason?: string; requestId?: string }
   | { type: 'ERROR'; message: string; code?: string; requestId?: string }
   | { type: 'NOTIFICATION'; id: string; text: string; variant: 'info' | 'warning' | 'success' }

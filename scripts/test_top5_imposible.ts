@@ -15,6 +15,7 @@ import {
 } from '../src/data/top5Imposible/engine';
 import {
   T5I_DEFAULT_CONFIG,
+  T5I_GAME_NAME,
   T5iPlayer,
   T5iRoomState,
   T5iServerMessage,
@@ -538,6 +539,72 @@ async function testWebSocketExhaustion() {
   }
 }
 
+function testFalseDuplicateRegressions() {
+  assert.equal(T5I_GAME_NAME, 'La Respuesta Popular', 'Visible game name must be La Respuesta Popular');
+
+  const q235 = T5I_QUESTIONS.find((q) => q.id === 't5i_train_q235');
+  assert.ok(q235, 'Expected t5i_train_q235 to exist');
+  const mAbrigo = matchSpanishAnswer('abrigo', q235);
+  const mBufanda = matchSpanishAnswer('bufanda', q235);
+  assert.ok(
+    !(mAbrigo.matched && mBufanda.matched && mAbrigo.answer?.id === mBufanda.answer?.id),
+    'bufanda and abrigo must NEVER be treated as duplicate answers!'
+  );
+  const mGuantes = matchSpanishAnswer('guantes', q235);
+  const mGorro = matchSpanishAnswer('gorro', q235);
+  assert.ok(
+    !(mGuantes.matched && mGorro.matched && mGuantes.answer?.id === mGorro.answer?.id),
+    'guantes and gorro must NEVER be treated as duplicate answers!'
+  );
+  const mJersey = matchSpanishAnswer('jersey', q235);
+  const mSudadera = matchSpanishAnswer('sudadera', q235);
+  assert.ok(
+    !(mJersey.matched && mSudadera.matched && mJersey.answer?.id === mSudadera.answer?.id),
+    'jersey and sudadera must NEVER be treated as duplicate answers!'
+  );
+
+  const q3567 = T5I_QUESTIONS.find((q) => q.id === 't5i_train_q3567');
+  assert.ok(q3567, 'Expected t5i_train_q3567 to exist');
+  const cChaqueta = matchSpanishAnswer('chaqueta', q3567);
+  const cAbrigo = matchSpanishAnswer('abrigo', q3567);
+  const cSudadera = matchSpanishAnswer('sudadera', q3567);
+  assert.ok(
+    !(cChaqueta.matched && cAbrigo.matched && cChaqueta.answer?.id === cAbrigo.answer?.id),
+    'chaqueta and abrigo must NOT collide in t5i_train_q3567!'
+  );
+  assert.ok(
+    !(cChaqueta.matched && cSudadera.matched && cChaqueta.answer?.id === cSudadera.answer?.id),
+    'chaqueta and sudadera must NOT collide in t5i_train_q3567!'
+  );
+
+  const q7927 = T5I_QUESTIONS.find((q) => q.id === 't5i_train_q7927');
+  if (q7927) {
+    const mTv = matchSpanishAnswer('televisión', q7927);
+    const mWifi = matchSpanishAnswer('wifi', q7927);
+    const mWhatsapp = matchSpanishAnswer('whatsapp', q7927);
+    assert.ok(!(mTv.matched && mWifi.matched && mTv.answer?.id === mWifi.answer?.id), 'wifi must not collide with televisión');
+    assert.ok(!(mTv.matched && mWhatsapp.matched && mTv.answer?.id === mWhatsapp.answer?.id), 'whatsapp must not collide with televisión');
+  }
+
+  // Round-level check: bufanda & abrigo submitted by 2 players must NOT cancel each other
+  const res = resolveT5iRound({
+    roundNumber: 1,
+    question: q235,
+    players: [makePlayer('a', 'Ana'), makePlayer('b', 'Luis')],
+    teams: [],
+    rawSubmissions: new Map([
+      ['a', 'abrigo'],
+      ['b', 'bufanda'],
+    ]),
+  });
+  const subA = res.submissions.find((s) => s.playerId === 'a')!;
+  const subB = res.submissions.find((s) => s.playerId === 'b')!;
+  assert.notEqual(subA.outcome, 'DUPLICATE_COLLISION', 'abrigo must not be flagged as duplicate of bufanda');
+  assert.notEqual(subB.outcome, 'DUPLICATE_COLLISION', 'bufanda must not be flagged as duplicate of abrigo');
+
+  console.log('✅ [7/7] False-duplicate regressions (bufanda/abrigo, guantes/gorro, chaqueta/sudadera, wifi/whatsapp, rename) passed');
+}
+
 async function runAll() {
   testBankIntegrity();
   testSpanishMatcher();
@@ -545,7 +612,8 @@ async function runAll() {
   await testWebSocketMultiModeAndSecurity();
   await testWebSocketSharedDeviceMode();
   await testWebSocketExhaustion();
-  console.log('\n🎉 ALL TOP 5 IMPOSIBLE TESTS PASSED!');
+  testFalseDuplicateRegressions();
+  console.log('\n🎉 ALL LA RESPUESTA POPULAR TESTS PASSED!');
 }
 
 runAll().catch((err) => {

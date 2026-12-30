@@ -14,6 +14,48 @@
 
 import { safeCloseWebSocket } from './safeWebSocket';
 
+export type GlobalConnectionBannerState = 'hidden' | 'reconnecting' | 'recovered';
+
+type ConnectionBannerListener = (state: GlobalConnectionBannerState) => void;
+
+const bannerListeners = new Set<ConnectionBannerListener>();
+let currentBannerState: GlobalConnectionBannerState = 'hidden';
+let recoveredClearTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function subscribeConnectionBanner(listener: ConnectionBannerListener): () => void {
+  bannerListeners.add(listener);
+  listener(currentBannerState);
+  return () => {
+    bannerListeners.delete(listener);
+  };
+}
+
+export function reportConnectionStatus(status: 'connected' | 'reconnecting' | 'idle'): void {
+  if (recoveredClearTimer) {
+    clearTimeout(recoveredClearTimer);
+    recoveredClearTimer = null;
+  }
+
+  let next: GlobalConnectionBannerState = 'hidden';
+  if (status === 'reconnecting') {
+    next = 'reconnecting';
+  } else if (status === 'connected' && currentBannerState === 'reconnecting') {
+    next = 'recovered';
+    recoveredClearTimer = setTimeout(() => {
+      currentBannerState = 'hidden';
+      for (const listener of bannerListeners) listener('hidden');
+      recoveredClearTimer = null;
+    }, 2600);
+  } else {
+    next = 'hidden';
+  }
+
+  if (next !== currentBannerState) {
+    currentBannerState = next;
+    for (const listener of bannerListeners) listener(next);
+  }
+}
+
 export interface ResilienceManagerOptions {
   getSocket: () => WebSocket | null;
   onReconnect: () => void;
@@ -62,15 +104,15 @@ export function createConnectionResilience({
       return;
     }
 
-    // 2. If app was suspended/backgrounded for > 3.5 seconds, mobile OS socket is almost always dead.
-    // Force immediate reconnection to beat the server grace period (15s) and re-sync state in <200ms.
-    if (elapsedSinceHidden > 3500 || elapsedSinceLastActivity > 10000) {
+    // 2. If app was suspended/backgrounded for > 5 seconds, mobile OS socket is frequently stale.
+    // Force immediate silent reconnection inside the server grace period (10 min) and re-sync state.
+    if (elapsedSinceHidden > 5000 || elapsedSinceLastActivity > 15000) {
       safeCloseWebSocket(ws, 'Background wakeup reset');
       onReconnect();
       return;
     }
 
-    // 3. Otherwise, if socket appears open, send an immediate heartbeat ping and set a 1500ms watchdog
+    // 3. Otherwise, if socket appears open, send an immediate heartbeat ping and set a 2000ms watchdog
     if (ws.readyState === WebSocket.OPEN) {
       const pingSentAt = Date.now();
       try {
@@ -86,7 +128,7 @@ export function createConnectionResilience({
           safeCloseWebSocket(ws, 'Zombie socket detected');
           onReconnect();
         }
-      }, 1500);
+      }, 2000);
     }
   };
 

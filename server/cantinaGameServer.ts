@@ -3021,13 +3021,14 @@ export class CantinaServer {
 
     const anyConnected = room.players.some((p) => p.isConnected);
     if (!anyConnected) {
-      setTimeout(() => {
+      const cleanupTimer = setTimeout(() => {
         const checkRoom = this.rooms.get(conn.roomCode);
         if (checkRoom && !checkRoom.players.some((p) => p.isConnected)) {
           this.rooms.delete(conn.roomCode);
           roomRegistry.unregister(conn.roomCode);
         }
-      }, 60000);
+      }, 15 * 60 * 1000);
+      cleanupTimer.unref?.();
     } else {
       this.broadcastRoom(room);
     }

@@ -20,10 +20,41 @@ import {
   type RarisimoTierId,
 } from '../types/rarisimo';
 
+import { getBoundedBackoffDelay } from '../utils/safeWebSocket';
+import { createConnectionResilience, reportConnectionStatus } from '../utils/connectionResilience';
+
 const PLAYER_ID_KEY = 'fam2play_rarisimo_player_id';
 const PLAYER_NAME_KEY = 'fam2play_rarisimo_player_name';
 const PLAYER_AVATAR_KEY = 'fam2play_rarisimo_player_avatar';
 const PLAYER_COMET_KEY = 'fam2play_rarisimo_player_comet';
+const RECONNECT_TOKEN_PREFIX = 'fam2play_rarisimo_token_';
+
+function loadRarisimoToken(code: string): string | undefined {
+  if (typeof window === 'undefined' || !code) return undefined;
+  try {
+    return localStorage.getItem(`${RECONNECT_TOKEN_PREFIX}${code.toUpperCase()}`) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function saveRarisimoToken(code: string, token: string): void {
+  if (typeof window === 'undefined' || !code || !token) return;
+  try {
+    localStorage.setItem(`${RECONNECT_TOKEN_PREFIX}${code.toUpperCase()}`, token);
+  } catch {
+    // ignore
+  }
+}
+
+function clearRarisimoToken(code?: string | null): void {
+  if (typeof window === 'undefined' || !code) return;
+  try {
+    localStorage.removeItem(`${RECONNECT_TOKEN_PREFIX}${code.toUpperCase()}`);
+  } catch {
+    // ignore
+  }
+}
 
 function getOrCreatePlayerId(): string {
   try {
@@ -92,6 +123,8 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
   const reconnectAttemptRef = useRef(0);
   const hasJoinedRoomRef = useRef(false);
   const inFlightEntryActionRef = useRef(false);
+  const manualLeaveRef = useRef(false);
+  const lastActivityRef = useRef(Date.now());
   const playerNameRef = useRef(playerName);
   const playerAvatarRef = useRef(playerAvatar);
   const playerCometRef = useRef(playerComet);
@@ -172,14 +205,17 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
       const ws = new WebSocket(wsUrl);
       wsRef.current = ws;
 
+      manualLeaveRef.current = false;
       ws.onopen = () => {
         if (unmountedRef.current || wsRef.current !== ws) {
           ws.close();
           return;
         }
         reconnectAttemptRef.current = 0;
+        lastActivityRef.current = Date.now();
         setConnected(true);
         setConnecting(false);
+        reportConnectionStatus('connected');
         const nameToSend = (explicitName ?? playerNameRef.current).trim() || 'Jugador';
         const cometToSend = explicitComet ?? playerCometRef.current;
         ws.send(
@@ -190,6 +226,7 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
             name: nameToSend,
             avatar: 'COMET',
             comet: cometToSend,
+            reconnectToken: loadRarisimoToken(cleanCode),
             requestId: makeRequestId(),
           } satisfies RarisimoClientMessage),
         );
@@ -197,6 +234,7 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
 
       ws.onmessage = (event) => {
         if (unmountedRef.current || wsRef.current !== ws) return;
+        lastActivityRef.current = Date.now();
         let msg: RarisimoServerMessage;
         try {
           msg = JSON.parse(String(event.data)) as RarisimoServerMessage;
@@ -204,7 +242,9 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
           return;
         }
 
-        if (msg.type === 'ROOM_STATE') {
+        if (msg.type === 'SESSION_TOKEN') {
+          saveRarisimoToken(msg.roomCode, msg.token);
+        } else if (msg.type === 'ROOM_STATE') {
           hasJoinedRoomRef.current = true;
           const serverNow = msg.state.serverNow;
           if (typeof serverNow === 'number') {
@@ -219,10 +259,16 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
           });
         } else if (msg.type === 'ERROR') {
           setError(msg.message);
-          if (msg.code === 'ROOM_FULL' || msg.code === 'ROOM_NOT_FOUND') {
+          if (
+            msg.code === 'ROOM_FULL' ||
+            msg.code === 'ROOM_NOT_FOUND' ||
+            msg.code === 'INVALID_RECONNECT_TOKEN'
+          ) {
+            clearRarisimoToken(activeRoomCodeRef.current);
             activeRoomCodeRef.current = null;
             hasJoinedRoomRef.current = false;
             clearReconnectTimer();
+            reportConnectionStatus('idle');
           }
         } else if (msg.type === 'PONG') {
           setClockOffsetMs(msg.serverNow - Date.now());
@@ -240,11 +286,12 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
         setConnected(false);
         setConnecting(false);
 
-        if (activeRoomCodeRef.current && hasJoinedRoomRef.current && reconnectAttemptRef.current < 8) {
-          const delay = Math.min(5000, 600 * Math.pow(1.5, reconnectAttemptRef.current));
+        if (!manualLeaveRef.current && activeRoomCodeRef.current && hasJoinedRoomRef.current) {
+          const delay = getBoundedBackoffDelay(reconnectAttemptRef.current);
           reconnectAttemptRef.current += 1;
+          reportConnectionStatus('reconnecting');
           reconnectTimerRef.current = setTimeout(() => {
-            if (!unmountedRef.current && activeRoomCodeRef.current) {
+            if (!unmountedRef.current && !manualLeaveRef.current && activeRoomCodeRef.current) {
               connectSocket(activeRoomCodeRef.current);
             }
           }, delay);
@@ -326,7 +373,9 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
   );
 
   const leaveRoom = useCallback(() => {
+    manualLeaveRef.current = true;
     clearReconnectTimer();
+    clearRarisimoToken(activeRoomCodeRef.current);
     activeRoomCodeRef.current = null;
     hasJoinedRoomRef.current = false;
     sendRaw({ type: 'LEAVE_ROOM', requestId: makeRequestId() });
@@ -344,6 +393,7 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
     setRoomState(null);
     setConnected(false);
     setConnecting(false);
+    reportConnectionStatus('idle');
     setError(null);
   }, [clearReconnectTimer, sendRaw]);
 
@@ -469,10 +519,28 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
       }
     }, 15_000);
 
+    const cleanupResilience = createConnectionResilience({
+      getSocket: () => wsRef.current,
+      sendPing: () => {
+        if (wsRef.current?.readyState === WebSocket.OPEN) {
+          wsRef.current.send(JSON.stringify({ type: 'PING' }));
+        }
+      },
+      getLastActivityTime: () => lastActivityRef.current,
+      onReconnect: () => {
+        if (!unmountedRef.current && !manualLeaveRef.current && activeRoomCodeRef.current) {
+          connectSocket(activeRoomCodeRef.current);
+        }
+      },
+      logTag: '[Rarisimo]',
+    });
+
     return () => {
       unmountedRef.current = true;
+      cleanupResilience();
       clearInterval(pingInterval);
       clearReconnectTimer();
+      reportConnectionStatus('idle');
       if (wsRef.current) {
         const ws = wsRef.current;
         wsRef.current = null;

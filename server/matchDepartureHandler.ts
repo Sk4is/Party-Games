@@ -7,7 +7,18 @@
  * - Pinturillo (min: 2)
  */
 
-export type SupportedGameType = 'la-bomba' | 'la-peor-respuesta' | 'pinturillo' | 'palabra-secreta' | 'codigo-rojo';
+export type SupportedGameType =
+  | 'la-bomba'
+  | 'la-peor-respuesta'
+  | 'pinturillo'
+  | 'palabra-secreta'
+  | 'codigo-rojo'
+  | 'coartada'
+  | 'entre-topos'
+  | 'la_cantina_del_farol'
+  | 'adivina-como-puedas'
+  | 'top-5-imposible'
+  | 'rarisimo';
 
 export const GAME_MINIMUM_PLAYERS: Record<SupportedGameType, number> = {
   'la-bomba': 2,
@@ -15,9 +26,23 @@ export const GAME_MINIMUM_PLAYERS: Record<SupportedGameType, number> = {
   'pinturillo': 2,
   'palabra-secreta': 4,
   'codigo-rojo': 2,
+  'coartada': 2,
+  'entre-topos': 3,
+  'la_cantina_del_farol': 2,
+  'adivina-como-puedas': 2,
+  'top-5-imposible': 2,
+  'rarisimo': 1,
 };
 
-export const RECONNECTION_GRACE_PERIOD_MS = 15000; // 15 seconds grace period (10-15s requirement)
+/**
+ * Generous temporary disconnection grace period (10 minutes).
+ * Temporary network drops, tab switches, phone locks, or slow refreshes
+ * MUST NOT remove players from rooms or abort active matches.
+ */
+export const RECONNECTION_GRACE_PERIOD_MS = 10 * 60 * 1000;
+
+/** Host reconnect window before deterministic host transfer (2 minutes). */
+export const HOST_RECONNECT_GRACE_MS = 2 * 60 * 1000;
 
 export type AbortReasonCode =
   | 'HOST_LEFT_NOT_ENOUGH_PLAYERS'
@@ -40,6 +65,7 @@ export interface MinimalPlayer {
   name: string;
   isConnected: boolean;
   isHost?: boolean;
+  connectionStatus?: 'connected' | 'disconnected' | 'reconnecting' | 'left';
 }
 
 class MatchDepartureHandler {
@@ -49,11 +75,19 @@ class MatchDepartureHandler {
     roomId: string;
     playerId: string;
     gameType: SupportedGameType;
+    disconnectedAt: number;
     onExpire: () => void;
   }>();
 
   public getMinimumPlayers(gameType: SupportedGameType): number {
     return GAME_MINIMUM_PLAYERS[gameType] || 2;
+  }
+
+  /**
+   * Checks whether a player is currently inside their temporary disconnection window.
+   */
+  public hasPendingGracePeriod(roomId: string, playerId: string): boolean {
+    return this.pendingGracePeriods.has(`${roomId}:${playerId}`);
   }
 
   /**
@@ -64,7 +98,9 @@ class MatchDepartureHandler {
     players: T[],
     excludePlayerId?: string
   ): T | undefined {
-    return players.find((p) => p.isConnected && p.id !== excludePlayerId);
+    return players.find(
+      (p) => p.isConnected && p.connectionStatus !== 'left' && p.id !== excludePlayerId
+    );
   }
 
   /**
@@ -158,7 +194,8 @@ class MatchDepartureHandler {
     roomId: string,
     playerId: string,
     gameType: SupportedGameType,
-    onPermanentLeave: () => void
+    onPermanentLeave: () => void,
+    graceMs: number = RECONNECTION_GRACE_PERIOD_MS
   ): void {
     this.cancelGracePeriod(roomId, playerId);
 
@@ -167,13 +204,15 @@ class MatchDepartureHandler {
       this.pendingGracePeriods.delete(key);
       console.log(`[DepartureHandler] Periodo de gracia expirado para ${playerId} en sala ${roomId}. Tratando como abandono definitivo.`);
       onPermanentLeave();
-    }, RECONNECTION_GRACE_PERIOD_MS);
+    }, graceMs);
+    timeout.unref?.();
 
     this.pendingGracePeriods.set(key, {
       timeout,
       roomId,
       playerId,
       gameType,
+      disconnectedAt: Date.now(),
       onExpire: onPermanentLeave,
     });
   }

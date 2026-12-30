@@ -177,7 +177,7 @@ export const Top5RevealView: React.FC<Top5RevealViewProps> = ({
               ProtoQA ({reveal.totalResponses} resp.)
             </button>
           </div>
-          <h2 className="text-xl sm:text-2xl font-black text-white font-display leading-snug">
+          <h2 className="font-sans text-lg sm:text-2xl font-semibold sm:font-bold text-white leading-[1.35] tracking-[-0.01em]">
             {reveal.prompt}
           </h2>
         </div>

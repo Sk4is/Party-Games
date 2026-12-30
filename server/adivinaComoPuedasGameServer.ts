@@ -37,10 +37,11 @@ import {
   validateCanStartMatch,
 } from '../src/data/adivinaComoPuedas/engine';
 import { roomRegistry } from './roomRegistry';
+import { SESSION_STABILITY_POLICY } from './roomSessionStore';
 
 const MAX_PLAYERS_PER_ROOM = 40;
-const HOST_TRANSFER_GRACE_MS = 30_000;
-const EMPTY_ROOM_CLEANUP_MS = 5 * 60_000;
+const HOST_TRANSFER_GRACE_MS = SESSION_STABILITY_POLICY.HOST_TRANSFER_GRACE_MS;
+const EMPTY_ROOM_CLEANUP_MS = SESSION_STABILITY_POLICY.EMPTY_ROOM_CLEANUP_MS;
 const MAX_PROCESSED_REQUEST_IDS = 400;
 
 const MANUAL_AVATARS = ['😄', '🎭', '🦊', '🐼', '🦁', '🐸', '🐙', '🦄', '🐧', '🐯', '🐨', '🦉', '🎲', '🎯', '🚀', '⭐'];

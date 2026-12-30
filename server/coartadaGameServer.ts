@@ -516,8 +516,8 @@ export class CoartadaServer {
       player.isConnected = false;
     }
 
-    // Temporary disconnect grace of 30 seconds
-    setTimeout(() => {
+    // Temporary disconnect grace of 10 minutes so refreshes/locks never abort matches
+    const timeout = setTimeout(() => {
       const currRoom = this.rooms.get(client.roomId);
       if (!currRoom) return;
       const currPlayer = currRoom.players.find((p) => p.id === client.playerId);
@@ -534,7 +534,8 @@ export class CoartadaServer {
           this.broadcastRoom(currRoom);
         }
       }
-    }, 30000);
+    }, 10 * 60 * 1000);
+    timeout.unref?.();
 
     this.broadcastRoom(room);
   }

@@ -62,9 +62,7 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
   const {
     playerId,
     playerName,
-    playerComet,
     setPlayerName,
-    setPlayerComet,
     roomState,
     entryBusy,
     error,
@@ -234,9 +232,7 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
       {!roomState ? (
         <RarisimoEntryView
           playerName={playerName}
-          playerComet={playerComet}
           onChangeName={setPlayerName}
-          onChangeComet={setPlayerComet}
           onCreateRoom={createRoom}
           onJoinRoom={joinRoom}
           onBackToMenu={handleLeaveToMenu}

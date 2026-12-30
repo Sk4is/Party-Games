@@ -736,8 +736,10 @@ export class EntreToposServer {
       player.isConnected = false;
     }
 
-    // 30 seconds disconnect grace period
-    setTimeout(() => {
+    this.broadcastRoom(room);
+
+    // 10 minutes temporary disconnect grace period (prevents false removals on tab switch / phone lock)
+    const graceTimer = setTimeout(() => {
       const currentRoom = this.rooms.get(client.roomId);
       if (!currentRoom) return;
 
@@ -771,9 +773,8 @@ export class EntreToposServer {
         }
         this.broadcastRoom(currentRoom);
       }
-    }, 30000);
-
-    this.broadcastRoom(room);
+    }, 10 * 60 * 1000);
+    graceTimer.unref?.();
   }
 
   /**

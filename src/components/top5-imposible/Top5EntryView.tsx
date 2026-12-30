@@ -96,8 +96,8 @@ export const Top5EntryView: React.FC<Top5EntryViewProps> = ({
           <div className="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-cyan-400 via-sky-500 to-amber-400 flex items-center justify-center text-3xl shadow-lg shadow-cyan-500/25">
             🏆
           </div>
-          <h1 className="text-4xl sm:text-5xl font-black font-display tracking-tight text-white">
-            TOP 5 <span className="text-cyan-400">IMPOSIBLE</span>
+          <h1 className="text-3xl sm:text-5xl font-black font-display tracking-tight text-white leading-tight">
+            LA RESPUESTA <span className="text-cyan-400">POPULAR</span>
           </h1>
           <p className="text-sm sm:text-base text-slate-300 max-w-md mx-auto leading-snug">
             Elige la respuesta más popular que <strong className="text-white">nadie más</strong> escoja. Si dos coinciden, ambos suman <strong className="text-rose-300">cero puntos</strong>.

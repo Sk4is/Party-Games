@@ -34,9 +34,10 @@ import {
   validateCanStartT5iMatch,
 } from '../src/data/top5Imposible/engine';
 import { roomRegistry } from './roomRegistry';
+import { SESSION_STABILITY_POLICY, roomSessionStore } from './roomSessionStore';
 
-const HOST_TRANSFER_GRACE_MS = 30_000;
-const EMPTY_ROOM_CLEANUP_MS = 5 * 60_000;
+const HOST_TRANSFER_GRACE_MS = SESSION_STABILITY_POLICY.HOST_TRANSFER_GRACE_MS;
+const EMPTY_ROOM_CLEANUP_MS = SESSION_STABILITY_POLICY.EMPTY_ROOM_CLEANUP_MS;
 const MAX_PROCESSED_REQUEST_IDS = 500;
 const MAX_ANSWER_LENGTH = 80;
 
@@ -259,6 +260,7 @@ export class Top5ImposibleServer {
     if (room.cleanupTimer) clearTimeout(room.cleanupTimer);
     this.rooms.delete(code);
     roomRegistry.unregister(code);
+    roomSessionStore.clearRoom(code);
   }
 
   private send(ws: WebSocket, message: T5iServerMessage): void {
@@ -471,7 +473,7 @@ export class Top5ImposibleServer {
     }
 
     if (msg.type === 'RECONNECT') {
-      this.handleReconnect(conn, msg.code, msg.playerId);
+      this.handleReconnect(conn, msg.code, msg.playerId, msg.reconnectToken);
       return;
     }
 
@@ -581,6 +583,8 @@ export class Top5ImposibleServer {
         clearTimeout(room.cleanupTimer);
         room.cleanupTimer = null;
       }
+      const token = roomSessionStore.issueToken(code, existing.id);
+      this.send(conn.ws, { type: 'SESSION_TOKEN', code, playerId: existing.id, token });
       this.broadcastState(room);
       return;
     }
@@ -632,11 +636,18 @@ export class Top5ImposibleServer {
       room.cleanupTimer = null;
     }
 
+    const token = roomSessionStore.issueToken(code, newPlayer.id);
+    this.send(conn.ws, { type: 'SESSION_TOKEN', code, playerId: newPlayer.id, token });
     this.broadcastNotification(room, `${newPlayer.name} se ha unido a la sala.`, 'info');
     this.broadcastState(room);
   }
 
-  private handleReconnect(conn: ClientConnection, rawCode: string, playerId: string): void {
+  private handleReconnect(
+    conn: ClientConnection,
+    rawCode: string,
+    playerId: string,
+    reconnectToken?: string
+  ): void {
     const code = (rawCode || '').trim().toUpperCase();
     const room = this.rooms.get(code);
     if (!room) {
@@ -646,6 +657,10 @@ export class Top5ImposibleServer {
     const player = room.players.get(playerId);
     if (!player) {
       this.sendError(conn.ws, 'No se encontró tu jugador en esta sala.', 'PLAYER_NOT_FOUND');
+      return;
+    }
+    if (!roomSessionStore.verifyToken(code, playerId, reconnectToken, true)) {
+      this.sendError(conn.ws, 'Credencial de reconexión no válida.', 'INVALID_RECONNECT_TOKEN');
       return;
     }
     player.isConnected = true;
@@ -659,6 +674,8 @@ export class Top5ImposibleServer {
       clearTimeout(room.cleanupTimer);
       room.cleanupTimer = null;
     }
+    const freshToken = roomSessionStore.issueToken(code, player.id);
+    this.send(conn.ws, { type: 'SESSION_TOKEN', code, playerId: player.id, token: freshToken });
     this.broadcastState(room);
   }
 
@@ -673,6 +690,7 @@ export class Top5ImposibleServer {
 
     if (room.phase === 'LOBBY') {
       room.players.delete(playerId);
+      roomSessionStore.revokePlayer(room.code, playerId);
       if (room.hostId === playerId) {
         const nextHost = Array.from(room.players.values()).find((p) => !p.isManual);
         if (nextHost) this.setHost(room, nextHost.id);

@@ -152,10 +152,10 @@ export const Top5QuestionView: React.FC<Top5QuestionViewProps> = ({
             <span>Turno de {activeSharedPlayer.name}</span>
           </div>
         )}
-        <h2 className="text-xl sm:text-3xl font-black text-white leading-tight font-display">
+        <h2 className="font-sans text-[19px] sm:text-2xl font-semibold sm:font-bold text-white leading-[1.35] tracking-[-0.01em]">
           {round.prompt}
         </h2>
-        <p className="text-xs text-slate-400">
+        <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
           Piensa en una respuesta popular que nadie más vaya a escribir. Si alguien repite tu respuesta, ambos sumáis 0.
         </p>
       </section>

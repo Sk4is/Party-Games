@@ -80,7 +80,7 @@ export const Top5ImposibleGame: React.FC<Top5ImposibleGameProps> = ({
             </button>
             <div className="min-w-0">
               <div className="text-sm font-black tracking-tight text-white truncate">
-                TOP 5 <span className="text-cyan-400">IMPOSIBLE</span>
+                LA RESPUESTA <span className="text-cyan-400">POPULAR</span>
               </div>
               <div className="text-[11px] font-bold text-slate-400 tabular-nums">
                 Sala {roomState.code}

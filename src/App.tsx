@@ -8,6 +8,7 @@ import { MainMenu } from './components/MainMenu';
 import { Player, GameConfig, LPRPlayer, LaPeorRespuestaConfig } from './types';
 import { sessionRecovery } from './services/sessionRecovery';
 import { BackendConnectingModal } from './components/common/BackendConnectingModal';
+import { ConnectionStatusBanner } from './components/common/ConnectionStatusBanner';
 
 const PlayerSetup = lazy(() => import('./components/PlayerSetup').then((m) => ({ default: m.PlayerSetup })));
 const LaBombaGame = lazy(() => import('./components/LaBombaGame').then((m) => ({ default: m.LaBombaGame })));
@@ -261,6 +262,8 @@ export default function App() {
     <div className="min-h-screen bg-slate-950 text-slate-100 font-['Plus_Jakarta_Sans',sans-serif]">
       {/* Backend cold-start / connection modal (indeterminate, Spanish Spain, non-intrusive) */}
       <BackendConnectingModal />
+      {/* Unobtrusive automatic reconnection banner across all games */}
+      <ConnectionStatusBanner />
 
       {currentView === 'MENU' && (
         <MainMenu onSelectGame={handleSelectGame} />

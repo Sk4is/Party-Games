@@ -103,8 +103,9 @@ async function runTests() {
     console.log('- Cobertura de datasets:', JSON.stringify(stats.datasetCounts));
   }
 
-  assert.ok(all.length >= 100, `Expected >=100 validated configs, got ${all.length}`);
+  assert.ok(all.length >= 400, `Expected >=400 validated configs, got ${all.length}`);
 
+  const seenPrompts = new Set<string>();
   for (const cat of RARISIMO_CATEGORIES) {
     assert.ok(
       (stats.categoryCounts[cat.id] ?? 0) > 0,
@@ -114,6 +115,9 @@ async function runTests() {
 
   for (const q of all) {
     assert.equal(validateGeneratedQuestion(q), true, `Question failed validation: ${q.configKey}`);
+    const pKey = q.prompt.toLowerCase().trim();
+    assert.ok(!seenPrompts.has(pKey), `Duplicate exact prompt found: ${q.configKey} :: ${q.prompt}`);
+    seenPrompts.add(pKey);
     const rare = q.answers.filter((a) => a.tier === 'RARISIMO' && a.points === 100);
     assert.equal(rare.length, 1, `Question ${q.configKey} must have EXACTLY 1 100-pt answer (got ${rare.length})`);
     const seen = new Set<string>();
@@ -124,14 +128,14 @@ async function runTests() {
       seen.add(k);
     }
   }
-  console.log(`✓ Test 1: Catálogo procedural (>=100 configs, ${RARISIMO_CATEGORIES.length} categorías, exactamente 1 respuesta de 100 m por pregunta)`);
+  console.log(`✓ Test 1: Catálogo procedural (>=400 configs: ${all.length}, ${RARISIMO_CATEGORIES.length} categorías, 0 prompts duplicados, 1x 100 m por pregunta)`);
 
-  // 2. Non-repetition & consecutive template diversity
+  // 2. Non-repetition, cross-match soft avoidance & consecutive template diversity
   const used = new Set<string>();
   let lastTpl: string | null = null;
   let lastCat: (typeof RARISIMO_CATEGORIES)[number]['id'] | null = null;
   let consecutiveSameTpl = 0;
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 30; i++) {
     const q = pickNextRarisimoQuestion({
       categories: RARISIMO_CATEGORIES.map((c) => c.id),
       familyFriendlyOnly: true,
@@ -147,7 +151,16 @@ async function runTests() {
     lastCat = q.category;
   }
   assert.equal(consecutiveSameTpl, 0, 'Consecutive rounds should not repeat templateId');
-  console.log('✓ Test 2: Sin repeticiones ni plantillas consecutivas idénticas en 20 rondas');
+
+  // Verify soft cross-match exclusion avoids keys from a previous match when plenty remain
+  const match2Pick = pickNextRarisimoQuestion({
+    categories: RARISIMO_CATEGORIES.map((c) => c.id),
+    familyFriendlyOnly: true,
+    usedConfigKeys: new Set(),
+    crossMatchRecentConfigKeys: used,
+  });
+  assert.ok(match2Pick && !used.has(match2Pick.configKey), 'Cross-match history should avoid recent questions when fresh ones exist');
+  console.log('✓ Test 2: Sin repeticiones en 30 rondas, sin plantillas consecutivas y evitación entre partidas');
 
   // 3. Spanish normalization, regional synonyms, autocorrection & ambiguity
   const geoAmerica = all.find((q) => q.configKey === 'geo_country_continent:america');

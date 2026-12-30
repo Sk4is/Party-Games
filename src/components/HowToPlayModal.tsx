@@ -626,7 +626,7 @@ const GAMES: GameGuide[] = [
   },
   {
     id: 'top-5-imposible',
-    name: 'Top 5 Imposible',
+    name: 'La Respuesta Popular',
     icon: '🏆',
     tagline: 'Acierta la respuesta más popular que nadie más elija',
     playersBadge: '2–10 Jugadores',

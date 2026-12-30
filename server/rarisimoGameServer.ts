@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { roomRegistry } from './roomRegistry';
+import { SESSION_STABILITY_POLICY, roomSessionStore } from './roomSessionStore';
 import {
   RARISIMO_ASCENT_MS,
   RARISIMO_AVATARS,
@@ -122,8 +123,8 @@ interface InternalRoom {
 }
 
 const VALID_CATEGORY_IDS = new Set<RarisimoCategoryId>(RARISIMO_CATEGORIES.map((c) => c.id));
-const EMPTY_ROOM_TTL_MS = 5 * 60 * 1000;
-const HOST_DISCONNECT_GRACE_MS = 10 * 1000;
+const EMPTY_ROOM_TTL_MS = SESSION_STABILITY_POLICY.EMPTY_ROOM_CLEANUP_MS;
+const HOST_DISCONNECT_GRACE_MS = SESSION_STABILITY_POLICY.HOST_TRANSFER_GRACE_MS;
 const MAX_PROCESSED_REQUESTS = 500;
 
 function sanitizeName(raw: string): string {
@@ -187,10 +188,54 @@ export class RarisimoServer {
   public readonly wss: WebSocketServer;
   private rooms = new Map<string, InternalRoom>();
   private socketMeta = new Map<WebSocket, { roomCode: string; playerId: string }>();
+  private recentCrossMatchConfigKeys: string[] = [];
+  private recentCrossMatchSemanticGroups: string[] = [];
+  private static readonly MAX_CROSS_MATCH_KEYS = 45;
+  private static readonly MAX_CROSS_MATCH_SEMANTIC = 30;
+  private static readonly HISTORY_SNAPSHOT_NS = 'rarisimo-recent-history';
 
   constructor(existingWss?: WebSocketServer) {
     this.wss = existingWss ?? new WebSocketServer({ noServer: true });
+    this.loadCrossMatchHistory();
     this.wss.on('connection', (ws) => this.handleConnection(ws));
+  }
+
+  private loadCrossMatchHistory(): void {
+    const saved = roomSessionStore.loadSnapshot<{
+      configKeys?: unknown;
+      semanticGroups?: unknown;
+    }>(RarisimoServer.HISTORY_SNAPSHOT_NS);
+    if (!saved) return;
+    if (Array.isArray(saved.configKeys)) {
+      this.recentCrossMatchConfigKeys = saved.configKeys
+        .filter((x): x is string => typeof x === 'string' && x.length > 0)
+        .slice(-RarisimoServer.MAX_CROSS_MATCH_KEYS);
+    }
+    if (Array.isArray(saved.semanticGroups)) {
+      this.recentCrossMatchSemanticGroups = saved.semanticGroups
+        .filter((x): x is string => typeof x === 'string' && x.length > 0)
+        .slice(-RarisimoServer.MAX_CROSS_MATCH_SEMANTIC);
+    }
+  }
+
+  private recordCrossMatchQuestion(q: RarisimoQuestionRecord): void {
+    this.recentCrossMatchConfigKeys = [
+      ...this.recentCrossMatchConfigKeys.filter((k) => k !== q.configKey),
+      q.configKey,
+    ].slice(-RarisimoServer.MAX_CROSS_MATCH_KEYS);
+
+    if (q.semanticGroup) {
+      this.recentCrossMatchSemanticGroups = [
+        ...this.recentCrossMatchSemanticGroups.filter((g) => g !== q.semanticGroup),
+        q.semanticGroup,
+      ].slice(-RarisimoServer.MAX_CROSS_MATCH_SEMANTIC);
+    }
+
+    roomSessionStore.saveSnapshot(RarisimoServer.HISTORY_SNAPSHOT_NS, {
+      configKeys: this.recentCrossMatchConfigKeys,
+      semanticGroups: this.recentCrossMatchSemanticGroups,
+      updatedAt: Date.now(),
+    });
   }
 
   public getRoomCount(): number {
@@ -395,6 +440,7 @@ export class RarisimoServer {
         this.clearRoomTimers(room);
         this.rooms.delete(room.roomCode);
         roomRegistry.unregister(room.roomCode);
+        roomSessionStore.clearRoom(room.roomCode);
       }
     }, EMPTY_ROOM_TTL_MS);
     room.cleanupTimer.unref?.();
@@ -678,7 +724,11 @@ export class RarisimoServer {
     const existing = room.players.get(playerId);
 
     if (existing) {
-      // Reconnection — preserve all scores, stats, submissions, and host status!
+      if (!roomSessionStore.verifyToken(room.roomCode, existing.id, msg.reconnectToken, true)) {
+        this.sendError(ws, 'INVALID_RECONNECT_TOKEN', 'Credencial de reconexión no válida.', msg.requestId);
+        return;
+      }
+      // Reconnection — preserve all scores, stats, comet customization, submissions, and host status!
       existing.ws = ws;
       existing.connected = true;
       existing.lastSeenAt = Date.now();
@@ -694,6 +744,13 @@ export class RarisimoServer {
         room.hostTransferTimer = null;
       }
 
+      const freshToken = roomSessionStore.issueToken(room.roomCode, existing.id);
+      this.send(ws, {
+        type: 'SESSION_TOKEN',
+        roomCode: room.roomCode,
+        playerId: existing.id,
+        token: freshToken,
+      });
       this.setNotice(room, `${existing.name} se ha reconectado.`, 'info');
       this.broadcastState(room);
       return;
@@ -737,6 +794,8 @@ export class RarisimoServer {
     }
     this.socketMeta.set(ws, { roomCode: room.roomCode, playerId });
 
+    const token = roomSessionStore.issueToken(room.roomCode, playerId);
+    this.send(ws, { type: 'SESSION_TOKEN', roomCode: room.roomCode, playerId, token });
     this.setNotice(room, `${newPlayer.name} se unió a la sala.`, 'info');
     this.broadcastState(room);
   }
@@ -881,6 +940,8 @@ export class RarisimoServer {
       lastCategory: room.lastCategory,
       recentTemplateIds: room.recentTemplateIds,
       recentCategories: room.recentCategories,
+      crossMatchRecentConfigKeys: new Set(this.recentCrossMatchConfigKeys),
+      crossMatchRecentSemanticGroups: new Set(this.recentCrossMatchSemanticGroups),
     });
 
     if (!nextQuestion) {
@@ -894,6 +955,7 @@ export class RarisimoServer {
     if (nextQuestion.semanticGroup) {
       room.usedSemanticGroups.add(nextQuestion.semanticGroup);
     }
+    this.recordCrossMatchQuestion(nextQuestion);
     room.lastTemplateId = nextQuestion.templateId;
     room.lastCategory = nextQuestion.category;
     room.recentTemplateIds = [...room.recentTemplateIds.slice(-3), nextQuestion.templateId];
@@ -1815,6 +1877,7 @@ export class RarisimoServer {
   private handleLeaveRoom(ws: WebSocket, room: InternalRoom, player: InternalPlayer): void {
     this.socketMeta.delete(ws);
     room.players.delete(player.id);
+    roomSessionStore.revokePlayer(room.roomCode, player.id);
     room.submissions.delete(player.id);
     room.pendingClarifications.delete(player.id);
     room.pendingFeedback.delete(player.id);

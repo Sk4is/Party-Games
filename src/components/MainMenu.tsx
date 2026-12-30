@@ -880,7 +880,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({ onSelectGame }) => {
             </div>
           </div>
 
-          {/* CARD 16: TOP 5 IMPOSIBLE */}
+          {/* CARD 16: LA RESPUESTA POPULAR */}
           <div
             id="card-top-5-imposible"
             role="button"
@@ -906,7 +906,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({ onSelectGame }) => {
               </div>
 
               <h2 className="text-2xl sm:text-3xl font-black font-display text-white tracking-wide mb-2 group-hover:text-[#67E8F9] transition-colors duration-200">
-                TOP 5 IMPOSIBLE
+                LA RESPUESTA POPULAR
               </h2>
               <p className="text-slate-300/90 text-sm sm:text-base font-normal leading-snug">
                 &ldquo;Encuentra la respuesta más popular que nadie más elija. Si dos jugadores coinciden, ambos se llevan cero puntos.&rdquo;

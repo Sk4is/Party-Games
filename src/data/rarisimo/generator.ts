@@ -80,7 +80,16 @@ import {
   SPACE_MISSIONS,
   TREES,
 } from './datasetsExpansion7';
+import { CREATIVE_QUESTIONS_8A, type CreativeRarisimoPromptSpec } from './datasetsExpansion8A';
+import { CREATIVE_QUESTIONS_8B } from './datasetsExpansion8B';
+import { CREATIVE_QUESTIONS_8C } from './datasetsExpansion8C';
 import { getCanonicalLetter, normalizeRarisimoText, stripLeadingArticle } from './matcher';
+
+const ALL_CREATIVE_8: CreativeRarisimoPromptSpec[] = [
+  ...CREATIVE_QUESTIONS_8A,
+  ...CREATIVE_QUESTIONS_8B,
+  ...CREATIVE_QUESTIONS_8C,
+];
 
 const ALL_CHEMICAL_ELEMENTS = [...SCIENCE_ELEMENTS, ...EXTRA_CHEMICAL_ELEMENTS];
 
@@ -2593,6 +2602,32 @@ export const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
       return out;
     },
   },
+  // ===================== RARÍSIMO 8.0: PREGUNTAS CREATIVAS, AMPLIAS Y VARIADAS =====================
+  ...ALL_CREATIVE_8.map((spec): QuestionTemplateSpec => ({
+    id: spec.templateId,
+    category: spec.category,
+    description: spec.prompt,
+    generate: () => {
+      const q = makeQuestion({
+        templateId: spec.templateId,
+        configKey: spec.id,
+        category: spec.category,
+        prompt: spec.prompt,
+        constraintHint: spec.constraintHint,
+        semanticGroup: spec.semanticGroup,
+        sourceSummary: spec.sourceSummary,
+        rawItems: spec.items.map((item) => ({
+          id: item.id,
+          label: item.label,
+          aliases: item.aliases ?? [],
+          baseFamiliarity: item.fam,
+          familyFriendly: true,
+          note: item.note,
+        })),
+      });
+      return q ? [q] : [];
+    },
+  })),
 ];
 
 let cachedAllQuestions: RarisimoQuestionRecord[] | null = null;
@@ -2654,6 +2689,8 @@ export function pickNextRarisimoQuestion(params: {
   lastCategory?: RarisimoCategoryId | null;
   recentTemplateIds?: string[];
   recentCategories?: RarisimoCategoryId[];
+  crossMatchRecentConfigKeys?: Set<string>;
+  crossMatchRecentSemanticGroups?: Set<string>;
   rng?: () => number;
 }): RarisimoQuestionRecord | null {
   const pool = generateValidatedPool(params.categories, params.familyFriendlyOnly);
@@ -2671,7 +2708,26 @@ export function pickNextRarisimoQuestion(params: {
   const semFree = usedSem
     ? unused.filter((q) => !q.semanticGroup || !usedSem.has(q.semanticGroup))
     : unused;
-  const baseCandidates = semFree.length > 0 ? semFree : unused;
+  const matchLevelCandidates = semFree.length > 0 ? semFree : unused;
+
+  // Softly avoid questions shown in recent previous matches when enough fresh ones exist
+  const crossKeys = params.crossMatchRecentConfigKeys;
+  const crossSem = params.crossMatchRecentSemanticGroups;
+  const crossFresh =
+    crossKeys && crossKeys.size > 0
+      ? matchLevelCandidates.filter(
+          (q) =>
+            !crossKeys.has(q.configKey) &&
+            (!crossSem || !q.semanticGroup || !crossSem.has(q.semanticGroup)),
+        )
+      : matchLevelCandidates;
+  const crossKeyOnlyFresh =
+    crossFresh.length > 0
+      ? crossFresh
+      : crossKeys && crossKeys.size > 0
+        ? matchLevelCandidates.filter((q) => !crossKeys.has(q.configKey))
+        : matchLevelCandidates;
+  const baseCandidates = crossKeyOnlyFresh.length > 0 ? crossKeyOnlyFresh : matchLevelCandidates;
 
   // Prefer fresh template AND fresh category (not seen in recent rounds)
   let candidates = baseCandidates.filter(
@@ -2744,6 +2800,7 @@ export function getRarisimoCatalogStats(): RarisimoCatalogStats {
       plantasYArboles: PLANTS_AND_TREES.length,
       ...RARISIMO_EXPANSION_STATS,
       ...RARISIMO_EXPANSION_7_STATS,
+      preguntasCreativas8: ALL_CREATIVE_8.length,
     },
     standardOneRarisimoPerQuestion: all.every((q) => q.rareAnswerCount === 1),
   };
