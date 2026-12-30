@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { roomRegistry } from './roomRegistry';
 import {
+  RARISIMO_ASCENT_MS,
   RARISIMO_AVATARS,
   RARISIMO_CATEGORIES,
   RARISIMO_COUNTDOWN_SECONDS,
@@ -429,7 +430,10 @@ export class RarisimoServer {
       ownSubmission,
       pendingFeedback,
       reportConfirmation,
-      lastReveal: room.phase === 'ROUND_REVEAL' ? room.lastReveal : null,
+      lastReveal:
+        room.phase === 'ROUND_ASCENT' || room.phase === 'ROUND_REVEAL'
+          ? room.lastReveal
+          : null,
       finalLeaderboard: room.phase === 'FINAL_RESULTS' ? room.finalLeaderboard : null,
       submittedPlayerIds: submittedIds,
       ownValidating: room.validatingPlayerIds.has(playerId),
@@ -517,6 +521,9 @@ export class RarisimoServer {
     }
 
     switch (msg.type) {
+      case 'UPDATE_AVATAR':
+        this.handleUpdateAvatar(room, player, msg.avatar);
+        break;
       case 'UPDATE_CONFIG':
         this.handleUpdateConfig(room, player, ws, msg.config, msg.requestId);
         break;
@@ -526,7 +533,7 @@ export class RarisimoServer {
       case 'SUBMIT_ANSWER':
         void this.handleSubmitAnswer(room, player, ws, msg.text, msg.requestId).catch(() => {
           room.validatingPlayerIds.delete(player.id);
-          this.sendError(ws, 'VALIDATION_ERROR', 'Error al verificar la respuesta. Inténtalo de nuevo.', msg.requestId);
+          this.sendError(ws, 'VALIDATION_ERROR', 'No se pudo comprobar ahora. Inténtalo de nuevo.', msg.requestId);
         });
         break;
       case 'CONFIRM_CLARIFICATION':
@@ -594,7 +601,7 @@ export class RarisimoServer {
       existing.connected = true;
       existing.lastSeenAt = Date.now();
       if (msg.name) existing.name = sanitizeName(msg.name);
-      if (msg.avatar) existing.avatar = sanitizeAvatar(msg.avatar);
+      if (!existing.avatar && msg.avatar) existing.avatar = sanitizeAvatar(msg.avatar);
       this.socketMeta.set(ws, { roomCode: room.roomCode, playerId: existing.id });
 
       if (existing.id === room.hostId && room.hostTransferTimer) {
@@ -643,6 +650,17 @@ export class RarisimoServer {
     this.socketMeta.set(ws, { roomCode: room.roomCode, playerId });
 
     this.setNotice(room, `${newPlayer.name} se unió a la sala.`, 'info');
+    this.broadcastState(room);
+  }
+
+  private handleUpdateAvatar(
+    room: InternalRoom,
+    player: InternalPlayer,
+    rawAvatar: string,
+  ): void {
+    const clean = sanitizeAvatar(rawAvatar);
+    if (player.avatar === clean) return;
+    player.avatar = clean;
     this.broadcastState(room);
   }
 
@@ -881,13 +899,13 @@ export class RarisimoServer {
         extMatch = {
           status: 'UNVERIFIED' as const,
           autoCorrected: false,
-          reason: `La verificación externa no respondió a tiempo. Prueba otra respuesta o reporta «${rawText}».`,
+          reason: 'No hemos podido comprobarla. Prueba otra o solicita revisión.',
         };
       } finally {
         room.validatingPlayerIds.delete(player.id);
       }
 
-      // Guard against round resolution, reconnect/leave, or match reset while awaiting Wikidata
+      // Guard against round resolution, reconnect/leave, or match reset while awaiting external lookup
       if (
         room.matchId !== matchId ||
         room.phase !== 'QUESTION_ACTIVE' ||
@@ -919,7 +937,7 @@ export class RarisimoServer {
         room.pendingFeedback.set(player.id, {
           status: 'INVALID',
           rawText,
-          reason: extMatch.reason || 'Esa respuesta no cumple las condiciones de esta pregunta.',
+          reason: extMatch.reason || 'Esa respuesta no cumple la pregunta. ¡Prueba otra!',
           originalSubmittedAt: now,
         });
         this.broadcastState(room);
@@ -929,9 +947,7 @@ export class RarisimoServer {
       room.pendingFeedback.set(player.id, {
         status: 'UNVERIFIED',
         rawText,
-        reason:
-          extMatch.reason ||
-          `Aún no hemos podido verificar «${rawText}». Prueba otra respuesta o repórtala para revisión.`,
+        reason: 'No hemos podido comprobarla. Prueba otra o solicita revisión.',
         originalSubmittedAt: now,
       });
       this.broadcastState(room);
@@ -943,9 +959,7 @@ export class RarisimoServer {
       room.pendingFeedback.set(player.id, {
         status: 'UNVERIFIED',
         rawText,
-        reason:
-          match.reason ||
-          `Aún no hemos podido verificar «${rawText}». Prueba otra respuesta o repórtala para revisión.`,
+        reason: 'No hemos podido comprobarla. Prueba otra o solicita revisión.',
         originalSubmittedAt: now,
       });
       this.broadcastState(room);
@@ -957,7 +971,7 @@ export class RarisimoServer {
     room.pendingFeedback.set(player.id, {
       status: 'INVALID',
       rawText,
-      reason: match.reason || 'Esa respuesta no cumple la pregunta. ¡Inténtalo de nuevo!',
+      reason: match.reason || 'Esa respuesta no cumple la pregunta. ¡Prueba otra!',
       originalSubmittedAt: now,
     });
     this.broadcastState(room);
@@ -1309,17 +1323,39 @@ export class RarisimoServer {
       previousLeaderId,
       newLeaderId,
       leaderChanged,
-      awaitingHostAdvance: true,
+      awaitingHostAdvance: false,
       isLastRound: room.round >= room.config.totalRounds,
     };
 
+    const now = Date.now();
+    // Synchronized 3-second ascent cinematic before revealing complete player results!
+    room.phase = 'ROUND_ASCENT';
+    room.phaseStartedAt = now;
+    room.phaseEndsAt = now + RARISIMO_ASCENT_MS;
+    room.pendingFeedback.clear();
+    room.pendingClarifications.clear();
+    this.broadcastState(room);
+
+    room.phaseTimer = setTimeout(() => {
+      this.enterRoundReveal(room);
+    }, RARISIMO_ASCENT_MS);
+    room.phaseTimer.unref?.();
+  }
+
+  private enterRoundReveal(room: InternalRoom): void {
+    if (room.phase !== 'ROUND_ASCENT') return;
+    if (room.phaseTimer) {
+      clearTimeout(room.phaseTimer);
+      room.phaseTimer = null;
+    }
     const now = Date.now();
     room.phase = 'ROUND_REVEAL';
     room.phaseStartedAt = now;
     // HOST-CONTROLLED PROGRESSION: Never auto-advance from ROUND_REVEAL!
     room.phaseEndsAt = 0;
-    room.pendingFeedback.clear();
-    room.pendingClarifications.clear();
+    if (room.lastReveal) {
+      room.lastReveal.awaitingHostAdvance = true;
+    }
     this.broadcastState(room);
   }
 

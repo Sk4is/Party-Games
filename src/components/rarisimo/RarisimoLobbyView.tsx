@@ -22,10 +22,12 @@ import {
   type RarisimoConfig,
   type RarisimoRoomState,
 } from '../../types/rarisimo';
+import { RarisimoEmojiPicker } from './RarisimoEmojiPicker';
 
 interface RarisimoLobbyViewProps {
   state: RarisimoRoomState;
   playerId: string;
+  onUpdateAvatar: (avatar: string) => void;
   onUpdateConfig: (patch: Partial<RarisimoConfig>) => void;
   onStartGame: () => void;
   onLeave: () => void;
@@ -36,6 +38,7 @@ interface RarisimoLobbyViewProps {
 export const RarisimoLobbyView: React.FC<RarisimoLobbyViewProps> = ({
   state,
   playerId,
+  onUpdateAvatar,
   onUpdateConfig,
   onStartGame,
   onLeave,
@@ -182,11 +185,27 @@ export const RarisimoLobbyView: React.FC<RarisimoLobbyViewProps> = ({
             })}
 
             {state.players.length === 1 && (
-              <div className="rounded-2xl border border-dashed border-violet-400/35 bg-violet-500/[0.06] px-4 py-4 text-center text-xs text-violet-200/85 leading-relaxed">
-                Puedes empezar <strong className="text-white">en solitario</strong> (1 jugador) o compartir el código para invitar hasta 9 amigos más.
+              <div className="rounded-2xl border border-dashed border-violet-400/35 bg-violet-500/[0.06] px-4 py-3 text-center text-xs text-violet-200/85 leading-relaxed">
+                Puedes empezar <strong className="text-white">en solitario</strong> o compartir el código para invitar hasta 9 amigos más.
               </div>
             )}
           </div>
+
+          {/* Lobby Emoji Customizer (saved to room profile & persists across reconnect) */}
+          {(() => {
+            const me = state.players.find((p) => p.id === playerId);
+            if (!me) return null;
+            return (
+              <div className="mt-5 pt-4 border-t border-white/10">
+                <RarisimoEmojiPicker
+                  selected={me.avatar}
+                  playerName={me.name}
+                  onSelect={onUpdateAvatar}
+                  compact
+                />
+              </div>
+            );
+          })()}
         </section>
 
         {/* Host Config Panel */}

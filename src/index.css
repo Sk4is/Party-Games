@@ -2763,6 +2763,112 @@ body,
   will-change: transform;
 }
 
+/* The Impossible Tower 3.0 — Living World, Typing Particles & 3s Ascent */
+@keyframes rarisimo-type-particle {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale(0.45);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(calc(var(--px, 0px) * 0.25), -8px, 0) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--px, 0px), var(--py, -46px), 0) scale(0.25);
+  }
+}
+
+@keyframes rarisimo-submit-pulse {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7); }
+  45% { transform: scale(1.015); box-shadow: 0 0 0 10px rgba(52, 211, 153, 0); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); }
+}
+
+@keyframes rarisimo-ascent-trail {
+  0% { opacity: 0; transform: scaleY(0.2); }
+  25% { opacity: 0.95; transform: scaleY(1.25); }
+  80% { opacity: 0.7; transform: scaleY(1); }
+  100% { opacity: 0; transform: scaleY(0.4); }
+}
+
+@keyframes rarisimo-lightning {
+  0%, 92%, 100% { opacity: 0; }
+  94% { opacity: 0.55; }
+  95.5% { opacity: 0.1; }
+  97% { opacity: 0.7; }
+}
+
+@keyframes rarisimo-cloud-drift {
+  0%, 100% { transform: translate3d(-18px, 0, 0); }
+  50% { transform: translate3d(18px, 0, 0); }
+}
+
+@keyframes rarisimo-firefly {
+  0%, 100% { transform: translate3d(0, 0, 0); opacity: 0.2; }
+  35% { transform: translate3d(8px, -12px, 0); opacity: 0.9; }
+  70% { transform: translate3d(-6px, -22px, 0); opacity: 0.65; }
+}
+
+@keyframes rarisimo-ray-sway {
+  0%, 100% { transform: rotate(-4deg) scale(1); opacity: 0.22; }
+  50% { transform: rotate(4deg) scale(1.05); opacity: 0.36; }
+}
+
+@keyframes rarisimo-rarity-shockwave {
+  0% { transform: translate(-50%, -50%) scale(0.3); opacity: 0.95; }
+  100% { transform: translate(-50%, -50%) scale(2.8); opacity: 0; }
+}
+
+.rarisimo-type-particle {
+  animation: rarisimo-type-particle var(--pd, 720ms) cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.rarisimo-submit-pulse {
+  animation: rarisimo-submit-pulse 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.rarisimo-ascent-trail {
+  transform-origin: top center;
+  animation: rarisimo-ascent-trail 2.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.rarisimo-lightning {
+  animation: rarisimo-lightning 7s ease-in-out infinite;
+}
+
+.rarisimo-cloud-drift {
+  animation: rarisimo-cloud-drift 18s ease-in-out infinite;
+}
+
+.rarisimo-firefly {
+  animation: rarisimo-firefly 5.5s ease-in-out infinite;
+}
+
+.rarisimo-ray-sway {
+  transform-origin: top center;
+  animation: rarisimo-ray-sway 9s ease-in-out infinite;
+}
+
+.rarisimo-shockwave {
+  animation: rarisimo-rarity-shockwave 1.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.rarisimo-climb-token-ascent {
+  transition: transform 2400ms cubic-bezier(0.22, 1, 0.36, 1), opacity 350ms ease;
+  will-change: transform;
+}
+
+/* Hide scrollbars cleanly inside the interactive tower world */
+.rarisimo-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.rarisimo-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rarisimo-shape-a,
   .rarisimo-shape-b,
@@ -2778,12 +2884,21 @@ body,
   .rarisimo-portal-spin-rev,
   .rarisimo-crystal-pulse,
   .rarisimo-mist-drift,
-  .rarisimo-twinkle {
+  .rarisimo-twinkle,
+  .rarisimo-type-particle,
+  .rarisimo-submit-pulse,
+  .rarisimo-ascent-trail,
+  .rarisimo-lightning,
+  .rarisimo-cloud-drift,
+  .rarisimo-firefly,
+  .rarisimo-ray-sway,
+  .rarisimo-shockwave {
     animation: none !important;
   }
   .rarisimo-track-fill,
   .rarisimo-racer-move,
-  .rarisimo-climb-token {
+  .rarisimo-climb-token,
+  .rarisimo-climb-token-ascent {
     transition: none !important;
   }
 }

@@ -199,6 +199,46 @@ function checkStartingLetterHint(question: RarisimoQuestionRecord, normalizedInp
   return null;
 }
 
+/**
+ * Detect iconic chronological misconceptions so players receive a helpful historical
+ * explanation and can retry immediately instead of a vague rejection.
+ */
+function checkHistoricalPeriodMisconception(
+  question: RarisimoQuestionRecord,
+  normalizedInput: string,
+): string | null {
+  if (question.configKey !== 'his_battles:antiguedad') return null;
+
+  const medievalMatches = [
+    {
+      terms: ['cien anos', '100 anos', 'guerra de los cien anos', 'batalla de los cien anos'],
+      msg: 'La Guerra de los Cien Años es un conflicto medieval (siglos XIV–XV), no una batalla de la Antigüedad. ¡Prueba otra!',
+    },
+    {
+      terms: ['hastings', 'batalla de hastings', 'navas de tolos', 'covadonga', 'agincourt', 'azincourt', 'bannockburn', 'cruzadas'],
+      msg: 'Ese conflicto pertenece a la Edad Media, no a la Antigüedad (antes del siglo V d. C.). ¡Prueba otra batalla!',
+    },
+  ];
+
+  const modernOrContemporary = [
+    {
+      terms: ['waterloo', 'stalingrado', 'normandia', 'dia d', 'trafalgar', 'verdun', 'somme', 'gettysburg', 'midway', 'austerlitz', 'bailen', 'ayacucho', 'boyaca'],
+      msg: 'Esa batalla es de la Edad Contemporánea, no de la Antigüedad. ¡Prueba una anterior al siglo V d. C.!',
+    },
+    {
+      terms: ['lepanto', 'pavia', 'rocroi', 'treinta anos', 'guerra de los treinta anos'],
+      msg: 'Ese conflicto pertenece a la Edad Moderna, no a la Antigüedad. ¡Prueba otra batalla!',
+    },
+  ];
+
+  for (const rule of [...medievalMatches, ...modernOrContemporary]) {
+    if (rule.terms.some((t) => normalizedInput.includes(t))) {
+      return rule.msg;
+    }
+  }
+  return null;
+}
+
 export function matchRarisimoAnswer(
   question: RarisimoQuestionRecord,
   rawInput: string,
@@ -240,6 +280,16 @@ export function matchRarisimoAnswer(
         correctedFrom: accentCorrected ? trimmed : undefined,
       };
     }
+  }
+
+  // 0. Helpful historical era misconception check before fuzzy matching
+  const eraMistake = checkHistoricalPeriodMisconception(question, normInput);
+  if (eraMistake) {
+    return {
+      status: 'INVALID',
+      autoCorrected: false,
+      reason: eraMistake,
+    };
   }
 
   // 2. Exact alias or regional synonym match
@@ -356,8 +406,14 @@ export function matchRarisimoAnswer(
       };
     }
 
-    // High-confidence unambiguous typo (matching first letter) -> accept automatically and confirm
-    if (!riskyFirstLetterSwap && (best.dist === 1 || best.sim >= 0.86)) {
+    // High-confidence unambiguous typo (same first letter, clearly beats second option)
+    const clearlyDominant =
+      !second || second.answer.id === best.answer.id || best.sim - second.sim >= 0.14;
+    if (
+      !riskyFirstLetterSwap &&
+      clearlyDominant &&
+      (best.dist === 1 || best.sim >= 0.77)
+    ) {
       return {
         status: 'VALID',
         answer: best.answer,
@@ -370,7 +426,7 @@ export function matchRarisimoAnswer(
     return {
       status: 'NEEDS_CLARIFICATION',
       autoCorrected: false,
-      reason: `¿Querías decir «${best.answer.label}»?`,
+      reason: `¿Querías decir ${best.answer.label}?`,
       candidates: [{ answerId: best.answer.id, label: best.answer.label }],
     };
   }
@@ -385,18 +441,18 @@ export function matchRarisimoAnswer(
     };
   }
 
-  // 5. Distinguish CONFIRMED INVALID (complete universe) vs UNVERIFIED (partial curated catalog)
+  // 5. Distinguish CONFIRMED INVALID (complete universe) vs UNVERIFIED (open question)
   if (question.isCompleteUniverse) {
     return {
       status: 'INVALID',
       autoCorrected: false,
-      reason: `«${trimmed}» no forma parte del conjunto completo válido para esta pregunta. Revisa la restricción e inténtalo de nuevo.`,
+      reason: 'Esa respuesta no cumple la pregunta. ¡Prueba otra!',
     };
   }
 
   return {
     status: 'UNVERIFIED',
     autoCorrected: false,
-    reason: `Aún no hemos podido verificar «${trimmed}» en nuestro catálogo curado. No significa necesariamente que esté mal: puedes probar otra opción o reportarla para añadirla.`,
+    reason: 'No hemos podido comprobarla. Prueba otra o solicita revisión.',
   };
 }

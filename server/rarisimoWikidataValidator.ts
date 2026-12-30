@@ -651,7 +651,7 @@ export async function validateOpenAnswerWithWikidata(
       const res: RarisimoMatchResult = {
         status: 'UNVERIFIED',
         autoCorrected: false,
-        reason: `No encontramos «${trimmed}» ni en el catálogo local ni en Wikidata. Revisa la ortografía o prueba otra opción.`,
+        reason: 'No hemos podido comprobarla. Prueba otra o solicita revisión.',
       };
       setCache(cacheKey, res);
       return res;
@@ -728,7 +728,7 @@ export async function validateOpenAnswerWithWikidata(
     const res: RarisimoMatchResult = {
       status: 'UNVERIFIED',
       autoCorrected: false,
-      reason: `Wikidata no confirmó con certeza que «${trimmed}» cumpla las condiciones de esta pregunta. No lo marcamos como falso: prueba otra opción o repórtalo.`,
+      reason: 'No hemos podido comprobarla. Prueba otra o solicita revisión.',
     };
     setCache(cacheKey, res);
     return res;
@@ -736,7 +736,7 @@ export async function validateOpenAnswerWithWikidata(
     return {
       status: 'UNVERIFIED',
       autoCorrected: false,
-      reason: `La verificación externa tardó demasiado o no está disponible ahora. Puedes probar otra respuesta o reportar «${trimmed}».`,
+      reason: 'No hemos podido comprobarla. Prueba otra o solicita revisión.',
     };
   }
 }

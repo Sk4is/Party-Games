@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Plus, LogIn, HelpCircle, Sparkles, Diamond } from 'lucide-react';
 import {
-  RARISIMO_AVATARS,
   RARISIMO_GAME_NAME,
   RARISIMO_TAGLINE,
   RARISIMO_TIERS,
   RARISIMO_TIER_ORDER,
 } from '../../types/rarisimo';
+import { RarisimoEmojiPicker } from './RarisimoEmojiPicker';
 
 interface RarisimoEntryViewProps {
   playerName: string;
@@ -115,24 +115,13 @@ export const RarisimoEntryView: React.FC<RarisimoEntryViewProps> = ({
               className="w-full min-h-[48px] px-4 rounded-2xl bg-[#090314] border border-violet-400/30 focus:border-fuchsia-400 focus:outline-none text-white placeholder:text-violet-300/40 font-semibold text-base"
             />
 
-            <div className="flex items-center justify-between gap-1.5 flex-wrap pt-1">
-              {RARISIMO_AVATARS.map((av) => {
-                const selected = playerAvatar === av;
-                return (
-                  <button
-                    key={av}
-                    type="button"
-                    onClick={() => onChangeAvatar(av)}
-                    className={`w-9 h-9 rounded-xl flex items-center justify-center text-lg transition cursor-pointer ${
-                      selected
-                        ? 'bg-gradient-to-br from-violet-500 to-fuchsia-500 scale-110 shadow-[0_0_16px_rgba(192,132,252,0.7)] ring-2 ring-white/80'
-                        : 'bg-white/[0.05] hover:bg-white/[0.12] border border-white/10'
-                    }`}
-                  >
-                    {av}
-                  </button>
-                );
-              })}
+            <div className="pt-1">
+              <RarisimoEmojiPicker
+                selected={playerAvatar}
+                playerName={playerName}
+                onSelect={onChangeAvatar}
+                compact
+              />
             </div>
           </div>
 

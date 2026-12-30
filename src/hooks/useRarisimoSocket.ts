@@ -315,6 +315,14 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
   }, [clearReconnectTimer, sendRaw]);
 
   // Actions
+  const updateAvatar = useCallback(
+    (avatar: string) => {
+      setPlayerAvatar(avatar);
+      sendRaw({ type: 'UPDATE_AVATAR', avatar, requestId: makeRequestId() });
+    },
+    [sendRaw, setPlayerAvatar],
+  );
+
   const updateConfig = useCallback(
     (config: Partial<RarisimoConfig>) => {
       sendRaw({ type: 'UPDATE_CONFIG', config, requestId: makeRequestId() });
@@ -419,6 +427,7 @@ export function useRarisimoSocket(options: UseRarisimoSocketOptions = {}) {
     createRoom,
     joinRoom,
     leaveRoom,
+    updateAvatar,
     updateConfig,
     startGame,
     submitAnswer,

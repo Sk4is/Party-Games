@@ -12,10 +12,32 @@ export const RARISIMO_TIMER_PRESETS = [15, 20, 25, 30, 45, 60] as const;
 export const RARISIMO_DEFAULT_ROUNDS = 10;
 export const RARISIMO_DEFAULT_TIMER_SECONDS = 30;
 export const RARISIMO_COUNTDOWN_SECONDS = 3;
+export const RARISIMO_ASCENT_MS = 3000;
 
-export const RARISIMO_AVATARS = [
-  '⚡', '💎', '🔮', '🪐', '🦊', '🦉', '🦄', '🐙', '🐉', '🔥', '🌟', '🎭',
+export const RARISIMO_EMOJI_CATEGORIES = [
+  {
+    id: 'fantasia',
+    label: 'Fantasía',
+    emojis: ['⚡', '💎', '🔮', '🪐', '🐉', '🦄', '🧙', '🧚', '👑', '⚔️', '🛡️', '✨', '🔥', '🌟', '🎭', '🗝️'],
+  },
+  {
+    id: 'animales',
+    label: 'Animales',
+    emojis: ['🦊', '🦉', '🐙', '🐺', '🦁', '🐼', '🐸', '🦋', '🐬', '🐧', '🦅', '🐲', '🦈', '🐯', '🦩', '🐝'],
+  },
+  {
+    id: 'espacio',
+    label: 'Espacio',
+    emojis: ['🚀', '🌙', '☀️', '⭐', '☄️', '🌌', '🛸', '🌈', '❄️', '🌪️', '🌊', '🌋'],
+  },
+  {
+    id: 'juego',
+    label: 'Juego',
+    emojis: ['🎮', '🎲', '🎯', '🏆', '🎨', '🎵', '🎸', '🧩', '📚', '💡', '🍀', '❤️'],
+  },
 ] as const;
+
+export const RARISIMO_AVATARS: readonly string[] = RARISIMO_EMOJI_CATEGORIES.flatMap((c) => [...c.emojis]);
 
 export type RarisimoCategoryId =
   | 'geografia'
@@ -231,6 +253,7 @@ export type RarisimoPhase =
   | 'LOBBY'
   | 'COUNTDOWN'
   | 'QUESTION_ACTIVE'
+  | 'ROUND_ASCENT'
   | 'ROUND_REVEAL'
   | 'FINAL_RESULTS';
 
@@ -376,6 +399,7 @@ export interface RarisimoRoomState {
 
 export type RarisimoClientMessage =
   | { type: 'JOIN_ROOM'; roomCode: string; playerId: string; name: string; avatar: string; requestId?: string }
+  | { type: 'UPDATE_AVATAR'; avatar: string; requestId?: string }
   | { type: 'UPDATE_CONFIG'; config: Partial<RarisimoConfig>; requestId?: string }
   | { type: 'START_GAME'; requestId?: string }
   | { type: 'SUBMIT_ANSWER'; text: string; requestId?: string }

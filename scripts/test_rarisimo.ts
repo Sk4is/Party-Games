@@ -281,6 +281,15 @@ async function runTests() {
 
     await c1.waitForState((s) => s.players.length === 2, 4000, '2 players in lobby');
 
+    // RARÍSIMO 3.0: UPDATE_AVATAR broadcasts chosen emoji to other players and survives reconnect
+    c2.send({ type: 'UPDATE_AVATAR', avatar: '🐉' });
+    const avatarSynced = await c1.waitForState(
+      (s) => s.players.find((p) => p.id === 'p2')?.avatar === '🐉',
+      3000,
+      'p2 avatar updated',
+    );
+    assert.equal(avatarSynced.players.find((p) => p.id === 'p2')?.avatar, '🐉');
+
     // Configure 2 rounds, 15s timer, only geography
     c1.send({
       type: 'UPDATE_CONFIG',
@@ -319,6 +328,11 @@ async function runTests() {
     const expectedMissStatus =
       qRec.isCompleteUniverse || violatesLetter ? 'INVALID' : 'UNVERIFIED';
     assert.equal(fbState.pendingFeedback?.status, expectedMissStatus, `Expected ${expectedMissStatus} for ${qRec.configKey}`);
+    const fbReasonLower = (fbState.pendingFeedback?.reason ?? '').toLowerCase();
+    assert.ok(
+      !fbReasonLower.includes('wikidata') && !fbReasonLower.includes('catálogo curado') && !fbReasonLower.includes('sitelink'),
+      `Player-facing feedback must not contain technical jargon: ${fbState.pendingFeedback?.reason}`,
+    );
 
     // Both submit IDENTICAL valid answer -> BOTH MUST RECEIVE FULL RARITY POINTS!
     c1.send({ type: 'SUBMIT_ANSWER', text: sharedAnswer.label });
@@ -333,14 +347,16 @@ async function runTests() {
     assert.ok(!JSON.stringify(p2StateBeforeReveal).includes(sharedAnswer.label) || qRec.prompt.includes(sharedAnswer.label));
 
     c2.send({ type: 'SUBMIT_ANSWER', text: sharedAnswer.label });
-    const reveal1 = await c1.waitForState((s) => s.phase === 'ROUND_REVEAL' && !!s.lastReveal, 4000, 'round 1 reveal');
+    const ascent1 = await c1.waitForState((s) => s.phase === 'ROUND_ASCENT' && !!s.lastReveal, 4000, 'round 1 ascent');
+    assert.ok(ascent1.phaseEndsAt > Date.now(), 'ROUND_ASCENT must have a synchronized future phaseEndsAt');
+    const reveal1 = await c1.waitForState((s) => s.phase === 'ROUND_REVEAL' && !!s.lastReveal, 6500, 'round 1 reveal');
     const e1 = reveal1.lastReveal!.entries.find((e) => e.playerId === 'p1');
     const e2 = reveal1.lastReveal!.entries.find((e) => e.playerId === 'p2');
     assert.equal(e1?.points, sharedAnswer.points, 'P1 must receive FULL rarity points');
     assert.equal(e2?.points, sharedAnswer.points, 'P2 must ALSO receive FULL rarity points (NO duplicate cancellation!)');
     assert.equal(e1?.sameAnswerCount, 2);
 
-    // Reconnection test: disconnect c2, reconnect, verify score preserved
+    // Reconnection test: disconnect c2, reconnect, verify score AND custom emoji preserved
     const scoreBeforeDrop = e2!.newTotalScore;
     c2.close();
     await new Promise((r) => setTimeout(r, 100));
@@ -353,6 +369,7 @@ async function runTests() {
       'p2 reconnected',
     );
     assert.equal(reconnectedState.players.find((p) => p.id === 'p2')?.score, scoreBeforeDrop);
+    assert.equal(reconnectedState.players.find((p) => p.id === 'p2')?.avatar, '🐉', 'Custom emoji must persist across reconnect');
 
     // Skip reveal -> Round 2 -> hit the 100-pt RARÍSIMO answer -> Final Results
     c1.send({ type: 'SKIP_REVEAL' });
@@ -368,7 +385,7 @@ async function runTests() {
     c2b.send({ type: 'SUBMIT_ANSWER', text: qRec2.answers[0].label });
     const reveal2 = await c1.waitForState(
       (s) => s.phase === 'ROUND_REVEAL' && s.round === 2,
-      4000,
+      6500,
       'round 2 reveal',
     );
     const e1r2 = reveal2.lastReveal!.entries.find((e) => e.playerId === 'p1');
@@ -414,7 +431,7 @@ async function runTests() {
     const soloActive = await cSolo.waitForState((s) => s.phase === 'QUESTION_ACTIVE', 6000, 'solo question active');
     const soloQ = all.find((q) => q.id === soloActive.currentQuestion!.id)!;
     cSolo.send({ type: 'SUBMIT_ANSWER', text: soloQ.answers[0].label });
-    const soloReveal = await cSolo.waitForState((s) => s.phase === 'ROUND_REVEAL', 4000, 'solo reveal');
+    const soloReveal = await cSolo.waitForState((s) => s.phase === 'ROUND_REVEAL', 6500, 'solo reveal');
     assert.equal(soloReveal.lastReveal?.isSoloMode, true);
     assert.equal(soloReveal.lastReveal?.leaderboard.length, 1);
     cSolo.send({ type: 'SKIP_REVEAL' });
@@ -446,7 +463,7 @@ async function runTests() {
     const ansLead1 = sorted1.find((a) => a.points >= 35 && a.points <= 55) ?? sorted1.find((a) => a.points > ansLow1.points && a.points < 100) ?? sorted1[sorted1.length - 1];
     clients5[0].send({ type: 'SUBMIT_ANSWER', text: ansLead1.label });
     for (let i = 1; i < 5; i++) clients5[i].send({ type: 'SUBMIT_ANSWER', text: ansLow1.label });
-    await clients5[0].waitForState((s) => s.phase === 'ROUND_REVEAL' && s.round === 1, 4000, '5p reveal 1');
+    await clients5[0].waitForState((s) => s.phase === 'ROUND_REVEAL' && s.round === 1, 6500, '5p reveal 1');
     clients5[0].send({ type: 'SKIP_REVEAL' });
     const r5q2 = await clients5[0].waitForState((s) => s.phase === 'QUESTION_ACTIVE' && s.round === 2, 6000, '5p r2');
     const q5_2 = all.find((q) => q.id === r5q2.currentQuestion!.id)!;
@@ -456,7 +473,7 @@ async function runTests() {
     // Round 2: P0..P3 take the lowest-tier answer, P4 surges with 100-pt RARISIMO -> P4 strictly overtakes P0!
     for (let i = 0; i < 4; i++) clients5[i].send({ type: 'SUBMIT_ANSWER', text: ansLow2.label });
     clients5[4].send({ type: 'SUBMIT_ANSWER', text: ansHigh2.label });
-    const r5rev2 = await clients5[0].waitForState((s) => s.phase === 'ROUND_REVEAL' && s.round === 2, 4000, '5p reveal 2');
+    const r5rev2 = await clients5[0].waitForState((s) => s.phase === 'ROUND_REVEAL' && s.round === 2, 6500, '5p reveal 2');
     const board5 = r5rev2.lastReveal!.leaderboard;
     assert.equal(board5.length, 5, 'All 5 players must appear in leaderboard');
     const p4Row = board5.find((r) => r.playerId === 'o4')!;
@@ -546,7 +563,9 @@ async function runTests() {
     const hcQ1 = all.find((q) => q.id === hcActive.currentQuestion!.id)!;
     hc1.send({ type: 'SUBMIT_ANSWER', text: hcQ1.answers[0].label });
     hc2.send({ type: 'SUBMIT_ANSWER', text: hcQ1.answers[0].label });
-    const hcRev = await hc1.waitForState((s) => s.phase === 'ROUND_REVEAL' && s.round === 1, 4000, 'hc reveal 1');
+    const hcAscent = await hc1.waitForState((s) => s.phase === 'ROUND_ASCENT' && s.round === 1, 4000, 'hc ascent 1');
+    assert.ok(hcAscent.phaseEndsAt > Date.now(), 'ROUND_ASCENT must run synchronized timer before ROUND_REVEAL');
+    const hcRev = await hc1.waitForState((s) => s.phase === 'ROUND_REVEAL' && s.round === 1, 6500, 'hc reveal 1');
     assert.equal(hcRev.phaseEndsAt, 0, 'ROUND_REVEAL must have phaseEndsAt=0 (no auto-advance timer)');
     assert.equal(hcRev.awaitingHostAdvance, true);
     assert.equal(hcRev.lastReveal?.awaitingHostAdvance, true);
@@ -576,13 +595,59 @@ async function runTests() {
 
     hc1.close();
     hc2b.close();
-    console.log('✓ Test 10: Progresión controlada por el anfitrión (sin auto-avance, ignora no-host, dedupe, reconexión)');
+    console.log('✓ Test 10: Progresión controlada por el anfitrión (ROUND_ASCENT 3s -> ROUND_REVEAL sin auto-avance, ignora no-host, dedupe, reconexión)');
+
+    // 11. RARÍSIMO 3.0 smart validation, misconception rejection, autocorrection & friendly strings
+    const sptIndividual = all.find((q) => q.configKey === 'spt_tag:individual');
+    assert.ok(sptIndividual, 'Missing spt_tag:individual');
+    for (const input of ['Frontón', 'fronton', 'Pelota vasca']) {
+      const m = matchRarisimoAnswer(sptIndividual, input);
+      assert.equal(m.status, 'VALID', `Expected ${input} to be VALID in spt_tag:individual`);
+      assert.equal(m.answer?.label, 'Frontón');
+    }
+
+    const battlesAncient = all.find((q) => q.configKey === 'his_battles:antiguedad');
+    assert.ok(battlesAncient, 'Missing his_battles:antiguedad');
+    const cienAnos = matchRarisimoAnswer(battlesAncient, 'Batalla de los Cien Años');
+    assert.equal(cienAnos.status, 'INVALID', `Expected Batalla de los Cien Años INVALID in antiquity, got ${cienAnos.status}`);
+    assert.ok(
+      cienAnos.reason?.toLowerCase().includes('medieval'),
+      `Expected medieval explanation for Batalla de los Cien Años, got: ${cienAnos.reason}`,
+    );
+
+    const vg2010s = all.find((q) => q.configKey === 'vg_decade:2010s');
+    assert.ok(vg2010s, 'Missing vg_decade:2010s');
+    const mincraf = matchRarisimoAnswer(vg2010s, 'mincraf');
+    assert.equal(mincraf.status, 'VALID', `Expected mincraf auto-accepted, got ${mincraf.status}`);
+    assert.equal(mincraf.answer?.label, 'Minecraft');
+    assert.equal(mincraf.autoCorrected, true);
+
+    const sonicTypo = matchRarisimoAnswer(vg2020s, 'sonic frontier');
+    assert.equal(sonicTypo.status, 'VALID', `Expected sonic frontier auto-accepted, got ${sonicTypo.status}`);
+    assert.equal(sonicTypo.answer?.label, 'Sonic Frontiers');
+    assert.equal(sonicTypo.autoCorrected, true);
+
+    // Ensure no technical jargon leaks in matcher rejection/unverified reasons
+    const samples = [
+      cienAnos.reason ?? '',
+      matchRarisimoAnswer(partialRivers, 'Río Ficticio XYZ').reason ?? '',
+      matchRarisimoAnswer(spainAll, 'NarniaProvinciaXYZ').reason ?? '',
+      matchRarisimoAnswer(spainAll, 'Balencia').reason ?? '',
+    ];
+    for (const reason of samples) {
+      const low = reason.toLowerCase();
+      assert.ok(
+        !low.includes('wikidata') && !low.includes('catálogo curado') && !low.includes('sitelink'),
+        `Forbidden technical term in player-facing reason: ${reason}`,
+      );
+    }
+    console.log('✓ Test 11: Validación 3.0 (Frontón, Batalla de los Cien Años rechazada como medieval, mincraf/sonic frontier, mensajes sin tecnicismos)');
   } finally {
     rarisimoServer.destroy();
     server.close();
   }
 
-  console.log('\n✅ TODAS LAS PRUEBAS DE RARÍSIMO 2.0 PASARON.');
+  console.log('\n✅ TODAS LAS PRUEBAS DE RARÍSIMO 3.0 PASARON.');
 }
 
 runTests().catch((err) => {

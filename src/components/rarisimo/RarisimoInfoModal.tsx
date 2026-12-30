@@ -42,9 +42,9 @@ export const RarisimoInfoModal: React.FC<RarisimoInfoModalProps> = ({ isOpen, on
               <Info className="w-4 h-4" /> Reglas clave
             </h3>
             <ul className="space-y-2 text-violet-100/85 leading-relaxed list-disc pl-5">
-              <li>De <strong className="text-white">1 a 10 jugadores</strong>: todos escalan simultáneamente <strong className="text-amber-200">La Torre Imposible</strong> hasta la Corona Astral.</li>
-              <li>Todos reciben la misma pregunta abierta con restricciones verificables.</li>
-              <li>Cuanto más rara sea tu respuesta válida, más puntos fijos recibes y más alto subes.</li>
+              <li>De <strong className="text-white">1 a 10 jugadores</strong>: todos escalan juntos <strong className="text-amber-200">La Torre Imposible</strong> cruzando 7 regiones desde medianoche hasta la cima soleada.</li>
+              <li>Desliza verticalmente en cualquier momento para explorar la torre o pulsa los botones de cámara para ir a tu personaje o al líder.</li>
+              <li>Cuanto más rara sea tu respuesta válida, más puntos ganas y más alto asciendes.</li>
               <li>
                 <strong className="text-white">No hay penalización por coincidir:</strong> si dos jugadores aciertan la misma respuesta válida, ambos suman sus puntos completos.
               </li>
@@ -52,20 +52,20 @@ export const RarisimoInfoModal: React.FC<RarisimoInfoModalProps> = ({ isOpen, on
                 Reconocemos tildes, erratas leves, abreviaturas y sinónimos de España y Latinoamérica (<em>EE. UU./USA</em>, <em>UK/Reino Unido</em>, <em>León marino/Sea lion</em>, <em>Sevila → Sevilla</em>).
               </li>
               <li>
-                <strong className="text-sky-300">Validación abierta con Wikidata:</strong> si una respuesta correcta no está en nuestro catálogo local (en preguntas abiertas), la verificamos en vivo en Wikidata y calculamos su rareza objetiva (tope +80 pts <em>EXTRAORDINARIA</em>).
+                Al terminar cada ronda vivirás un <strong className="text-fuchsia-200">ascenso animado de 3 segundos</strong> seguido de la clasificación completa.
               </li>
               <li>
-                <strong className="text-violet-200">Avance controlado por el anfitrión:</strong> las rondas nunca pasan solas; al terminar los resultados, el anfitrión pulsa <em>Siguiente ronda</em>.
+                <strong className="text-violet-200">Ritmo controlado por el anfitrión:</strong> las rondas nunca avanzan solas; el anfitrión pulsa <em>Siguiente ronda</em> cuando todos estén listos.
               </li>
             </ul>
           </section>
 
           <section className="space-y-3">
             <h3 className="text-base font-extrabold text-amber-300 flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4" /> Escala de rareza (local + Wikidata)
+              <ShieldCheck className="w-4 h-4" /> Niveles de rareza
             </h3>
             <p className="text-xs text-violet-200/75 leading-relaxed">
-              Las respuestas del catálogo local usan niveles editoriales fijos en español. Las verificadas dinámicamente vía <strong>Wikidata</strong> se calibran según su número de enlaces interidioma (sitelinks) y nunca superan <strong>80 pts (EXTRAORDINARIA)</strong>. Los <strong>100 pts (RARÍSIMO)</strong> quedan reservados para la joya editorial de cada pregunta.
+              Las respuestas comunes suman menos puntos y las más inesperadas disparan tu ascenso por la torre. Cada pregunta esconde una joya especial de <strong>100 pts (RARÍSIMO)</strong>.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {RARISIMO_TIER_ORDER.map((id) => {

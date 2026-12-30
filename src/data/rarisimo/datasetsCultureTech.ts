@@ -551,6 +551,22 @@ export const SPORTS: SportEntry[] = [
   { id: 'sp_tiroarco', label: 'Tiro con arco', aliases: ['Arquería'], olympic: true, tags: ['individual'], baseFamiliarity: 3, familyFriendly: true },
   { id: 'sp_sepaktakraw', label: 'Sepak takraw', aliases: [], olympic: false, tags: ['pelota', 'equipo'], baseFamiliarity: 6, familyFriendly: true },
   { id: 'sp_korfbal', label: 'Korfbal', aliases: ['Korfball'], olympic: false, tags: ['pelota', 'equipo', 'interior'], baseFamiliarity: 6, familyFriendly: true },
+  { id: 'sp_fronton', label: 'Frontón', aliases: ['Fronton', 'Pelota vasca', 'Pelota mano', 'Cesta punta', 'Frontenis', 'Paleta goma', 'Pelota valenciana'], olympic: false, tags: ['pelota', 'individual', 'interior'], baseFamiliarity: 3, familyFriendly: true },
+  { id: 'sp_triatlon', label: 'Triatlón', aliases: ['Triatlon'], olympic: true, tags: ['agua', 'individual'], baseFamiliarity: 2, familyFriendly: true },
+  { id: 'sp_halterofilia', label: 'Halterofilia', aliases: ['Levantamiento de pesas'], olympic: true, tags: ['individual', 'interior'], baseFamiliarity: 3, familyFriendly: true },
+  { id: 'sp_ajedrez', label: 'Ajedrez', aliases: [], olympic: false, tags: ['individual', 'interior'], baseFamiliarity: 1, familyFriendly: true },
+  { id: 'sp_billar', label: 'Billar', aliases: ['Snooker', 'Pool'], olympic: false, tags: ['pelota', 'individual', 'interior'], baseFamiliarity: 2, familyFriendly: true },
+  { id: 'sp_dardos', label: 'Dardos', aliases: [], olympic: false, tags: ['individual', 'interior'], baseFamiliarity: 2, familyFriendly: true },
+  { id: 'sp_bolos', label: 'Bolos', aliases: ['Bowling'], olympic: false, tags: ['pelota', 'individual', 'interior'], baseFamiliarity: 2, familyFriendly: true },
+  { id: 'sp_skate', label: 'Skateboarding', aliases: ['Skate', 'Monopatín'], olympic: true, tags: ['individual'], baseFamiliarity: 2, familyFriendly: true },
+  { id: 'sp_parkour', label: 'Parkour', aliases: [], olympic: false, tags: ['individual'], baseFamiliarity: 3, familyFriendly: true },
+  { id: 'sp_hipica', label: 'Hípica', aliases: ['Equitación', 'Equitacion'], olympic: true, tags: ['individual'], baseFamiliarity: 3, familyFriendly: true },
+  { id: 'sp_pentatlon', label: 'Pentatlón moderno', aliases: ['Pentatlón', 'Pentatlon'], olympic: true, tags: ['individual'], baseFamiliarity: 5, familyFriendly: true },
+  { id: 'sp_motociclismo', label: 'Motociclismo', aliases: ['MotoGP'], olympic: false, tags: ['individual'], baseFamiliarity: 2, familyFriendly: true },
+  { id: 'sp_automovilismo', label: 'Fórmula 1', aliases: ['Formula 1', 'F1', 'Automovilismo'], olympic: false, tags: ['individual'], baseFamiliarity: 1, familyFriendly: true },
+  { id: 'sp_tiro_olimpico', label: 'Tiro olímpico', aliases: ['Tiro deportivo'], olympic: true, tags: ['individual'], baseFamiliarity: 4, familyFriendly: true },
+  { id: 'sp_petanca', label: 'Petanca', aliases: [], olympic: false, tags: ['pelota', 'individual'], baseFamiliarity: 3, familyFriendly: true },
+  { id: 'sp_marcha', label: 'Marcha atlética', aliases: ['Marcha'], olympic: true, tags: ['individual'], baseFamiliarity: 4, familyFriendly: true },
 ];
 
 export const TECH_ITEMS: TechEntry[] = [
