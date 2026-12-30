@@ -1010,12 +1010,12 @@ export class RarisimoServer {
 
   private async resolveRoundWhenReady(room: InternalRoom): Promise<void> {
     if (room.roundResolved || room.resolvingRound) return;
-    // Wait up to 4s for in-flight hybrid validations so API latency never punishes players!
+    // Wait up to 7s for in-flight hybrid validations so API latency never punishes players!
     if (room.inFlightValidations.size > 0) {
       const pending = Array.from(room.inFlightValidations);
       await Promise.race([
         Promise.allSettled(pending),
-        new Promise((r) => setTimeout(r, 4000)),
+        new Promise((r) => setTimeout(r, 7000)),
       ]);
     }
     this.resolveRound(room);

@@ -430,5 +430,194 @@ export function deriveQuestionConstraints(
     return base;
   }
 
+  // ---- RARÍSIMO 8.0 creative & semantic template families ----
+  if (tpl === 'vg_driving_vehicles') {
+    base.entityType = 'videojuego oficial de conducción o carreras';
+    base.requiredAttributes.push(
+      'es un videojuego real lanzado comercialmente o indie reconocido',
+      'conducir vehículos (coches, camiones, motos, karts, autobuses, rally o carreras) es el eje central de la jugabilidad',
+    );
+    base.ambiguityHints = [
+      'Aceptar simuladores y arcades de carreras/conducción (p. ej. The Crew Motorfest, Forza Horizon 5, Gran Turismo 7, Euro Truck Simulator 2, Need for Speed Heat, Assetto Corsa, Mario Kart 8 Deluxe, F1 24, Burnout Paradise).',
+      'Rechazar juegos donde conducir sea secundario o inexistente (p. ej. Minecraft, Tetris, FIFA).',
+    ];
+    return base;
+  }
+  if (tpl === 'vg_multiplayer_hits') {
+    base.entityType = 'videojuego multijugador en línea';
+    base.requiredAttributes.push('videojuego real', 'tiene modo multijugador o cooperativo en línea relevante');
+    return base;
+  }
+  if (tpl === 'vg_open_world') {
+    base.entityType = 'videojuego de mundo abierto';
+    base.requiredAttributes.push('videojuego real', 'explorable en mundo abierto o sandbox amplio');
+    return base;
+  }
+  if (tpl === 'vg_home_consoles') {
+    base.entityType = 'consola de videojuegos real';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl === 'vg_famous_characters') {
+    base.entityType = 'personaje protagonista de videojuegos';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl === 'vg_indie_hits') {
+    base.entityType = 'videojuego independiente (indie)';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+  if (tpl === 'vg_game_genres') {
+    base.entityType = 'género de videojuegos';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+
+  if (tpl.startsWith('cine_') || tpl === 'series_classic_sitcom') {
+    base.entityType =
+      tpl === 'cine_famous_directors'
+        ? 'director o directora de cine'
+        : tpl === 'cine_film_genres'
+          ? 'género cinematográfico'
+          : tpl === 'cine_awards_festivals'
+            ? 'premio o festival de cine'
+            : tpl === 'cine_animation_franchises'
+              ? 'estudio o productora de cine o animación'
+              : tpl === 'cine_classic_monsters'
+                ? 'personaje clásico de terror'
+                : tpl === 'cine_tv_drama_shows' || tpl === 'series_classic_sitcom'
+                  ? 'serie de televisión'
+                  : 'película real';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+
+  if (tpl.startsWith('fic_')) {
+    base.entityType = 'personaje de ficción';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+
+  if (tpl.startsWith('mus_')) {
+    base.entityType =
+      tpl === 'mus_classical_composers'
+        ? 'compositor o compositora clásica'
+        : tpl === 'mus_solo_artists'
+          ? 'cantante solista reconocido'
+          : tpl === 'mus_latin_genres'
+            ? 'género musical latinoamericano o caribeño'
+            : tpl === 'mus_theory_terms'
+              ? 'término musical'
+              : 'instrumento musical';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+
+  if (tpl.startsWith('spo_') || tpl.startsWith('sport_')) {
+    base.entityType =
+      tpl === 'spo_major_events'
+        ? 'competición deportiva'
+        : tpl === 'spo_sports_gear'
+          ? 'equipamiento deportivo'
+          : tpl === 'spo_playground_games'
+            ? 'juego tradicional infantil'
+            : 'deporte o disciplina deportiva';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+
+  if (tpl.startsWith('sci_')) {
+    base.entityType =
+      tpl === 'sci_body_systems' || tpl === 'sci_internal_organs' || tpl === 'sci_human_bones'
+        ? 'estructura o sistema del cuerpo humano'
+        : tpl === 'sci_lab_equipment' || tpl === 'sci_devices_with_screens'
+          ? 'dispositivo o instrumento científico/técnico'
+          : tpl === 'sci_physics_units'
+            ? 'unidad de medida científica'
+            : tpl === 'sci_cloud_and_sky' || tpl === 'sci_sky_phenomena'
+              ? 'fenómeno atmosférico o astronómico'
+              : tpl === 'sci_materials_common'
+                ? 'metal, aleación o material real'
+                : 'concepto, invento o descubrimiento científico';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+
+  if (tpl.startsWith('lit_')) {
+    base.entityType =
+      tpl === 'lit_literary_genres'
+        ? 'género literario'
+        : tpl === 'lit_hispanic_authors'
+          ? 'escritor o escritora en español'
+          : tpl === 'lit_mystery_detectives'
+            ? 'detective de ficción'
+            : 'elemento o parte de un libro';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+
+  if (tpl.startsWith('art_')) {
+    base.entityType =
+      tpl === 'art_world_museums'
+        ? 'museo real'
+        : tpl === 'art_movements'
+          ? 'movimiento artístico'
+          : 'técnica o material artístico';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+
+  if (tpl.startsWith('myt_')) {
+    base.entityType = 'figura, objeto o concepto mitológico';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+
+  if (tpl.startsWith('food_')) {
+    base.entityType = 'alimento, ingrediente, fruta, verdura, postre o plato real';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+
+  if (tpl.startsWith('cul_')) {
+    base.entityType =
+      tpl === 'cul_famous_bands'
+        ? 'banda o grupo musical real'
+        : tpl === 'cul_world_dances'
+          ? 'baile o danza'
+          : tpl === 'cul_currencies'
+            ? 'moneda oficial o histórica'
+            : tpl === 'cul_card_games'
+              ? 'juego de cartas'
+              : tpl === 'cul_world_festivals'
+                ? 'festival o celebración cultural'
+                : tpl === 'cul_roman_gods' || tpl === 'cul_norse_myth'
+                  ? 'deidad o figura mitológica'
+                  : tpl === 'cul_creative_professions'
+                    ? 'profesión creativa'
+                    : tpl === 'cul_transport_modes'
+                      ? 'medio de transporte público'
+                      : 'elemento cultural verificable';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+
+  if (tpl === 'bg_strategy_classics') {
+    base.entityType = 'juego de mesa de estrategia';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+
+  if (tpl.startsWith('place_') || tpl.startsWith('prop_') || tpl.startsWith('gen_')) {
+    base.entityType = 'objeto, elemento o concepto cotidiano';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+
+  // Fallback for any future open template so AI/external validators always receive the hint
+  if (question.constraintHint) {
+    base.requiredAttributes.push(question.constraintHint);
+  }
   return base;
 }

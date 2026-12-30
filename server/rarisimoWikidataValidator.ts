@@ -102,7 +102,12 @@ function getSitelinksCount(entity: WikidataEntity): number {
 }
 
 function getPreferredLabel(entity: WikidataEntity, fallback: string): string {
-  return entity.labels?.es?.value || entity.labels?.en?.value || fallback;
+  return (
+    entity.labels?.es?.value ||
+    entity.labels?.en?.value ||
+    entity.labels?.mul?.value ||
+    fallback
+  );
 }
 
 function getCombinedDescription(entity: WikidataEntity): string {
@@ -147,13 +152,104 @@ async function searchWikidataEntities(query: string, lang: 'es' | 'en'): Promise
     .filter((id: unknown): id is string => typeof id === 'string' && /^Q\d+$/.test(id));
 }
 
+const genreLabelCache = new Map<string, string>();
+
+async function resolveEntityLabels(ids: string[]): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  const missing: string[] = [];
+  for (const id of ids) {
+    if (genreLabelCache.has(id)) {
+      result.set(id, genreLabelCache.get(id)!);
+    } else if (/^Q\d+$/.test(id)) {
+      missing.push(id);
+    }
+  }
+  if (missing.length > 0) {
+    const params = new URLSearchParams({
+      action: 'wbgetentities',
+      ids: missing.slice(0, 12).join('|'),
+      props: 'labels',
+      languages: 'es|en|mul',
+      format: 'json',
+    });
+    const data = await fetchJsonWithTimeout(`${WIKIDATA_API}?${params.toString()}`, 2600);
+    if (data?.entities) {
+      for (const id of missing) {
+        const e = data.entities[id] as WikidataEntity | undefined;
+        const lbl = [e?.labels?.es?.value, e?.labels?.en?.value, e?.labels?.mul?.value]
+          .filter(Boolean)
+          .join(' | ')
+          .toLowerCase();
+        genreLabelCache.set(id, lbl);
+        result.set(id, lbl);
+      }
+    }
+  }
+  return result;
+}
+
+async function searchWikipediaQids(query: string, lang: 'es' | 'en'): Promise<string[]> {
+  const api = `https://${lang}.wikipedia.org/w/api.php`;
+  const searchParams = new URLSearchParams({
+    action: 'query',
+    list: 'search',
+    srsearch: query,
+    srlimit: '3',
+    format: 'json',
+  });
+  const searchData = await fetchJsonWithTimeout(`${api}?${searchParams.toString()}`, 2800);
+  let titles: string[] = Array.isArray(searchData?.query?.search)
+    ? searchData.query.search
+        .map((r: any) => String(r?.title || '').trim())
+        .filter((t: string) => t.length > 0)
+    : [];
+  if (titles.length === 0) {
+    const suggestion = String(searchData?.query?.searchinfo?.suggestion || '').trim();
+    if (suggestion && suggestion.toLowerCase() !== query.toLowerCase()) {
+      const retryParams = new URLSearchParams({
+        action: 'query',
+        list: 'search',
+        srsearch: suggestion,
+        srlimit: '3',
+        format: 'json',
+      });
+      const retryData = await fetchJsonWithTimeout(`${api}?${retryParams.toString()}`, 2600);
+      titles = Array.isArray(retryData?.query?.search)
+        ? retryData.query.search
+            .map((r: any) => String(r?.title || '').trim())
+            .filter((t: string) => t.length > 0)
+        : [];
+    }
+  }
+  if (titles.length === 0) return [];
+
+  const propsParams = new URLSearchParams({
+    action: 'query',
+    prop: 'pageprops',
+    ppprop: 'wikibase_item',
+    titles: titles.join('|'),
+    format: 'json',
+  });
+  const propsData = await fetchJsonWithTimeout(`${api}?${propsParams.toString()}`, 2800);
+  const pages = propsData?.query?.pages;
+  if (!pages || typeof pages !== 'object') return [];
+  const qids: string[] = [];
+  for (const page of Object.values(pages) as any[]) {
+    const qid = page?.pageprops?.wikibase_item;
+    if (typeof qid === 'string' && /^Q\d+$/.test(qid) && !qids.includes(qid)) {
+      qids.push(qid);
+    }
+  }
+  return qids;
+}
+
 async function fetchWikidataEntities(ids: string[]): Promise<WikidataEntity[]> {
   if (ids.length === 0) return [];
   const params = new URLSearchParams({
     action: 'wbgetentities',
     ids: ids.slice(0, 8).join('|'),
     props: 'labels|descriptions|claims|sitelinks',
-    languages: 'es|en',
+    languages: 'es|en|mul',
     format: 'json',
   });
   const data = await fetchJsonWithTimeout(`${WIKIDATA_API}?${params.toString()}`);
@@ -183,7 +279,44 @@ const VIDEOGAME_TYPES = new Set([
   'Q111687616', // video game remaster
   'Q111687654', // video game remake
   'Q848991',    // expansion pack
+  'Q112144412', // video game (edition/release class)
 ]);
+
+/** Wikidata P136 genre Q-IDs strictly associated with driving / racing / vehicle gameplay */
+const DRIVING_GENRE_QIDS = new Set([
+  'Q860750',    // racing video game
+  'Q19683436',  // truck simulator
+  'Q95124454',  // arcade racing game
+  'Q15403284',  // sim racing
+  'Q16514357',  // kart racing game
+  'Q15061963',  // vehicular combat game
+  'Q11145787',  // motorcycle racing video game
+  'Q18976351',  // rally video game
+  'Q20742847',  // street racing video game
+  'Q1143083',   // driving simulator
+  'Q25397095',  // NO - survival! (intentionally omitted)
+].filter((id) => id !== 'Q25397095'));
+
+const DRIVING_TEXT_RX =
+  /\b(racing|carreras|driving|conducci[oó]n|conducir|truck simulator|simulador de camiones|simulador de conducci[oó]n|simulador de autobuses|bus simulator|vehicle simulation|simulaci[oó]n de veh[ií]culos|motorsport|automovilismo|rally|kart|karting|motocross|motorcycle racing|drift|street racing|formula ?1|gran turismo|forza|need for speed|the crew|assetto corsa|burnout|euro truck|american truck|mariokart|mario kart|dirt|wrc|ridge racer|colin mcrae|beamng|snowrunner|mudrunner|wreckfest|midnight club|test drive)\b/i;
+
+const OPEN_WORLD_GENRE_QIDS = new Set(['Q867123', 'Q343568', 'Q21030988']);
+const MULTIPLAYER_MODE_QIDS = new Set(['Q6895044', 'Q1758804', 'Q21125433', 'Q1334704', 'Q862490']);
+
+const NON_DRIVING_FRANCHISE_LABELS_RX =
+  /\b(minecraft|tetris|fortnite|roblox|fifa|ea sports fc|call of duty|valorant|league of legends|dota|counter-strike|overwatch|portal|stardew valley|animal crossing|among us|chess|ajedrez|wordle)\b/i;
+
+const GAME_CONSOLE_TYPES = new Set(['Q8076', 'Q941818', 'Q115505', 'Q185691']);
+const FICTIONAL_CHAR_TYPES = new Set(['Q15632617', 'Q15773317', 'Q95074', 'Q1114461', 'Q4271324']);
+const MUSEUM_TYPES = new Set(['Q33506', 'Q207694', 'Q16735822', 'Q24699794']);
+const DIRECTOR_OCCUPATIONS = new Set(['Q2526255', 'Q3455803', 'Q28389', 'Q18844224']);
+const COMPOSER_OCCUPATIONS = new Set(['Q36834', 'Q753110', 'Q177220', 'Q639669']);
+const MUSICAL_GROUP_TYPES = new Set(['Q215380', 'Q5741069', 'Q2088357']);
+const CURRENCY_TYPES = new Set(['Q8142', 'Q1144845']);
+const CASTLE_PALACE_TYPES = new Set(['Q23413', 'Q16560', 'Q57821', 'Q16748868']);
+const BRIDGE_TYPES = new Set(['Q12280', 'Q158665', 'Q3397519']);
+const LAKE_TYPES = new Set(['Q23397', 'Q1161260', 'Q131681']);
+const ANCIENT_CIV_TYPES = new Set(['Q11042', 'Q28171280', 'Q3024240', 'Q41710', 'Q6256']);
 
 /** Check if an entity is a film or TV series */
 const FILM_TYPES = new Set(['Q11424', 'Q24869', 'Q202866', 'Q24862', 'Q506240']);
@@ -329,7 +462,7 @@ type VerifyVerdict =
   | { outcome: 'REJECT'; reason: string }
   | { outcome: 'SKIP' };
 
-function verifyEntityAgainstQuestion(entity: WikidataEntity, question: RarisimoQuestionRecord, rawInput: string): VerifyVerdict {
+async function verifyEntityAgainstQuestion(entity: WikidataEntity, question: RarisimoQuestionRecord, rawInput: string): Promise<VerifyVerdict> {
   const tpl = question.templateId;
   const [, subKey = 'all'] = question.configKey.split(':');
   const label = getPreferredLabel(entity, rawInput);
@@ -356,14 +489,24 @@ function verifyEntityAgainstQuestion(entity: WikidataEntity, question: RarisimoQ
   }
 
   // ---------- VIDEOGAMES ----------
-  if (tpl === 'vg_decade' || tpl === 'vg_genre' || tpl === 'vg_any') {
+  if (
+    tpl === 'vg_decade' ||
+    tpl === 'vg_genre' ||
+    tpl === 'vg_any' ||
+    tpl === 'vg_driving_vehicles' ||
+    tpl === 'vg_multiplayer_hits' ||
+    tpl === 'vg_open_world' ||
+    tpl === 'vg_indie_hits'
+  ) {
     const isGame =
       isTypeMatch(entity, VIDEOGAME_TYPES) ||
-      /\b(videojuego|video game|videogame|action-adventure|role-playing|platform game|puzzle game|plataformas|acción-aventura)\b/i.test(desc);
+      /\b(videojuego|video game|videogame|action-adventure|role-playing|platform game|puzzle game|racing game|vehicle simulation|plataformas|acción-aventura)\b/i.test(desc);
     if (!isGame) return { outcome: 'SKIP' };
 
     const years = getClaimYears(entity, 'P577');
     const minYear = years.length > 0 ? Math.min(...years) : null;
+    const p136 = getClaimIds(entity, 'P136');
+    const p404 = getClaimIds(entity, 'P404');
 
     if (tpl === 'vg_any') {
       return {
@@ -372,6 +515,80 @@ function verifyEntityAgainstQuestion(entity: WikidataEntity, question: RarisimoQ
         entityId: entity.id,
         sitelinks,
         note: minYear ? `Videojuego (${minYear})` : 'Videojuego',
+      };
+    }
+
+    if (tpl === 'vg_driving_vehicles') {
+      // Check fast known driving/racing/truck-sim genre Q-IDs first
+      let hasDrivingGenre = p136.some((id) => DRIVING_GENRE_QIDS.has(id));
+      let genreText = '';
+      if (!hasDrivingGenre && p136.length > 0) {
+        const labelMap = await resolveEntityLabels(p136);
+        genreText = Array.from(labelMap.values()).join(' | ');
+        hasDrivingGenre = DRIVING_TEXT_RX.test(genreText);
+      }
+      const descMatch = DRIVING_TEXT_RX.test(desc) || DRIVING_TEXT_RX.test(label);
+
+      if (hasDrivingGenre || descMatch) {
+        return {
+          outcome: 'MATCH',
+          canonicalLabel: label,
+          entityId: entity.id,
+          sitelinks,
+          note: minYear ? `Videojuego de conducción (${minYear})` : 'Videojuego de conducción',
+        };
+      }
+
+      // If it IS definitely a video game with structured genres (or well-known non-driving title)
+      // and zero driving/racing/vehicle evidence, reject cleanly!
+      if (p136.length > 0 || NON_DRIVING_FRANCHISE_LABELS_RX.test(label)) {
+        return {
+          outcome: 'REJECT',
+          reason: `«${label}» es un videojuego, pero conducir vehículos no es su mecánica principal.`,
+        };
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    if (tpl === 'vg_multiplayer_hits') {
+      const hasMulti =
+        p404.some((id) => MULTIPLAYER_MODE_QIDS.has(id)) ||
+        /\b(multijugador|multiplayer|battle royale|mmorpg|moba|co-op|cooperativo|online|en línea)\b/i.test(desc);
+      if (hasMulti) {
+        return {
+          outcome: 'MATCH',
+          canonicalLabel: label,
+          entityId: entity.id,
+          sitelinks,
+          note: minYear ? `Videojuego multijugador (${minYear})` : 'Videojuego multijugador',
+        };
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    if (tpl === 'vg_open_world') {
+      const hasOpen =
+        p136.some((id) => OPEN_WORLD_GENRE_QIDS.has(id)) ||
+        /\b(open world|mundo abierto|sandbox|action-adventure|acción-aventura)\b/i.test(desc);
+      if (hasOpen) {
+        return {
+          outcome: 'MATCH',
+          canonicalLabel: label,
+          entityId: entity.id,
+          sitelinks,
+          note: minYear ? `Videojuego de mundo abierto (${minYear})` : 'Videojuego de mundo abierto',
+        };
+      }
+      return { outcome: 'SKIP' };
+    }
+
+    if (tpl === 'vg_indie_hits') {
+      return {
+        outcome: 'MATCH',
+        canonicalLabel: label,
+        entityId: entity.id,
+        sitelinks,
+        note: minYear ? `Videojuego (${minYear})` : 'Videojuego independiente',
       };
     }
 
@@ -413,6 +630,16 @@ function verifyEntityAgainstQuestion(entity: WikidataEntity, question: RarisimoQ
         note: minYear ? `Videojuego (${minYear})` : 'Videojuego',
       };
     }
+  }
+
+  if (tpl === 'vg_home_consoles' && (isTypeMatch(entity, GAME_CONSOLE_TYPES) || /\b(consola de videojuegos|video game console|handheld game console|videoconsola)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Consola de videojuegos' };
+  }
+  if (tpl === 'vg_famous_characters' && (isTypeMatch(entity, FICTIONAL_CHAR_TYPES) || /\b(personaje de videojuegos|video game character|fictional character|personaje ficticio)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Personaje de videojuegos' };
+  }
+  if (tpl === 'vg_game_genres' && (p31.includes('Q659563') || /\b(género de videojuegos|video game genre)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Género de videojuegos' };
   }
 
   // ---------- CINEMA & TV ----------
@@ -874,6 +1101,264 @@ function verifyEntityAgainstQuestion(entity: WikidataEntity, question: RarisimoQ
     return { outcome: 'SKIP' };
   }
 
+  // ---------- RARÍSIMO 8.0 EXPANDED SEMANTIC FAMILIES ----------
+  if (tpl === 'his_famous_explorers') {
+    if (!p31.includes(HUMAN_ID)) return { outcome: 'SKIP' };
+    const occs = getClaimIds(entity, 'P106');
+    const okOcc = occs.some((o) => EXPLORER_OCCUPATIONS.has(o));
+    const okDesc = /(explorad|explorer|navegant|navigator|conquistad|mountaineer|alpinist|astronaut|mariner|sailor|viajer|traveler|cartógraf|expedición)/i.test(desc);
+    if (okOcc || okDesc) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Explorador/a o navegante histórico' };
+    }
+    return { outcome: 'SKIP' };
+  }
+  if (tpl === 'his_women_in_science') {
+    if (!p31.includes(HUMAN_ID)) return { outcome: 'SKIP' };
+    const occs = getClaimIds(entity, 'P106');
+    if (occs.some((o) => SCIENTIST_OCCUPATIONS.has(o)) || /(científic|scientist|físic|physicist|químic|chemist|biólog|biologist|matemátic|mathematician|astrónom|astronomer|inventor)/i.test(desc)) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Científica o inventora' };
+    }
+    return { outcome: 'SKIP' };
+  }
+  if (tpl === 'his_ancient_civilizations' && (isTypeMatch(entity, ANCIENT_CIV_TYPES) || /\b(civilización|civilization|imperio|empire|cultura antigua|ancient)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Civilización antigua' };
+  }
+  if (tpl === 'his_castles_palaces' && (isTypeMatch(entity, CASTLE_PALACE_TYPES) || /\b(castillo|castle|palacio|palace|fortaleza|fortress|alcázar|citadel)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Castillo, palacio o fortaleza' };
+  }
+  if (tpl === 'his_space_race' && /\b(misión espacial|space mission|sonda espacial|spacecraft|programa espacial|spaceflight|estación espacial|space station|telescopio espacial|rover)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Hito de la exploración espacial' };
+  }
+  if (tpl === 'his_medieval_world' && sitelinks >= 5 && /\b(medieval|edad media|middle ages|castillo|castle|feudal|catedral|cathedral|monasterio|monastery|gremio|guild|oficio)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Elemento medieval' };
+  }
+
+  if (tpl.startsWith('cine_') || tpl === 'series_classic_sitcom') {
+    if (tpl === 'cine_tv_drama_shows' || tpl === 'series_classic_sitcom') {
+      if (isTypeMatch(entity, SERIES_TYPES) || /\b(serie de televisión|television series|sitcom|tv series)\b/i.test(desc)) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Serie de televisión' };
+      }
+      return { outcome: 'SKIP' };
+    }
+    if (tpl === 'cine_famous_directors') {
+      if (p31.includes(HUMAN_ID) && (isOccupationMatch(entity, DIRECTOR_OCCUPATIONS) || /\b(director de cine|film director|cineasta|filmmaker)\b/i.test(desc))) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Director/a de cine' };
+      }
+      return { outcome: 'SKIP' };
+    }
+    if (tpl === 'cine_film_genres') {
+      if (p31.includes('Q201658') || /\b(género cinematográfico|film genre)\b/i.test(desc)) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Género cinematográfico' };
+      }
+      return { outcome: 'SKIP' };
+    }
+    if (tpl === 'cine_awards_festivals' && /\b(premio de cine|film award|festival de cine|film festival|galardón)\b/i.test(desc)) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Premio o festival de cine' };
+    }
+    if (tpl === 'cine_animation_franchises' && /\b(estudio de animación|animation studio|productora cinematográfica|film studio|production company)\b/i.test(desc)) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Estudio de cine o animación' };
+    }
+    if (tpl === 'cine_classic_monsters' && (isTypeMatch(entity, FICTIONAL_CHAR_TYPES) || /\b(personaje ficticio|fictional character|monstruo|monster|vampiro|vampire)\b/i.test(desc))) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Icono del terror' };
+    }
+    if (isTypeMatch(entity, FILM_TYPES) || /\b(película|film|movie|largometraje|animated film)\b/i.test(desc)) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Película' };
+    }
+    return { outcome: 'SKIP' };
+  }
+
+  if (tpl.startsWith('fic_') && (isTypeMatch(entity, FICTIONAL_CHAR_TYPES) || /\b(personaje ficticio|fictional character|superhéroe|superhero|villano|villain|robot)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Personaje de ficción' };
+  }
+
+  if (tpl === 'mus_classical_composers' && p31.includes(HUMAN_ID) && (isOccupationMatch(entity, COMPOSER_OCCUPATIONS) || /\b(compositor|composer)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Compositor/a de música clásica' };
+  }
+  if (tpl === 'mus_solo_artists' && p31.includes(HUMAN_ID) && /\b(cantante|singer|músico|musician|cantautor|songwriter)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Cantante solista' };
+  }
+  if (tpl === 'mus_latin_genres' && (isTypeMatch(entity, MUSIC_GENRE_TYPES) || /\b(género musical|music genre|ritmo|baile|estilo musical)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Género musical' };
+  }
+  if (tpl === 'mus_theory_terms' && sitelinks >= 5 && /\b(música|music|musical|canción|song|notación|notation|teoría musical)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Concepto musical' };
+  }
+  if (tpl.startsWith('mus_') && (isTypeMatch(entity, INSTRUMENT_TYPES) || /\b(instrumento musical|musical instrument)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Instrumento musical' };
+  }
+
+  if (tpl === 'spo_major_events' && /\b(competición deportiva|torneo|tournament|championship|juegos olímpicos|olympic|campeonato|liga|league|copa)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Competición deportiva' };
+  }
+  if (tpl === 'spo_sports_gear' && /\b(balón|ball|raqueta|racket|casco|helmet|guante|glove|deporte|sport|equipamiento)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Equipamiento deportivo' };
+  }
+  if (tpl === 'spo_playground_games' && /\b(juego tradicional|juego infantil|children's game|playground game|juego|game)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Juego tradicional' };
+  }
+  if ((tpl.startsWith('spo_') || tpl.startsWith('sport_')) && (isTypeMatch(entity, SPORT_TYPES) || /\b(deporte|sport|arte marcial|martial art|disciplina|prueba olímpica|athletics|atletismo)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Deporte o disciplina deportiva' };
+  }
+
+  if (tpl === 'geo_famous_bridges' && (isTypeMatch(entity, BRIDGE_TYPES) || /\b(puente|bridge|viaducto|viaduct)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Puente o viaducto' };
+  }
+  if (tpl === 'geo_world_lakes' && (isTypeMatch(entity, LAKE_TYPES) || /\b(lago|lake|laguna|reservoir)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Lago' };
+  }
+  if (tpl === 'geo_famous_european_rivers' && (isTypeMatch(entity, RIVER_TYPES) || /\b(río|river)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Río europeo' };
+  }
+  if (tpl === 'geo_famous_volcanoes' && (p31.includes('Q8072') || /\b(volcán|volcano|stratovolcano|estratovolcán)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Volcán' };
+  }
+  if (tpl === 'geo_mountain_ranges' && (p31.includes('Q46831') || /\b(cordillera|mountain range|sistema montañoso|sierra)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Cordillera' };
+  }
+  if (tpl === 'geo_world_deserts' && (p31.includes('Q8514') || /\b(desierto|desert)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Desierto' };
+  }
+  if (tpl === 'geo_famous_waterfalls' && (p31.includes('Q34038') || /\b(cascada|catarata|waterfall)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Cascada o catarata' };
+  }
+  if (tpl === 'geo_famous_parks' && (p31.includes('Q46169') || /\b(parque nacional|national park|reserva natural)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Parque nacional' };
+  }
+  if (tpl === 'geo_famous_archipelagos' && (isTypeMatch(entity, ISLAND_TYPES) || /\b(archipiélago|archipelago|islas|islands)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Archipiélago' };
+  }
+  if (tpl === 'geo_famous_straits_canals' && /\b(estrecho|strait|canal|channel)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Estrecho o canal' };
+  }
+  if (tpl === 'geo_world_wonders' && (isTypeMatch(entity, LANDMARK_TYPES) || /\b(monumento|monument|maravilla|wonder|patrimonio|site)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Maravilla o monumento mundial' };
+  }
+  if (tpl.startsWith('geo_neighbors_') || tpl === 'geo_country_not_spanish') {
+    if (isTypeMatch(entity, COUNTRY_TYPES) || /\b(país|country|estado soberano|sovereign state)\b/i.test(desc)) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'País' };
+    }
+    return { outcome: 'SKIP' };
+  }
+  if (
+    tpl === 'geo_asian_capitals' ||
+    tpl === 'geo_two_word_capitals' ||
+    tpl === 'geo_cities_canals' ||
+    tpl === 'geo_cities_metro' ||
+    tpl === 'geo_spain_coasts_cities'
+  ) {
+    if (isTypeMatch(entity, CITY_TYPES) || /\b(ciudad|city|capital|municipio|municipality)\b/i.test(desc)) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Ciudad o capital' };
+    }
+    return { outcome: 'SKIP' };
+  }
+
+  if (tpl === 'art_world_museums' && (isTypeMatch(entity, MUSEUM_TYPES) || /\b(museo|museum|galería de arte|art gallery)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Museo' };
+  }
+  if (tpl === 'art_movements' && /\b(movimiento artístico|art movement|corriente artística|estilo artístico|vanguardia)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Movimiento artístico' };
+  }
+  if (tpl === 'art_painting_supplies' && /\b(técnica|technique|pintura|painting|herramienta|tool|material|pigmento|dibujo|drawing)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Técnica o material artístico' };
+  }
+
+  if (tpl === 'lit_hispanic_authors' && p31.includes(HUMAN_ID) && (isOccupationMatch(entity, WRITER_OCCUPATIONS) || /\b(escritor|escritora|writer|author|poeta|poet|novelista|novelist)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Autor/a en lengua española' };
+  }
+  if (tpl === 'lit_literary_genres' && /\b(género literario|literary genre|subgénero|literary form|forma literaria)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Género literario' };
+  }
+  if (tpl === 'lit_mystery_detectives' && (isTypeMatch(entity, FICTIONAL_CHAR_TYPES) || /\b(detective|investigador|personaje ficticio|fictional character)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Detective de ficción' };
+  }
+  if (tpl === 'lit_parts_of_book' && /\b(libro|book|encuadernación|publicación|edición|texto)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Parte de un libro' };
+  }
+
+  if (tpl.startsWith('myt_') || tpl === 'cul_roman_gods' || tpl === 'cul_norse_myth') {
+    if (isTypeMatch(entity, DEITY_TYPES) || isTypeMatch(entity, MYTH_TYPES) || /\b(mitología|mythology|dios|diosa|god|goddess|héroe|hero|leyenda|legend|arma mitológica|espada|sword)\b/i.test(desc)) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Mitología o leyenda' };
+    }
+    return { outcome: 'SKIP' };
+  }
+
+  if (tpl === 'cul_famous_bands' && (isTypeMatch(entity, MUSICAL_GROUP_TYPES) || /\b(banda|grupo musical|rock band|pop group|musical group)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Banda musical' };
+  }
+  if (tpl === 'cul_currencies' && (isTypeMatch(entity, CURRENCY_TYPES) || /\b(moneda|currency|divisa)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Moneda oficial o histórica' };
+  }
+  if (tpl === 'cul_card_games' && /\b(juego de cartas|card game|baraja|naipes)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Juego de cartas' };
+  }
+  if (tpl === 'cul_world_dances' && (isTypeMatch(entity, DANCE_TYPES) || /\b(danza|dance|baile)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Baile o danza' };
+  }
+  if (tpl === 'cul_world_festivals' && /\b(festival|celebración|festividad|fiesta|holiday|carnaval|carnival)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Festival o celebración' };
+  }
+  if (tpl === 'cul_languages_global' && (isTypeMatch(entity, LANGUAGE_TYPES) || /\b(idioma|lengua|language)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Idioma' };
+  }
+  if (tpl === 'cul_alphabets' && /\b(alfabeto|alphabet|sistema de escritura|writing system|silabario|syllabary|escritura|script)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Sistema de escritura' };
+  }
+  if (tpl === 'cul_fairy_tales' && /\b(cuento de hadas|fairy tale|cuento|fábula|story|folktale)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Cuento clásico' };
+  }
+  if (tpl === 'cul_zodiac_constellations' && /\b(signo zodiacal|zodiac|constelación|constellation|astrolog)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Signo zodiacal' };
+  }
+  if (tpl === 'cul_punctuation_marks' && /\b(signo de puntuación|punctuation mark|símbolo ortográfico|diacrítico|diacritic)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Signo ortográfico' };
+  }
+  if (tpl === 'cul_creative_professions' && (isTypeMatch(entity, OCCUPATION_TYPES) || /\b(profesión|profession|oficio|occupation|artista|diseñador|fotógrafo|arquitecto|periodista|escritor)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Profesión creativa' };
+  }
+  if (tpl === 'cul_transport_modes' && (isTypeMatch(entity, VEHICLE_TYPES) || /\b(transporte|transport|autobús|bus|metro|tranvía|tram|tren|train|ferry|teleférico|funicular)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Transporte público' };
+  }
+
+  if (tpl === 'bg_strategy_classics' && (isTypeMatch(entity, BOARD_GAME_TYPES) || /\b(juego de mesa|board game|juego de estrategia|strategy game)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Juego de mesa' };
+  }
+
+  if (tpl.startsWith('sci_')) {
+    if (tpl === 'sci_body_systems' || tpl === 'sci_internal_organs' || tpl === 'sci_human_bones') {
+      if (isTypeMatch(entity, ANATOMY_TYPES) || /\b(órgano|organ|hueso|bone|sistema|system|aparato|anatomía|anatomy)\b/i.test(desc)) {
+        return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Anatomía humana' };
+      }
+      return { outcome: 'SKIP' };
+    }
+    if (tpl === 'sci_physics_units' && /\b(unidad|unit of|sistema internacional|si unit)\b/i.test(desc)) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Unidad de medida' };
+    }
+    if ((tpl === 'sci_cloud_and_sky' || tpl === 'sci_sky_phenomena') && /\b(nube|cloud|fenómeno|phenomenon|meteorológic|meteorological|atmosféric|atmospheric|astronómic|astronomical|aurora|arcoíris|rainbow|eclipse)\b/i.test(desc)) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Fenómeno del cielo o atmósfera' };
+    }
+    if (tpl === 'sci_materials_common' && /\b(metal|aleación|alloy|elemento químico|chemical element|material)\b/i.test(desc)) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Metal o material' };
+    }
+    if (sitelinks >= 5 && /\b(ciencia|science|científico|invento|invention|dispositivo|device|instrumento|instrument|energía|energy|laboratorio|laboratory|teoría|theory|descubrimiento)\b/i.test(desc)) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Concepto o invento científico' };
+    }
+    return { outcome: 'SKIP' };
+  }
+
+  if (tpl.startsWith('tec_') && /\b(software|hardware|dispositivo|device|formato de archivo|file format|navegador|browser|sistema operativo|operating system|aplicación|app|red social|social networking|componente|ordenador|computer|plataforma)\b/i.test(desc)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Tecnología' };
+  }
+
+  if (tpl.startsWith('food_') && (isTypeMatch(entity, FOOD_TYPES) || isTypeMatch(entity, DESSERT_TYPES) || isTypeMatch(entity, DRINK_TYPES) || /\b(comida|food|plato|dish|fruta|fruit|verdura|vegetable|hortaliza|postre|dessert|helado|ice cream|bebida|drink|infusión|tea|queso|cheese|pan|bread|salsa|sauce|sopa|soup|pasta|ingrediente|ingredient|especia|spice|tubérculo|tuber|raíz|root|aperitivo|snack|pastel|pastry|bollería)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Alimento o bebida' };
+  }
+
+  if ((tpl.startsWith('place_') || tpl.startsWith('prop_') || tpl.startsWith('gen_')) && sitelinks >= 5) {
+    if (isTypeMatch(entity, TOOL_TYPES) || isTypeMatch(entity, VEHICLE_TYPES) || isTypeMatch(entity, CLOTHING_TYPES) || /\b(objeto|object|herramienta|tool|utensilio|utensil|dispositivo|device|electrodoméstico|appliance|mueble|furniture|prenda|garment|accesorio|accessory|equipo|equipment|instrumento|instrument|material|asignatura|academic discipline)\b/i.test(desc)) {
+      return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Elemento cotidiano' };
+    }
+  }
+
   return { outcome: 'SKIP' };
 }
 
@@ -908,7 +1393,7 @@ export async function validateOpenAnswerWithWikidata(
 
   const task = (async (): Promise<RarisimoMatchResult> => {
   try {
-    // Search Spanish first, then English (so "Sea lion", "Sonic Frontiers", etc. resolve effortlessly)
+    // Search Spanish first, then English (so "Sea lion", "The Crew Motorfest", etc. resolve effortlessly)
     let ids = await searchWikidataEntities(trimmed, 'es');
     if (ids.length === 0) {
       ids = await searchWikidataEntities(trimmed, 'en');
@@ -916,6 +1401,17 @@ export async function validateOpenAnswerWithWikidata(
       const enIds = await searchWikidataEntities(trimmed, 'en');
       for (const id of enIds) {
         if (!ids.includes(id)) ids.push(id);
+      }
+    }
+
+    // Fallback to Wikipedia search -> Wikidata Q-ID for typos/multiword/lowercase queries
+    if (ids.length === 0) {
+      const [wikiEn, wikiEs] = await Promise.all([
+        searchWikipediaQids(trimmed, 'en'),
+        searchWikipediaQids(trimmed, 'es'),
+      ]);
+      for (const qid of [...wikiEn, ...wikiEs]) {
+        if (!ids.includes(qid)) ids.push(qid);
       }
     }
 
@@ -949,7 +1445,7 @@ export async function validateOpenAnswerWithWikidata(
     let firstRejectSitelinks = -1;
 
     for (const entity of entities) {
-      const verdict = verifyEntityAgainstQuestion(entity, question, trimmed);
+      const verdict = await verifyEntityAgainstQuestion(entity, question, trimmed);
       const sl = getSitelinksCount(entity);
       if (verdict.outcome === 'MATCH') {
         // Do not let a minor remake/re-release override a much more famous exact-title REJECT

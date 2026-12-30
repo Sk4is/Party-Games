@@ -512,6 +512,68 @@ async function runSuite(): Promise<void> {
   console.log('✓ Fase 4: Validación híbrida real (Wikidata + Gemini cuando está configurada) PASÓ');
 
   // ------------------------------------------------------------------
+  // 4b. OPEN-ENDED DRIVING GAMES & FULL QUESTION BANK CONSTRAINT AUDIT
+  // ------------------------------------------------------------------
+  const genericConstraintQuestions = all.filter(
+    (q) => deriveQuestionConstraints(q).entityType === 'entidad general',
+  );
+  assert.equal(
+    genericConstraintQuestions.length,
+    0,
+    `Expected 0 generic entityType fallbacks across all ${all.length} questions, found ${genericConstraintQuestions.length}`,
+  );
+
+  const qDriving = getQuestion(byKey, 'c8_games_vehicles');
+  const qExplorer = getQuestion(byKey, 'c8_his_explorers');
+  const qSweet = all.find((q) => q.templateId.startsWith('desserts_'));
+  const qCarib = getQuestion(byKey, 'geo_country_subregion:centroamerica-caribe');
+  assert.ok(qSweet, 'Missing desserts template');
+
+  const openRegressionCases: Array<{
+    name: string;
+    q: RarisimoQuestionRecord;
+    input: string;
+    expected: ExpectedStatus;
+    maxPts?: number;
+  }> = [
+    { name: 'Driving: the crew motorfest', q: qDriving, input: 'the crew motorfest', expected: 'VALID', maxPts: 80 },
+    { name: 'Driving: Forza Horizon 5', q: qDriving, input: 'Forza Horizon 5', expected: 'VALID', maxPts: 80 },
+    { name: 'Driving: Gran Turismo 7', q: qDriving, input: 'Gran Turismo 7', expected: 'VALID', maxPts: 80 },
+    { name: 'Driving: Need for Speed Heat', q: qDriving, input: 'Need for Speed Heat', expected: 'VALID', maxPts: 80 },
+    { name: 'Driving: Assetto Corsa', q: qDriving, input: 'Assetto Corsa', expected: 'VALID', maxPts: 80 },
+    { name: 'Driving: Euro Truck Simulator 2', q: qDriving, input: 'Euro Truck Simulator 2', expected: 'VALID', maxPts: 80 },
+    { name: 'Driving: American Truck Simulator', q: qDriving, input: 'American Truck Simulator', expected: 'VALID', maxPts: 80 },
+    { name: 'Driving: Mario Kart 8 Deluxe', q: qDriving, input: 'Mario Kart 8 Deluxe', expected: 'VALID', maxPts: 80 },
+    { name: 'Driving: F1 24', q: qDriving, input: 'F1 24', expected: 'VALID', maxPts: 80 },
+    { name: 'Driving: Burnout Paradise', q: qDriving, input: 'Burnout Paradise', expected: 'VALID', maxPts: 80 },
+    { name: 'Driving: SnowRunner (obscure)', q: qDriving, input: 'SnowRunner', expected: 'VALID', maxPts: 80 },
+    { name: 'Driving: Minecraft (non-driving REJECT)', q: qDriving, input: 'Minecraft', expected: 'INVALID' },
+    { name: 'Driving: Tetris (non-driving REJECT)', q: qDriving, input: 'Tetris', expected: 'INVALID' },
+    { name: 'Explorer: Ibn Battuta', q: qExplorer, input: 'Ibn Battuta', expected: 'VALID' },
+    { name: 'Videogame: kirbys epic yarn', q: qVgAny, input: 'kirbys epic yarn', expected: 'VALID' },
+    { name: 'Sweet: Dulce de leche', q: qSweet, input: 'Dulce de leche', expected: 'VALID' },
+    { name: 'Carib/CA: Guatemala', q: qCarib, input: 'Guatemala', expected: 'VALID' },
+    { name: 'Carib/CA: Santa Lucía', q: qCarib, input: 'Santa Lucía', expected: 'VALID' },
+  ];
+
+  for (const rc of openRegressionCases) {
+    const res = await validateAnswerHybrid(rc.q, rc.input, { skipAi: true });
+    assert.equal(
+      res.status,
+      rc.expected,
+      `${rc.name}: expected ${rc.expected}, got ${res.status} (source=${res.validationSource ?? 'none'}, reason=${res.reason ?? 'none'})`,
+    );
+    if (res.status === 'VALID' && rc.maxPts && res.validationSource !== 'LOCAL') {
+      assert.ok(
+        (res.answer?.points ?? 0) > 0 && (res.answer?.points ?? 0) <= rc.maxPts,
+        `${rc.name}: expected points <= ${rc.maxPts}, got ${res.answer?.points}`,
+      );
+    }
+    assertNoForbiddenJargon(res.reason, `${rc.name}.reason`);
+  }
+  console.log(`✓ Fase 4b: ${openRegressionCases.length}/${openRegressionCases.length} regresiones abiertas (incl. The Crew Motorfest, Minecraft REJECT) y auditoría de ${all.length} preguntas PASARON`);
+
+  // ------------------------------------------------------------------
   // 5. WEBSOCKET PROVISIONAL SUBMISSION + HOST REVIEW AUDIT TRAIL
   // ------------------------------------------------------------------
   const server = http.createServer();
