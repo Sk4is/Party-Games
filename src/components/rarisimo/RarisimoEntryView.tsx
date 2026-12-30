@@ -44,13 +44,13 @@ export const RarisimoEntryView: React.FC<RarisimoEntryViewProps> = ({
   };
 
   return (
-    <div className="relative z-10 min-h-screen flex flex-col">
+    <div className="relative z-10 min-h-[100dvh] flex flex-col">
       {/* Top navigation */}
-      <header className="flex items-center justify-between px-4 sm:px-8 pt-5 pb-3 max-w-5xl mx-auto w-full">
+      <header className="flex items-center justify-between gap-2 px-3.5 sm:px-8 pt-[max(1rem,env(safe-area-inset-top))] pb-3 max-w-5xl mx-auto w-full">
         <button
           type="button"
           onClick={onBackToMenu}
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-violet-100 text-sm font-semibold transition cursor-pointer"
+          className="inline-flex items-center gap-1.5 sm:gap-2 min-h-[42px] px-3 sm:px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-violet-100 text-sm font-semibold transition cursor-pointer shrink-0"
         >
           <ArrowLeft className="w-4 h-4" /> Menú
         </button>
@@ -58,22 +58,23 @@ export const RarisimoEntryView: React.FC<RarisimoEntryViewProps> = ({
         <button
           type="button"
           onClick={onOpenInfo}
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-500/18 hover:bg-indigo-500/28 border border-violet-300/30 text-violet-100 text-sm font-semibold transition cursor-pointer"
+          className="inline-flex items-center gap-1.5 sm:gap-2 min-h-[42px] px-3 sm:px-3.5 py-2 rounded-xl bg-indigo-500/18 hover:bg-indigo-500/28 border border-violet-300/30 text-violet-100 text-xs sm:text-sm font-semibold transition cursor-pointer shrink-0"
         >
-          <HelpCircle className="w-4 h-4 text-cyan-300" /> Reglas y rareza
+          <HelpCircle className="w-4 h-4 text-cyan-300 shrink-0" />
+          <span>Reglas y rareza</span>
         </button>
       </header>
 
-      <main className="flex-1 flex flex-col items-center justify-center px-4 pb-10 pt-2 max-w-4xl mx-auto w-full">
+      <main className="flex-1 flex flex-col items-center justify-center px-3.5 sm:px-4 pb-[max(2rem,env(safe-area-inset-bottom))] pt-2 max-w-4xl mx-auto w-full">
         {/* Hero brand */}
-        <div className="text-center mb-6">
-          <p className="inline-flex items-center gap-2 text-cyan-200/85 text-xs font-bold tracking-[0.2em] uppercase mb-3">
-            <Orbit className="w-3.5 h-3.5 text-amber-300" /> Carrera cósmica · 1–10 jugadores
+        <div className="text-center mb-5 sm:mb-6 w-full">
+          <p className="inline-flex items-center gap-2 text-cyan-200/85 text-[11px] sm:text-xs font-bold tracking-[0.16em] sm:tracking-[0.2em] uppercase mb-2.5 sm:mb-3">
+            <Orbit className="w-3.5 h-3.5 text-amber-300 shrink-0" /> Carrera cósmica · 1–10 jugadores
           </p>
-          <h1 className="font-display text-5xl sm:text-7xl tracking-wider bg-gradient-to-r from-white via-cyan-100 to-violet-300 bg-clip-text text-transparent drop-shadow-[0_0_32px_rgba(129,140,248,0.55)]">
+          <h1 className="font-display text-[clamp(2.35rem,12.5vw,3.5rem)] sm:text-7xl leading-none tracking-wider bg-gradient-to-r from-white via-cyan-100 to-violet-300 bg-clip-text text-transparent drop-shadow-[0_0_32px_rgba(129,140,248,0.55)]">
             {RARISIMO_GAME_NAME}
           </h1>
-          <p className="mt-2 text-base sm:text-xl text-violet-100/85 font-medium">
+          <p className="mt-2 text-sm sm:text-xl text-violet-100/85 font-medium text-balance">
             {RARISIMO_TAGLINE}
           </p>
         </div>
@@ -91,7 +92,7 @@ export const RarisimoEntryView: React.FC<RarisimoEntryViewProps> = ({
         </div>
 
         {/* Entry Card */}
-        <div className="w-full max-w-lg rounded-3xl border border-violet-300/25 bg-[#090b24]/82 backdrop-blur-xl shadow-[0_24px_70px_rgba(0,0,0,0.68),0_0_45px_rgba(99,102,241,0.2)] p-5 sm:p-7 space-y-5">
+        <div className="w-full max-w-lg rounded-3xl border border-violet-300/25 bg-[#090b24]/82 backdrop-blur-xl shadow-[0_24px_70px_rgba(0,0,0,0.68),0_0_45px_rgba(99,102,241,0.2)] p-4 sm:p-7 space-y-4 sm:space-y-5">
           {/* Player identity */}
           <div className="space-y-2.5">
             <label className="block text-xs font-bold uppercase tracking-wider text-violet-200/80">

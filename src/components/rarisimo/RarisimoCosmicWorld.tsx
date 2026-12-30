@@ -62,12 +62,17 @@ interface RarisimoCosmicWorldProps {
   clockOffsetMs: number;
   muted?: boolean;
   showControls?: boolean;
+  hideMobileControls?: boolean;
+  controlsAboveFooter?: boolean;
+  compactScene?: boolean;
   focusPlayerRequest?: { playerId: string; nonce: number } | null;
   replayImpactNonce?: number;
   topHudReservePx?: number;
   bottomHudReservePx?: number;
   onMaxMetersChange?: (maxMeters: number) => void;
   onRegionLabelChange?: (label: string) => void;
+  onManualCameraChange?: (isManual: boolean) => void;
+  cameraActionRef?: React.MutableRefObject<{ recenterMe: () => void; focusPlanet: () => void } | null>;
   qualityTier?: RarisimoQualityTier;
   autoQuality?: boolean;
   onAutoQualityDowngrade?: (tier: RarisimoQualityTier) => void;
@@ -161,18 +166,28 @@ export const RarisimoCosmicWorld: React.FC<RarisimoCosmicWorldProps> = ({
   clockOffsetMs,
   muted = false,
   showControls = true,
+  hideMobileControls = false,
+  controlsAboveFooter = false,
+  compactScene = false,
   focusPlayerRequest = null,
   replayImpactNonce = 0,
   topHudReservePx = 148,
   bottomHudReservePx = 148,
   onMaxMetersChange,
   onRegionLabelChange,
+  onManualCameraChange,
+  cameraActionRef,
   qualityTier = 'high',
   autoQuality = false,
   onAutoQualityDowngrade,
 }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [isManualCamera, setIsManualCamera] = useState(false);
+
+  useEffect(() => {
+    onManualCameraChange?.(isManualCamera);
+  }, [isManualCamera, onManualCameraChange]);
 
   const trackItems = useMemo<RarisimoTrackItem[]>(() => {
     const lbMap = new Map<string, RarisimoLeaderboardRow>();
@@ -233,6 +248,7 @@ export const RarisimoCosmicWorld: React.FC<RarisimoCosmicWorldProps> = ({
     clockOffsetMs,
     topHudReservePx,
     bottomHudReservePx,
+    compactScene,
     muted,
     onRegionLabelChange,
     qualityTier,
@@ -249,6 +265,7 @@ export const RarisimoCosmicWorld: React.FC<RarisimoCosmicWorldProps> = ({
     clockOffsetMs,
     topHudReservePx,
     bottomHudReservePx,
+    compactScene,
     muted,
     onRegionLabelChange,
     qualityTier,
@@ -388,24 +405,53 @@ export const RarisimoCosmicWorld: React.FC<RarisimoCosmicWorldProps> = ({
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-    let width = window.innerWidth;
-    let height = window.innerHeight;
+    const container = containerRef.current;
+    const readContainerSize = () => {
+      const nextW = Math.max(1, Math.round(container?.clientWidth || window.innerWidth));
+      const nextH = Math.max(1, Math.round(container?.clientHeight || window.innerHeight));
+      return { nextW, nextH };
+    };
+
+    const initialSize = readContainerSize();
+    let width = initialSize.nextW;
+    let height = initialSize.nextH;
     let appliedDprCap = QUALITY_PROFILES[stateRef.current.qualityTier].dprCap;
     let dpr = Math.min(window.devicePixelRatio || 1, appliedDprCap);
+    let resizeRafId = 0;
 
-    const resize = () => {
-      width = window.innerWidth;
-      height = window.innerHeight;
-      appliedDprCap = QUALITY_PROFILES[stateRef.current.qualityTier].dprCap;
-      dpr = Math.min(window.devicePixelRatio || 1, appliedDprCap);
+    const resize = (force = false) => {
+      const { nextW, nextH } = readContainerSize();
+      const nextDprCap = QUALITY_PROFILES[stateRef.current.qualityTier].dprCap;
+      const nextDpr = Math.min(window.devicePixelRatio || 1, nextDprCap);
+      if (!force && nextW === width && nextH === height && nextDpr === dpr) {
+        return;
+      }
+      width = nextW;
+      height = nextH;
+      appliedDprCap = nextDprCap;
+      dpr = nextDpr;
       canvas.width = Math.max(1, Math.floor(width * dpr));
       canvas.height = Math.max(1, Math.floor(height * dpr));
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
-    resize();
-    window.addEventListener('resize', resize);
+    const scheduleResize = () => {
+      if (resizeRafId) return;
+      resizeRafId = requestAnimationFrame(() => {
+        resizeRafId = 0;
+        resize(false);
+      });
+    };
+    resize(true);
+    window.addEventListener('resize', scheduleResize);
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' && container
+        ? new ResizeObserver(scheduleResize)
+        : null;
+    if (resizeObserver && container) {
+      resizeObserver.observe(container);
+    }
 
     const pool = sparksRef.current;
     const spawnSpark = (
@@ -546,11 +592,25 @@ export const RarisimoCosmicWorld: React.FC<RarisimoCosmicWorldProps> = ({
         }
       }
 
-      // Determine each comet's animated world position & Y coordinate
-      const safeTop = Math.max(76, Math.min(height * 0.34, s.topHudReservePx));
-      const safeBottom = Math.max(82, Math.min(height * 0.34, s.bottomHudReservePx));
+      // Determine each comet's animated world position & Y coordinate.
+      // When the mobile keyboard shrinks the visual viewport, use the actual
+      // measured header/footer reserves so comets stay framed in the visible band.
+      const isShortViewport = s.compactScene || height < 460;
+      const minCorridor = isShortViewport ? 48 : 140;
+      let safeTop = isShortViewport
+        ? Math.max(0, Math.min(height - minCorridor, s.topHudReservePx))
+        : Math.max(76, Math.min(height * 0.36, s.topHudReservePx));
+      let safeBottom = isShortViewport
+        ? Math.max(0, Math.min(height - minCorridor, s.bottomHudReservePx))
+        : Math.max(82, Math.min(height * 0.34, s.bottomHudReservePx));
+      if (safeTop + safeBottom > height - minCorridor) {
+        const overflow = safeTop + safeBottom - (height - minCorridor);
+        const total = Math.max(1, safeTop + safeBottom);
+        safeTop = Math.max(0, safeTop - overflow * (safeTop / total));
+        safeBottom = Math.max(0, safeBottom - overflow * (safeBottom / total));
+      }
       const corridorTop = safeTop;
-      const corridorHeight = Math.max(140, height - safeTop - safeBottom);
+      const corridorHeight = Math.max(minCorridor, height - safeTop - safeBottom);
       const isSolo = s.trackItems.length <= 1;
 
       const leaderScore = s.trackItems.reduce((m, it) => Math.max(m, it.score), 0);
@@ -779,28 +839,31 @@ export const RarisimoCosmicWorld: React.FC<RarisimoCosmicWorldProps> = ({
         }
         ctx.restore();
 
-        // Subtle distance ticks along top of corridor
-        const stepMeters = s.maxMeters > 700 ? 150 : 100;
-        ctx.font = '700 10px ui-sans-serif, system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        for (let m = 0; m <= s.maxMeters; m += stepMeters) {
-          const mx = computeWorldX(m, s.maxMeters, worldLength) - camX;
-          if (mx < 16 || mx > width - 16) continue;
-          ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(mx, corridorTop + shakeY);
-          ctx.lineTo(mx, corridorTop + corridorHeight + shakeY);
-          ctx.stroke();
-          ctx.fillStyle = 'rgba(226, 232, 240, 0.42)';
-          ctx.fillText(`${m} m`, mx, corridorTop - 6 + shakeY);
+        // Subtle distance ticks along top of corridor (hidden in compact keyboard mode to avoid bleeding under question card)
+        if (!isShortViewport && corridorHeight > 110) {
+          const stepMeters = s.maxMeters > 700 ? 150 : 100;
+          ctx.font = '700 10px ui-sans-serif, system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          for (let m = 0; m <= s.maxMeters; m += stepMeters) {
+            const mx = computeWorldX(m, s.maxMeters, worldLength) - camX;
+            if (mx < 16 || mx > width - 16) continue;
+            ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.moveTo(mx, corridorTop + shakeY);
+            ctx.lineTo(mx, corridorTop + corridorHeight + shakeY);
+            ctx.stroke();
+            ctx.fillStyle = 'rgba(226, 232, 240, 0.42)';
+            ctx.fillText(`${m} m`, mx, corridorTop - 6 + shakeY);
+          }
         }
       }
 
       // 7. Giant Destination Planet (always glowing toward the right, grows with progress)
       const planetScale = computePlanetScale(worldProgress);
-      const basePlanetR = isMobile ? 86 : 132;
-      const planetR = basePlanetR * (isImpactActive ? 1.18 : planetScale);
+      const rawPlanetR = isMobile ? 86 : 132;
+      const corridorPlanetCap = isShortViewport ? Math.max(28, corridorHeight * 0.48) : rawPlanetR * 1.25;
+      const planetR = Math.min(corridorPlanetCap, rawPlanetR * (isImpactActive ? 1.18 : planetScale));
       const planetScreenX = planetWorldX - camX;
       const planetScreenY = corridorTop + corridorHeight * 0.5 + shakeY;
 
@@ -877,13 +940,16 @@ export const RarisimoCosmicWorld: React.FC<RarisimoCosmicWorldProps> = ({
       }
 
       // 9. Draw all 1–10 comets in their fixed horizontal lanes
-      const cometRadius = isMobile
+      const baseCometRadius = isMobile
         ? s.trackItems.length >= 8
           ? 7.5
           : 9.5
         : s.trackItems.length >= 8
         ? 9.5
         : 12.5;
+      const cometRadius = isShortViewport
+        ? Math.max(6, Math.min(baseCometRadius, corridorHeight * 0.14))
+        : baseCometRadius;
 
       for (const c of renderedComets) {
         // Hide struck winning comets briefly after explosion flash
@@ -958,35 +1024,45 @@ export const RarisimoCosmicWorld: React.FC<RarisimoCosmicWorldProps> = ({
           ctx.stroke();
         }
 
-        // Local player subtle focus chevron
+        // Local player subtle focus chevron (keep inside compact keyboard corridor)
         const isMe = c.item.playerId === s.currentPlayerId;
-        const labelText = c.item.playerName;
-        ctx.font = `${isMe ? '800' : '700'} ${isMobile ? 10 : 11.5}px ui-sans-serif, system-ui, sans-serif`;
-        const textW = ctx.measureText(labelText).width;
-        const labelYOffset = s.trackItems.length >= 8 ? -(cometRadius + 10) : -(cometRadius + 14);
-        const lx = Math.max(textW * 0.5 + 8, Math.min(width - textW * 0.5 - 8, sx));
-        const ly = sy + labelYOffset;
+        const skipDenseLabel = isShortViewport && corridorHeight < 92 && s.trackItems.length >= 5 && !isMe && !c.item.isLeader;
+        if (!skipDenseLabel) {
+          const labelText = c.item.playerName;
+          ctx.font = `${isMe ? '800' : '700'} ${isMobile ? 10 : 11.5}px ui-sans-serif, system-ui, sans-serif`;
+          const textW = ctx.measureText(labelText).width;
+          const pillW = textW + 12;
+          const pillH = isMobile ? 16 : 18;
+          const labelYOffset = s.trackItems.length >= 8 ? -(cometRadius + 10) : -(cometRadius + 14);
+          const lx = Math.max(textW * 0.5 + 8, Math.min(width - textW * 0.5 - 8, sx));
+          let ly = sy + labelYOffset;
+          if (isShortViewport) {
+            const minLy = corridorTop + pillH * 0.65 + 2;
+            const maxLy = corridorTop + corridorHeight - pillH * 0.45 - 2;
+            if (maxLy >= minLy) {
+              ly = Math.max(minLy, Math.min(maxLy, ly));
+            }
+          }
 
-        ctx.fillStyle = isMe ? 'rgba(15, 10, 42, 0.86)' : 'rgba(9, 10, 28, 0.68)';
-        const pillW = textW + 12;
-        const pillH = isMobile ? 16 : 18;
-        ctx.beginPath();
-        ctx.roundRect(lx - pillW * 0.5, ly - pillH * 0.6, pillW, pillH, 999);
-        ctx.fill();
-        if (c.item.isLeader) {
-          ctx.strokeStyle = 'rgba(251, 191, 36, 0.8)';
-          ctx.lineWidth = 1.2;
-          ctx.stroke();
-        } else if (isMe) {
-          ctx.strokeStyle = hexToRgba(c.item.comet.color, 0.85);
-          ctx.lineWidth = 1.2;
-          ctx.stroke();
+          ctx.fillStyle = isMe ? 'rgba(15, 10, 42, 0.86)' : 'rgba(9, 10, 28, 0.68)';
+          ctx.beginPath();
+          ctx.roundRect(lx - pillW * 0.5, ly - pillH * 0.6, pillW, pillH, 999);
+          ctx.fill();
+          if (c.item.isLeader) {
+            ctx.strokeStyle = 'rgba(251, 191, 36, 0.8)';
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+          } else if (isMe) {
+            ctx.strokeStyle = hexToRgba(c.item.comet.color, 0.85);
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+          }
+
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = c.item.isLeader ? '#fde68a' : '#f8fafc';
+          ctx.fillText(labelText, lx, ly - pillH * 0.6 + pillH * 0.5);
         }
-
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = c.item.isLeader ? '#fde68a' : '#f8fafc';
-        ctx.fillText(labelText, lx, ly - pillH * 0.6 + pillH * 0.5);
 
         // Floating earned distance badge during ROUND_ASCENT (strictly hidden for 0 m!)
         if (s.phase === 'ROUND_ASCENT' && c.item.roundPoints > 0) {
@@ -1101,7 +1177,9 @@ export const RarisimoCosmicWorld: React.FC<RarisimoCosmicWorldProps> = ({
 
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
-      window.removeEventListener('resize', resize);
+      if (resizeRafId) cancelAnimationFrame(resizeRafId);
+      resizeObserver?.disconnect();
+      window.removeEventListener('resize', scheduleResize);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
@@ -1153,8 +1231,21 @@ export const RarisimoCosmicWorld: React.FC<RarisimoCosmicWorldProps> = ({
     setIsManualCamera(true);
   };
 
+  useEffect(() => {
+    if (!cameraActionRef) return;
+    cameraActionRef.current = {
+      recenterMe: handleRecenterMe,
+      focusPlanet: handleFocusPlanet,
+    };
+    return () => {
+      if (cameraActionRef.current) {
+        cameraActionRef.current = null;
+      }
+    };
+  });
+
   return (
-    <div className="fixed inset-0 z-0 overflow-hidden select-none">
+    <div ref={containerRef} className="absolute inset-0 z-0 overflow-hidden select-none">
       <canvas
         ref={canvasRef}
         onPointerDown={handlePointerDown}
@@ -1166,9 +1257,17 @@ export const RarisimoCosmicWorld: React.FC<RarisimoCosmicWorldProps> = ({
         aria-label="Carrera cósmica de cometas"
       />
 
-      {/* Camera navigation buttons */}
+      {/* Camera navigation buttons (hidden on mobile during active question to avoid overlapping input/Send) */}
       {showControls && phase !== 'PLANET_IMPACT' && (
-        <div className="fixed right-3 bottom-3 sm:right-4 sm:bottom-4 z-20 flex items-center gap-2 pointer-events-none">
+        <div
+          className={`absolute right-3 sm:right-4 sm:bottom-4 z-20 items-center gap-2 pointer-events-none ${
+            hideMobileControls ? 'hidden sm:flex' : 'flex'
+          } ${
+            controlsAboveFooter
+              ? 'bottom-[calc(5.2rem+env(safe-area-inset-bottom))]'
+              : 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]'
+          }`}
+        >
           {isManualCamera ? (
             <button
               type="button"

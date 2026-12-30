@@ -22,6 +22,7 @@ interface RarisimoTypingInputProps {
   pulseSuccess?: boolean;
   placeholder?: string;
   accentColor?: string;
+  compact?: boolean;
 }
 
 export const RarisimoTypingInput: React.FC<RarisimoTypingInputProps> = ({
@@ -33,6 +34,7 @@ export const RarisimoTypingInput: React.FC<RarisimoTypingInputProps> = ({
   pulseSuccess = false,
   placeholder = 'Escribe tu respuesta rara...',
   accentColor,
+  compact = false,
 }) => {
   const [particles, setParticles] = useState<TypingParticle[]>([]);
   const prevLenRef = useRef(value.length);
@@ -98,13 +100,13 @@ export const RarisimoTypingInput: React.FC<RarisimoTypingInputProps> = ({
   return (
     <form
       onSubmit={onSubmit}
-      className={`relative flex items-center gap-2 sm:gap-2.5 ${
+      className={`relative flex items-center gap-1.5 sm:gap-2.5 w-full max-w-full ${
         pulseSuccess ? 'rarisimo-submit-pulse rounded-2xl' : ''
       }`}
     >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -top-10 left-0 right-20 h-14 overflow-visible"
+        className="pointer-events-none absolute -top-10 left-0 right-16 h-14 overflow-x-clip overflow-y-visible"
       >
         {particles.map((p) => (
           <span
@@ -128,28 +130,36 @@ export const RarisimoTypingInput: React.FC<RarisimoTypingInputProps> = ({
 
       <input
         type="text"
+        inputMode="text"
+        enterKeyHint="send"
         autoComplete="off"
         autoCorrect="off"
+        autoCapitalize="sentences"
         spellCheck={false}
         maxLength={80}
         disabled={disabled || validating}
         value={value}
         onChange={handleChange}
         placeholder={placeholder}
-        className="flex-1 min-w-0 min-h-[50px] sm:min-h-[54px] px-4 rounded-2xl bg-[#07091f]/94 border-2 border-indigo-300/45 focus:border-cyan-300 focus:outline-none disabled:opacity-60 text-white placeholder:text-violet-200/45 text-base font-bold sm:backdrop-blur-md shadow-[0_8px_30px_rgba(0,0,0,0.45),0_0_20px_rgba(99,102,241,0.2)] transition"
+        className={`flex-1 min-w-0 px-3.5 sm:px-4 rounded-2xl bg-[#07091f]/95 border-2 border-indigo-300/45 focus:border-cyan-300 focus:outline-none disabled:opacity-60 text-white placeholder:text-violet-200/50 text-base font-bold sm:backdrop-blur-md shadow-[0_8px_30px_rgba(0,0,0,0.45),0_0_20px_rgba(99,102,241,0.2)] transition ${
+          compact ? 'min-h-[46px] sm:min-h-[54px]' : 'min-h-[48px] sm:min-h-[54px]'
+        }`}
       />
 
       <button
         type="submit"
         disabled={!value.trim() || disabled || validating}
-        className="min-h-[50px] sm:min-h-[54px] px-4 sm:px-6 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-cyan-500 hover:brightness-110 disabled:opacity-45 text-white font-black text-sm sm:text-base flex items-center justify-center gap-1.5 shadow-[0_8px_28px_rgba(99,102,241,0.45)] transition cursor-pointer shrink-0"
+        aria-label="Enviar respuesta"
+        className={`px-3 sm:px-6 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-cyan-500 hover:brightness-110 active:scale-[0.98] disabled:opacity-45 text-white font-black text-[13px] sm:text-base flex items-center justify-center gap-1.5 shadow-[0_8px_28px_rgba(99,102,241,0.45)] transition cursor-pointer shrink-0 ${
+          compact ? 'min-h-[46px] sm:min-h-[54px]' : 'min-h-[48px] sm:min-h-[54px]'
+        }`}
       >
         {validating ? (
-          <Loader2 className="w-5 h-5 animate-spin" />
+          <Loader2 className="w-4 h-4 sm:w-5 sm:h-5 animate-spin" />
         ) : (
           <>
-            <Send className="w-4 h-4 sm:w-5 sm:h-5" />
-            <span className="hidden sm:inline">Enviar</span>
+            <Send className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+            <span>Enviar</span>
           </>
         )}
       </button>

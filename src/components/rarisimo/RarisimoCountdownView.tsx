@@ -32,7 +32,7 @@ export const RarisimoCountdownView: React.FC<RarisimoCountdownViewProps> = ({
   const accent = cat?.accent ?? '#a855f7';
 
   return (
-    <div className="relative z-10 min-h-screen flex flex-col items-center justify-center px-4 text-center">
+    <div className="relative z-10 min-h-[100dvh] flex flex-col items-center justify-center px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-center">
       <div className="mb-3 text-xs sm:text-sm font-black uppercase tracking-[0.28em] text-cyan-200/90">
         Ronda {state.round} de {state.totalRounds}
       </div>

@@ -11,6 +11,8 @@ import {
   Hourglass,
   ChevronDown,
   ChevronUp,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   DEFAULT_COMET_STYLE,
@@ -26,6 +28,8 @@ interface RarisimoRevealViewProps {
   playerId: string;
   peekSpace: boolean;
   onTogglePeekSpace: () => void;
+  muted?: boolean;
+  onToggleMute?: () => void;
   onHostReviewAnswer?: (
     round: number,
     targetPlayerId: string,
@@ -49,6 +53,8 @@ export const RarisimoRevealView: React.FC<RarisimoRevealViewProps> = ({
   playerId,
   peekSpace,
   onTogglePeekSpace,
+  muted = false,
+  onToggleMute,
   onHostReviewAnswer,
   onNextRound,
   onSkipReveal,
@@ -83,45 +89,57 @@ export const RarisimoRevealView: React.FC<RarisimoRevealViewProps> = ({
   };
 
   return (
-    <div className="pointer-events-none fixed inset-0 h-[100dvh] w-full overflow-hidden z-20">
+    <div className="pointer-events-none relative flex flex-col h-full w-full overflow-hidden z-20">
       {/* Top Compact Header */}
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-30 px-3 sm:px-6 pt-[max(0.6rem,env(safe-area-inset-top))] flex justify-center">
-        <div className="pointer-events-auto w-full max-w-4xl rounded-2xl border border-indigo-300/35 bg-[#070a22]/92 sm:backdrop-blur-md px-4 py-2.5 flex items-center justify-between gap-3 shadow-2xl">
-          <div className="min-w-0">
-            <div className="text-[10px] sm:text-[11px] font-black uppercase tracking-[0.18em] text-cyan-300 flex items-center gap-2">
-              <span>Resultados · Ronda {reveal.round}/{state.totalRounds}</span>
+      <header className="pointer-events-none shrink-0 relative z-30 px-3 sm:px-6 pt-[max(0.6rem,env(safe-area-inset-top))] pb-2 flex justify-center">
+        <div className="pointer-events-auto w-full max-w-4xl rounded-2xl border border-indigo-300/35 bg-[#070a22]/92 sm:backdrop-blur-md px-3.5 sm:px-4 py-2.5 flex items-start sm:items-center justify-between gap-2.5 sm:gap-3 shadow-2xl">
+          <div className="min-w-0 flex-1">
+            <div className="text-[10px] sm:text-[11px] font-black uppercase tracking-[0.15em] sm:tracking-[0.18em] text-cyan-300 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span>Resultados · R{reveal.round}/{state.totalRounds}</span>
               {reveal.leaderChanged && (
                 <span className="px-1.5 py-0.5 rounded bg-amber-400/25 text-amber-200 text-[9px] font-black">
                   ¡NUEVO LÍDER!
                 </span>
               )}
             </div>
-            <h2 className="font-display text-base sm:text-xl text-white truncate">
+            <h2 className="font-game font-bold sm:font-display sm:font-normal text-sm sm:text-xl text-white leading-snug line-clamp-2 sm:truncate">
               {reveal.question.prompt}
             </h2>
           </div>
 
-          <button
-            type="button"
-            onClick={onTogglePeekSpace}
-            className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-bold text-white transition cursor-pointer"
-          >
-            {peekSpace ? (
-              <>
-                <ChevronUp className="w-3.5 h-3.5" /> Resultados
-              </>
-            ) : (
-              <>
-                <ChevronDown className="w-3.5 h-3.5" /> Ver espacio
-              </>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onToggleMute && (
+              <button
+                type="button"
+                onClick={onToggleMute}
+                aria-label={muted ? 'Activar sonido' : 'Silenciar sonido'}
+                className="sm:hidden w-8 h-8 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-violet-100 flex items-center justify-center cursor-pointer"
+              >
+                {muted ? <VolumeX className="w-3.5 h-3.5 text-rose-300" /> : <Volume2 className="w-3.5 h-3.5 text-cyan-300" />}
+              </button>
             )}
-          </button>
+            <button
+              type="button"
+              onClick={onTogglePeekSpace}
+              className="shrink-0 inline-flex items-center gap-1 min-h-[34px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-bold text-white transition cursor-pointer"
+            >
+              {peekSpace ? (
+                <>
+                  <ChevronUp className="w-3.5 h-3.5" /> Resultados
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="w-3.5 h-3.5" /> Espacio
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
       {/* Complete Results Overlay */}
-      {!peekSpace && (
-        <main className="pointer-events-auto fixed inset-x-0 top-[82px] sm:top-[90px] bottom-[84px] sm:bottom-[88px] z-20 overflow-y-auto px-3 sm:px-6 pb-4">
+      {!peekSpace ? (
+        <main className="pointer-events-auto flex-1 min-h-0 relative z-20 overflow-y-auto overscroll-contain px-3 sm:px-6 pb-3">
           <div className="max-w-3xl mx-auto space-y-2.5">
             {reveal.corrections && reveal.corrections.length > 0 && (
               <div className="rounded-xl border border-sky-300/50 bg-[#082036]/94 sm:backdrop-blur-md px-3.5 py-2 text-[11px] font-bold text-sky-100 shadow-lg">
@@ -359,10 +377,12 @@ export const RarisimoRevealView: React.FC<RarisimoRevealViewProps> = ({
             </section>
           </div>
         </main>
+      ) : (
+        <div className="flex-1 min-h-0 pointer-events-none" aria-hidden="true" />
       )}
 
       {/* Host-Controlled Bottom Progression Bar */}
-      <footer className="pointer-events-auto fixed inset-x-0 bottom-0 z-30 px-3 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 bg-gradient-to-t from-[#040616]/95 via-[#040616]/80 to-transparent flex justify-center">
+      <footer className="pointer-events-auto shrink-0 relative z-30 px-3 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 bg-gradient-to-t from-[#040616]/95 via-[#040616]/80 to-transparent flex justify-center">
         <div className="w-full max-w-3xl">
           {isHost ? (
             <button

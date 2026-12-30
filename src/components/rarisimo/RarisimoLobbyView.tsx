@@ -76,13 +76,13 @@ export const RarisimoLobbyView: React.FC<RarisimoLobbyViewProps> = ({
   const me = state.players.find((p) => p.id === playerId);
 
   return (
-    <div className="relative z-10 min-h-screen flex flex-col px-4 sm:px-8 py-5 max-w-6xl mx-auto w-full">
+    <div className="relative z-10 min-h-[100dvh] flex flex-col px-3.5 sm:px-8 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] max-w-6xl mx-auto w-full">
       {/* Header */}
-      <header className="flex flex-wrap items-center justify-between gap-3 mb-5">
+      <header className="flex flex-wrap items-center justify-between gap-2.5 mb-4 sm:mb-5">
         <button
           type="button"
           onClick={onLeave}
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-violet-100 text-sm font-semibold transition cursor-pointer"
+          className="inline-flex items-center gap-2 min-h-[42px] px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-violet-100 text-sm font-semibold transition cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" /> Salir
         </button>
@@ -90,19 +90,19 @@ export const RarisimoLobbyView: React.FC<RarisimoLobbyViewProps> = ({
         <button
           type="button"
           onClick={onOpenInfo}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-500/18 hover:bg-indigo-500/28 border border-violet-300/30 text-violet-100 text-xs sm:text-sm font-semibold transition cursor-pointer"
+          className="inline-flex items-center gap-1.5 min-h-[42px] px-3 py-2 rounded-xl bg-indigo-500/18 hover:bg-indigo-500/28 border border-violet-300/30 text-violet-100 text-xs sm:text-sm font-semibold transition cursor-pointer"
         >
-          <HelpCircle className="w-4 h-4 text-cyan-300" /> Guía y rareza
+          <HelpCircle className="w-4 h-4 text-cyan-300 shrink-0" /> Guía y rareza
         </button>
       </header>
 
       {/* Room Code Banner */}
-      <section className="rounded-3xl border border-violet-300/30 bg-gradient-to-r from-[#0b1030]/88 via-[#15103a]/88 to-[#0a0f2c]/88 backdrop-blur-xl p-5 sm:p-6 mb-6 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-[0_0_50px_rgba(99,102,241,0.22)]">
-        <div className="text-center sm:text-left">
-          <div className="text-xs font-bold uppercase tracking-[0.2em] text-cyan-300 mb-1">
+      <section className="rounded-3xl border border-violet-300/30 bg-gradient-to-r from-[#0b1030]/88 via-[#15103a]/88 to-[#0a0f2c]/88 backdrop-blur-xl p-4 sm:p-6 mb-5 sm:mb-6 flex flex-col sm:flex-row items-center justify-between gap-3.5 sm:gap-4 shadow-[0_0_50px_rgba(99,102,241,0.22)]">
+        <div className="text-center sm:text-left min-w-0 max-w-full">
+          <div className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.16em] sm:tracking-[0.2em] text-cyan-300 mb-1">
             Código de sala RARÍSIMO
           </div>
-          <div className="font-mono text-4xl sm:text-5xl font-black tracking-[0.22em] text-white">
+          <div className="font-mono text-3xl sm:text-5xl font-black tracking-[0.14em] sm:tracking-[0.22em] text-white break-all">
             {state.roomCode}
           </div>
         </div>
@@ -110,7 +110,7 @@ export const RarisimoLobbyView: React.FC<RarisimoLobbyViewProps> = ({
         <button
           type="button"
           onClick={handleCopyCode}
-          className="min-h-[46px] px-5 rounded-2xl bg-indigo-500/25 hover:bg-indigo-500/40 border border-cyan-300/35 text-white font-bold text-sm flex items-center gap-2 transition cursor-pointer"
+          className="w-full sm:w-auto min-h-[46px] px-5 rounded-2xl bg-indigo-500/25 hover:bg-indigo-500/40 border border-cyan-300/35 text-white font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer shrink-0"
         >
           {copied ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
           {copied ? '¡Código copiado!' : 'Copiar código'}

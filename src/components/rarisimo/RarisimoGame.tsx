@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FastForward, SlidersHorizontal, Volume2, VolumeX } from 'lucide-react';
 import { RarisimoSpaceCanvas } from './RarisimoSpaceCanvas';
 import { RarisimoEntryView } from './RarisimoEntryView';
@@ -10,6 +10,7 @@ import { RarisimoFinalResultsView } from './RarisimoFinalResultsView';
 import { RarisimoInfoModal } from './RarisimoInfoModal';
 import { RarisimoExitConfirmModal } from './RarisimoExitConfirmModal';
 import { RarisimoCosmicWorld } from './RarisimoCosmicWorld';
+import { useVisualViewport } from './useVisualViewport';
 import { useRarisimoSocket } from '../../hooks/useRarisimoSocket';
 import { getRarisimoCatalogStats } from '../../data/rarisimo/generator';
 import {
@@ -38,7 +39,8 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
   const [peekSpace, setPeekSpace] = useState(false);
   const [raceMaxMeters, setRaceMaxMeters] = useState(650);
   const [regionLabel, setRegionLabel] = useState('Vacío Profundo');
-  const [keyboardOffsetPx, setKeyboardOffsetPx] = useState(0);
+  const [questionHudReserves, setQuestionHudReserves] = useState({ top: 168, bottom: 108 });
+  const [isManualCamera, setIsManualCamera] = useState(false);
   const [muted, setMuted] = useState(false);
   const [qualityMode, setQualityMode] = useState<RarisimoQualityMode>(() => loadQualityMode());
   const [measuredTier, setMeasuredTier] = useState<RarisimoQualityTier>(() =>
@@ -50,6 +52,8 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
     playerId: string;
     nonce: number;
   } | null>(null);
+  const cameraActionRef = useRef<{ recenterMe: () => void; focusPlanet: () => void } | null>(null);
+  const viewport = useVisualViewport();
   const localStats = useMemo(() => getRarisimoCatalogStats(), []);
   const effectiveQualityTier = resolveQualityTier(qualityMode, measuredTier);
 
@@ -90,11 +94,25 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
     setPeekSpace(false);
   }, [roomState?.phase, roomState?.round]);
 
-  useEffect(() => {
-    if (roomState?.phase !== 'QUESTION_ACTIVE') {
-      setKeyboardOffsetPx(0);
-    }
-  }, [roomState?.phase]);
+  const handleToggleMute = useCallback(() => {
+    setMuted((m) => !m);
+  }, []);
+
+  const handleQuestionHudReserveChange = useCallback((topPx: number, bottomPx: number) => {
+    setQuestionHudReserves((prev) =>
+      Math.abs(prev.top - topPx) < 2 && Math.abs(prev.bottom - bottomPx) < 2
+        ? prev
+        : { top: topPx, bottom: bottomPx },
+    );
+  }, []);
+
+  const handleRecenterMe = useCallback(() => {
+    cameraActionRef.current?.recenterMe();
+  }, []);
+
+  const handleFocusPlanet = useCallback(() => {
+    cameraActionRef.current?.focusPlanet();
+  }, []);
 
   const handleLeaveToMenu = () => {
     setShowExitConfirm(false);
@@ -136,14 +154,14 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
 
   const topHudReservePx =
     phase === 'QUESTION_ACTIVE'
-      ? 172
+      ? questionHudReserves.top
       : phase === 'ROUND_ASCENT' || phase === 'PLANET_IMPACT'
       ? 72
       : 88;
 
   const bottomHudReservePx =
     phase === 'QUESTION_ACTIVE'
-      ? keyboardOffsetPx + 118
+      ? questionHudReserves.bottom
       : phase === 'ROUND_ASCENT' || phase === 'PLANET_IMPACT'
       ? 72
       : 92;
@@ -152,13 +170,19 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
     phase === 'QUESTION_ACTIVE' ||
     ((phase === 'ROUND_REVEAL' || phase === 'FINAL_RESULTS') && peekSpace);
 
+  const useVisualViewportFrame = viewport.isMobile || viewport.offsetTop > 0;
+  const compactScene =
+    phase === 'QUESTION_ACTIVE' &&
+    viewport.isMobile &&
+    (viewport.isKeyboardOpen || viewport.isCompactHeight);
+
   const impactWinners = useMemo(() => {
     const lb = roomState?.finalLeaderboard ?? [];
     return lb.filter((r) => r.rank === 1 && r.score > 0);
   }, [roomState?.finalLeaderboard]);
 
   return (
-    <div className="relative min-h-screen w-full text-slate-100 overflow-x-hidden bg-[#040716]">
+    <div className="relative min-h-[100dvh] w-full text-slate-100 overflow-x-hidden bg-[#040716]">
       {!isFullscreenSpacePhase && (
         <RarisimoSpaceCanvas
           progress01={phase === 'COUNTDOWN' ? 0.28 : 0.16}
@@ -168,14 +192,14 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
         />
       )}
 
-      {/* Subtle global audio & graphics quality toggles during active cosmic race */}
+      {/* Desktop global audio & graphics quality toggles (mobile accesses these via compact header menu with zero input overlap) */}
       {isFullscreenSpacePhase && (
-        <div className="fixed left-3 bottom-3 sm:left-4 sm:bottom-4 z-40 flex items-center gap-1.5">
+        <div className="hidden sm:flex fixed left-4 bottom-4 z-40 items-center gap-1.5">
           <button
             type="button"
-            onClick={() => setMuted((m) => !m)}
+            onClick={handleToggleMute}
             aria-label={muted ? 'Activar sonido' : 'Silenciar sonido'}
-            className="w-9 h-9 rounded-full bg-[#090b24]/90 hover:bg-[#151844] border border-white/20 text-violet-100 flex items-center justify-center sm:backdrop-blur-md shadow-lg transition cursor-pointer"
+            className="w-9 h-9 rounded-full bg-[#090b24]/90 hover:bg-[#151844] border border-white/20 text-violet-100 flex items-center justify-center backdrop-blur-md shadow-lg transition cursor-pointer"
           >
             {muted ? <VolumeX className="w-4 h-4 text-rose-300" /> : <Volume2 className="w-4 h-4 text-cyan-300" />}
           </button>
@@ -255,7 +279,19 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
       ) : roomState.phase === 'COUNTDOWN' ? (
         <RarisimoCountdownView state={roomState} clockOffsetMs={clockOffsetMs} />
       ) : (
-        <div className="fixed inset-0 h-[100dvh] w-full overflow-hidden">
+        <div
+          className={`fixed overflow-hidden ${useVisualViewportFrame ? '' : 'inset-0 h-[100dvh] w-full'}`}
+          style={
+            useVisualViewportFrame
+              ? {
+                  top: `${viewport.offsetTop}px`,
+                  left: `${viewport.offsetLeft}px`,
+                  width: `${viewport.width}px`,
+                  height: `${viewport.height}px`,
+                }
+              : undefined
+          }
+        >
           {/* SINGLE PERSISTENT 2D COSMIC RACE CANVAS across all active, flight, reveal, impact & final phases */}
           {roomState.players.length > 0 && (
             <RarisimoCosmicWorld
@@ -270,16 +306,33 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
               clockOffsetMs={clockOffsetMs}
               muted={muted}
               showControls={showSpaceControls}
+              hideMobileControls={phase === 'QUESTION_ACTIVE'}
+              controlsAboveFooter={phase === 'ROUND_REVEAL' || phase === 'FINAL_RESULTS'}
+              compactScene={compactScene}
               focusPlayerRequest={focusPlayerRequest}
               replayImpactNonce={replayImpactNonce}
               topHudReservePx={topHudReservePx}
               bottomHudReservePx={bottomHudReservePx}
               onMaxMetersChange={setRaceMaxMeters}
               onRegionLabelChange={setRegionLabel}
+              onManualCameraChange={setIsManualCamera}
+              cameraActionRef={cameraActionRef}
               qualityTier={effectiveQualityTier}
               autoQuality={qualityMode === 'auto'}
               onAutoQualityDowngrade={setMeasuredTier}
             />
+          )}
+
+          {/* Mobile mute pill for cinematic flight / impact phases (never overlaps input) */}
+          {(phase === 'ROUND_ASCENT' || phase === 'PLANET_IMPACT') && (
+            <button
+              type="button"
+              onClick={handleToggleMute}
+              aria-label={muted ? 'Activar sonido' : 'Silenciar sonido'}
+              className="sm:hidden absolute left-3 top-[max(0.6rem,env(safe-area-inset-top))] z-40 w-9 h-9 rounded-full bg-[#090b24]/90 border border-white/20 text-violet-100 flex items-center justify-center shadow-lg cursor-pointer"
+            >
+              {muted ? <VolumeX className="w-4 h-4 text-rose-300" /> : <Volume2 className="w-4 h-4 text-cyan-300" />}
+            </button>
           )}
 
           {phase === 'QUESTION_ACTIVE' && (
@@ -289,8 +342,17 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
               clockOffsetMs={clockOffsetMs}
               maxMeters={raceMaxMeters}
               regionLabel={regionLabel}
+              viewport={viewport}
+              onHudReserveChange={handleQuestionHudReserveChange}
               onFocusPlayer={handleFocusPlayer}
-              onKeyboardOffsetChange={setKeyboardOffsetPx}
+              muted={muted}
+              onToggleMute={handleToggleMute}
+              qualityMode={qualityMode}
+              measuredTier={measuredTier}
+              onSelectQuality={handleSelectQuality}
+              isManualCamera={isManualCamera}
+              onRecenterMe={handleRecenterMe}
+              onFocusPlanet={handleFocusPlanet}
               onSubmitAnswer={submitAnswer}
               onSubmitProvisional={submitProvisional}
               onConfirmClarification={confirmClarification}
@@ -307,6 +369,8 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
               playerId={playerId}
               peekSpace={peekSpace}
               onTogglePeekSpace={handleTogglePeekSpace}
+              muted={muted}
+              onToggleMute={handleToggleMute}
               onHostReviewAnswer={hostReviewAnswer}
               onNextRound={nextRound}
               onSkipReveal={skipReveal}
@@ -314,7 +378,7 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
           )}
 
           {phase === 'PLANET_IMPACT' && (
-            <div className="pointer-events-none fixed inset-0 z-30 flex flex-col items-center justify-between py-8 px-4">
+            <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-between pt-[max(2rem,env(safe-area-inset-top))] pb-[max(2rem,env(safe-area-inset-bottom))] px-4">
               <div className="text-center space-y-1">
                 <p className="text-xs font-black uppercase tracking-[0.26em] text-amber-300 drop-shadow-[0_0_16px_rgba(251,191,36,0.7)]">
                   Impacto planetario
@@ -330,7 +394,7 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
                 <button
                   type="button"
                   onClick={skipImpact}
-                  className="pointer-events-auto min-h-[42px] px-4 rounded-full bg-[#090b24]/90 hover:bg-[#171a46] border border-white/25 text-xs font-bold text-white inline-flex items-center gap-1.5 sm:backdrop-blur-md shadow-lg transition cursor-pointer"
+                  className="pointer-events-auto min-h-[44px] px-4 rounded-full bg-[#090b24]/90 hover:bg-[#171a46] border border-white/25 text-xs font-bold text-white inline-flex items-center gap-1.5 sm:backdrop-blur-md shadow-lg transition cursor-pointer"
                 >
                   <FastForward className="w-3.5 h-3.5 text-amber-300" /> Saltar cinemática
                 </button>
@@ -344,6 +408,8 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
               playerId={playerId}
               exploreSpace={peekSpace}
               onToggleExploreSpace={handleTogglePeekSpace}
+              muted={muted}
+              onToggleMute={handleToggleMute}
               onReplayImpact={handleReplayImpact}
               onPlayAgain={playAgain}
               onReturnToLobby={returnToLobby}

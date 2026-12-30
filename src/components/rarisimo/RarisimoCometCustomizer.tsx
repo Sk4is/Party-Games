@@ -68,7 +68,7 @@ export const RarisimoCometCustomizer: React.FC<RarisimoCometCustomizerProps> = (
                 aria-label={preset.label}
                 aria-pressed={active}
                 title={preset.label}
-                className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full transition transform cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                className={`w-9 h-9 sm:w-8 sm:h-8 rounded-full transition transform cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white ${
                   active ? 'scale-110 ring-2 ring-white ring-offset-2 ring-offset-[#0c0a24]' : 'hover:scale-105 opacity-85 hover:opacity-100'
                 }`}
                 style={{
@@ -80,7 +80,7 @@ export const RarisimoCometCustomizer: React.FC<RarisimoCometCustomizerProps> = (
           })}
           <label
             title="Color personalizado"
-            className="relative w-7 h-7 sm:w-8 sm:h-8 rounded-full border border-dashed border-white/40 hover:border-white flex items-center justify-center cursor-pointer overflow-hidden text-[11px] font-bold text-white/80"
+            className="relative w-9 h-9 sm:w-8 sm:h-8 rounded-full border border-dashed border-white/40 hover:border-white flex items-center justify-center cursor-pointer overflow-hidden text-xs font-bold text-white/80"
             style={{ backgroundColor: value.color }}
           >
             <span className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">+</span>
@@ -109,7 +109,7 @@ export const RarisimoCometCustomizer: React.FC<RarisimoCometCustomizerProps> = (
                 type="button"
                 onClick={() => setCore(core.id)}
                 aria-pressed={active}
-                className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                className={`min-h-[38px] sm:min-h-[34px] px-3 sm:px-2.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                   active
                     ? 'bg-white text-[#0b0a24] shadow-md'
                     : 'bg-white/8 hover:bg-white/15 text-violet-100/90 border border-white/10'
@@ -136,7 +136,7 @@ export const RarisimoCometCustomizer: React.FC<RarisimoCometCustomizerProps> = (
                 type="button"
                 onClick={() => setTrail(trail.id)}
                 aria-pressed={active}
-                className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                className={`min-h-[38px] sm:min-h-[34px] px-3 sm:px-2.5 rounded-lg text-xs font-bold transition cursor-pointer ${
                   active
                     ? 'bg-white text-[#0b0a24] shadow-md'
                     : 'bg-white/8 hover:bg-white/15 text-violet-100/90 border border-white/10'
