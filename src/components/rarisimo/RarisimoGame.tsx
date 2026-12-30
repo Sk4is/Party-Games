@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RarisimoBackdrop } from './RarisimoBackdrop';
 import { RarisimoEntryView } from './RarisimoEntryView';
 import { RarisimoLobbyView } from './RarisimoLobbyView';
@@ -8,7 +8,10 @@ import { RarisimoRevealView } from './RarisimoRevealView';
 import { RarisimoFinalResultsView } from './RarisimoFinalResultsView';
 import { RarisimoInfoModal } from './RarisimoInfoModal';
 import { RarisimoTowerWorld } from './RarisimoTowerWorld';
-import { buildTrackItemsFromLeaderboard } from './RarisimoImpossibleTower';
+import {
+  buildTrackItemsFromLeaderboard,
+  buildTrackItemsFromPlayers,
+} from './RarisimoImpossibleTower';
 import { useRarisimoSocket } from '../../hooks/useRarisimoSocket';
 import { getRarisimoCatalogStats } from '../../data/rarisimo/generator';
 import type { RarisimoTierId } from '../../types/rarisimo';
@@ -23,8 +26,15 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
   initialRoomCode = '',
 }) => {
   const [showInfo, setShowInfo] = useState(false);
+  const [peekTower, setPeekTower] = useState(false);
+  const [towerMaxMeters, setTowerMaxMeters] = useState(750);
+  const [keyboardOffsetPx, setKeyboardOffsetPx] = useState(0);
+  const [focusPlayerRequest, setFocusPlayerRequest] = useState<{
+    playerId: string;
+    nonce: number;
+  } | null>(null);
   const localStats = useMemo(() => getRarisimoCatalogStats(), []);
-  // Persistent camera scroll offset across typing, submitting, and rounds!
+  // Persistent camera scroll offset across typing, submitting, phases, and rounds!
   const towerScrollRef = useRef<number | null>(null);
 
   const {
@@ -53,32 +63,104 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
     returnToLobby,
   } = useRarisimoSocket({ initialRoomCode });
 
+  // Reset tower-peek overlay whenever phase or round changes
+  useEffect(() => {
+    setPeekTower(false);
+  }, [roomState?.phase, roomState?.round]);
+
+  // Reset keyboard offset when leaving active question phase
+  useEffect(() => {
+    if (roomState?.phase !== 'QUESTION_ACTIVE') {
+      setKeyboardOffsetPx(0);
+    }
+  }, [roomState?.phase]);
+
   const handleLeaveToMenu = () => {
     towerScrollRef.current = null;
+    setPeekTower(false);
     leaveRoom();
     onBackToMenu();
   };
 
+  const handleFocusPlayer = useCallback((targetPlayerId: string) => {
+    setFocusPlayerRequest((prev) => ({
+      playerId: targetPlayerId,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+  }, []);
+
+  const handleTogglePeekTower = useCallback(() => {
+    setPeekTower((v) => !v);
+  }, []);
+
   const activeStats = roomState?.catalogStats ?? localStats;
-  const ascentData = useMemo(() => {
-    if (!roomState || roomState.phase !== 'ROUND_ASCENT' || !roomState.lastReveal) return null;
+  const phase = roomState?.phase;
+
+  const isFullscreenTowerPhase =
+    phase === 'QUESTION_ACTIVE' ||
+    phase === 'ROUND_ASCENT' ||
+    phase === 'ROUND_REVEAL' ||
+    phase === 'FINAL_RESULTS';
+
+  // Memoize ascent tier map & stable climber list so the SINGLE persistent tower world never remounts
+  const ascentTierByPlayer = useMemo(() => {
+    if (!roomState?.lastReveal) return undefined;
+    if (phase !== 'ROUND_ASCENT') return undefined;
     const tierMap: Record<string, RarisimoTierId | null> = {};
     for (const e of roomState.lastReveal.entries) {
       tierMap[e.playerId] = e.tier;
     }
-    return {
-      items: buildTrackItemsFromLeaderboard(roomState.lastReveal.leaderboard),
-      tierMap,
-      leaderChanged: roomState.lastReveal.leaderChanged,
-      round: roomState.lastReveal.round,
-    };
-  }, [roomState]);
+    return tierMap;
+  }, [phase, roomState?.lastReveal]);
 
-  const isFullscreenTowerPhase =
-    roomState?.phase === 'QUESTION_ACTIVE' ||
-    roomState?.phase === 'ROUND_ASCENT' ||
-    roomState?.phase === 'ROUND_REVEAL' ||
-    roomState?.phase === 'FINAL_RESULTS';
+  const towerItems = useMemo(() => {
+    if (!roomState) return [];
+    if (phase === 'FINAL_RESULTS' && roomState.finalLeaderboard?.length) {
+      return buildTrackItemsFromLeaderboard(roomState.finalLeaderboard);
+    }
+    if ((phase === 'ROUND_ASCENT' || phase === 'ROUND_REVEAL') && roomState.lastReveal) {
+      return buildTrackItemsFromLeaderboard(roomState.lastReveal.leaderboard);
+    }
+    return buildTrackItemsFromPlayers(roomState.players);
+  }, [phase, roomState]);
+
+  const isSolo = towerItems.length === 1;
+  const towerMode: 'explore' | 'ascent' | 'results' =
+    phase === 'ROUND_ASCENT' ? 'ascent' : phase === 'QUESTION_ACTIVE' ? 'explore' : 'results';
+
+  const topHudReservePx =
+    phase === 'QUESTION_ACTIVE'
+      ? 168
+      : phase === 'ROUND_ASCENT'
+      ? 80
+      : phase === 'ROUND_REVEAL'
+      ? 86
+      : 80;
+
+  const bottomHudReservePx =
+    phase === 'QUESTION_ACTIVE'
+      ? keyboardOffsetPx + 114
+      : phase === 'ROUND_ASCENT'
+      ? 80
+      : phase === 'ROUND_REVEAL'
+      ? 92
+      : 88;
+
+  const showTowerControls =
+    phase === 'QUESTION_ACTIVE' ||
+    ((phase === 'ROUND_REVEAL' || phase === 'FINAL_RESULTS') && peekTower);
+
+  const leaderChanged =
+    phase === 'ROUND_ASCENT' || phase === 'ROUND_REVEAL'
+      ? Boolean(roomState?.lastReveal?.leaderChanged)
+      : false;
+
+  const towerRound =
+    (phase === 'ROUND_ASCENT' || phase === 'ROUND_REVEAL') && roomState?.lastReveal
+      ? roomState.lastReveal.round
+      : phase === 'FINAL_RESULTS'
+      ? roomState?.totalRounds ?? 1
+      : roomState?.round ?? 1;
 
   return (
     <div className="relative min-h-screen w-full text-slate-100 overflow-x-hidden">
@@ -111,49 +193,67 @@ export const RarisimoGame: React.FC<RarisimoGameProps> = ({
         />
       ) : roomState.phase === 'COUNTDOWN' ? (
         <RarisimoCountdownView state={roomState} clockOffsetMs={clockOffsetMs} />
-      ) : roomState.phase === 'QUESTION_ACTIVE' ? (
-        <RarisimoQuestionView
-          state={roomState}
-          playerId={playerId}
-          clockOffsetMs={clockOffsetMs}
-          towerScrollRef={towerScrollRef}
-          onSubmitAnswer={submitAnswer}
-          onConfirmClarification={confirmClarification}
-          onCancelClarification={cancelClarification}
-          onReportMissingAnswer={reportMissingAnswer}
-          onOpenInfo={() => setShowInfo(true)}
-        />
-      ) : roomState.phase === 'ROUND_ASCENT' && ascentData ? (
-        <RarisimoTowerWorld
-          items={ascentData.items}
-          currentPlayerId={playerId}
-          round={ascentData.round}
-          totalRounds={roomState.totalRounds}
-          mode="ascent"
-          ascentTierByPlayer={ascentData.tierMap}
-          leaderChanged={ascentData.leaderChanged}
-          scrollTopRef={towerScrollRef}
-          showControls={false}
-          topHudReservePx={80}
-          bottomHudReservePx={80}
-        />
-      ) : roomState.phase === 'ROUND_REVEAL' ? (
-        <RarisimoRevealView
-          state={roomState}
-          playerId={playerId}
-          towerScrollRef={towerScrollRef}
-          onNextRound={nextRound}
-          onSkipReveal={skipReveal}
-        />
       ) : (
-        <RarisimoFinalResultsView
-          state={roomState}
-          playerId={playerId}
-          towerScrollRef={towerScrollRef}
-          onPlayAgain={playAgain}
-          onReturnToLobby={returnToLobby}
-          onLeave={handleLeaveToMenu}
-        />
+        <div className="fixed inset-0 h-[100dvh] w-full overflow-hidden">
+          {/* SINGLE PERSISTENT ILLUSTRATED TOWER WORLD across QUESTION_ACTIVE -> ROUND_ASCENT -> ROUND_REVEAL -> FINAL_RESULTS */}
+          {towerItems.length > 0 && (
+            <RarisimoTowerWorld
+              items={towerItems}
+              currentPlayerId={playerId}
+              round={towerRound}
+              totalRounds={roomState.totalRounds}
+              mode={towerMode}
+              ascentTierByPlayer={ascentTierByPlayer}
+              leaderChanged={leaderChanged}
+              showSubmissionStatus={phase === 'QUESTION_ACTIVE' && !isSolo}
+              scrollTopRef={towerScrollRef}
+              focusPlayerRequest={focusPlayerRequest}
+              showControls={showTowerControls}
+              topHudReservePx={topHudReservePx}
+              bottomHudReservePx={bottomHudReservePx}
+              onMaxMetersChange={setTowerMaxMeters}
+            />
+          )}
+
+          {phase === 'QUESTION_ACTIVE' && (
+            <RarisimoQuestionView
+              state={roomState}
+              playerId={playerId}
+              clockOffsetMs={clockOffsetMs}
+              maxMeters={towerMaxMeters}
+              onFocusPlayer={handleFocusPlayer}
+              onKeyboardOffsetChange={setKeyboardOffsetPx}
+              onSubmitAnswer={submitAnswer}
+              onConfirmClarification={confirmClarification}
+              onCancelClarification={cancelClarification}
+              onReportMissingAnswer={reportMissingAnswer}
+              onOpenInfo={() => setShowInfo(true)}
+            />
+          )}
+
+          {phase === 'ROUND_REVEAL' && (
+            <RarisimoRevealView
+              state={roomState}
+              playerId={playerId}
+              peekTower={peekTower}
+              onTogglePeekTower={handleTogglePeekTower}
+              onNextRound={nextRound}
+              onSkipReveal={skipReveal}
+            />
+          )}
+
+          {phase === 'FINAL_RESULTS' && (
+            <RarisimoFinalResultsView
+              state={roomState}
+              playerId={playerId}
+              exploreTower={peekTower}
+              onToggleExploreTower={handleTogglePeekTower}
+              onPlayAgain={playAgain}
+              onReturnToLobby={returnToLobby}
+              onLeave={handleLeaveToMenu}
+            />
+          )}
+        </div>
       )}
 
       <RarisimoInfoModal

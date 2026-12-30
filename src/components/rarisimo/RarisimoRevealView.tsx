@@ -14,15 +14,15 @@ import {
 } from 'lucide-react';
 import {
   RARISIMO_TIERS,
+  formatMeters,
   type RarisimoRoomState,
 } from '../../types/rarisimo';
-import { buildTrackItemsFromLeaderboard } from './RarisimoImpossibleTower';
-import { RarisimoTowerWorld } from './RarisimoTowerWorld';
 
 interface RarisimoRevealViewProps {
   state: RarisimoRoomState;
   playerId: string;
-  towerScrollRef: React.MutableRefObject<number | null>;
+  peekTower: boolean;
+  onTogglePeekTower: () => void;
   onNextRound?: () => void;
   onSkipReveal: () => void;
 }
@@ -30,24 +30,18 @@ interface RarisimoRevealViewProps {
 export const RarisimoRevealView: React.FC<RarisimoRevealViewProps> = ({
   state,
   playerId,
-  towerScrollRef,
+  peekTower,
+  onTogglePeekTower,
   onNextRound,
   onSkipReveal,
 }) => {
   const reveal = state.lastReveal;
   const isHost = state.hostId === playerId;
   const [advanceClicked, setAdvanceClicked] = useState(false);
-  const [peekTower, setPeekTower] = useState(false);
 
   useEffect(() => {
     setAdvanceClicked(false);
-    setPeekTower(false);
   }, [reveal?.round]);
-
-  const trackItems = useMemo(
-    () => (reveal ? buildTrackItemsFromLeaderboard(reveal.leaderboard) : []),
-    [reveal],
-  );
 
   const entryByPlayer = useMemo(() => {
     const map = new Map<string, (typeof reveal.entries)[number]>();
@@ -70,21 +64,7 @@ export const RarisimoRevealView: React.FC<RarisimoRevealViewProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 h-[100dvh] w-full overflow-hidden">
-      {/* Live scrollable 7-region tower visible behind results! */}
-      <RarisimoTowerWorld
-        items={trackItems}
-        currentPlayerId={playerId}
-        round={reveal.round}
-        totalRounds={state.totalRounds}
-        mode="results"
-        leaderChanged={reveal.leaderChanged}
-        scrollTopRef={towerScrollRef}
-        topHudReservePx={86}
-        bottomHudReservePx={92}
-        showControls={peekTower}
-      />
-
+    <div className="pointer-events-none fixed inset-0 h-[100dvh] w-full overflow-hidden z-20">
       {/* Top Compact Header */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-30 px-3 sm:px-6 pt-[max(0.6rem,env(safe-area-inset-top))] flex justify-center">
         <div className="pointer-events-auto w-full max-w-4xl rounded-2xl border border-violet-300/40 bg-[#0b0420]/84 backdrop-blur-xl px-4 py-2.5 flex items-center justify-between gap-3 shadow-2xl">
@@ -104,7 +84,7 @@ export const RarisimoRevealView: React.FC<RarisimoRevealViewProps> = ({
 
           <button
             type="button"
-            onClick={() => setPeekTower((v) => !v)}
+            onClick={onTogglePeekTower}
             className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-bold text-white transition cursor-pointer"
           >
             {peekTower ? (
@@ -122,13 +102,14 @@ export const RarisimoRevealView: React.FC<RarisimoRevealViewProps> = ({
 
       {/* Complete Results Overlay (hidden cleanly when user clicks "Ver torre" to freely explore!) */}
       {!peekTower && (
-        <main className="fixed inset-x-0 top-[82px] sm:top-[90px] bottom-[84px] sm:bottom-[88px] z-20 overflow-y-auto px-3 sm:px-6 pb-4">
+        <main className="pointer-events-auto fixed inset-x-0 top-[82px] sm:top-[90px] bottom-[84px] sm:bottom-[88px] z-20 overflow-y-auto px-3 sm:px-6 pb-4">
           <div className="max-w-3xl mx-auto space-y-2.5">
             {/* Sorted Complete Standings for ALL 1–10 Players */}
             {reveal.leaderboard.map((row, idx) => {
               const entry = entryByPlayer.get(row.playerId);
               const tier = entry?.tier ? RARISIMO_TIERS[entry.tier] : null;
               const isRarisimo = entry?.tier === 'RARISIMO';
+              const isZeroAdvance = row.roundPoints <= 0;
               const isMe = row.playerId === playerId;
               const climbed = row.rankDelta > 0;
               const dropped = row.rankDelta < 0;
@@ -137,7 +118,7 @@ export const RarisimoRevealView: React.FC<RarisimoRevealViewProps> = ({
                 <article
                   key={row.playerId}
                   className={`rounded-2xl border px-3.5 sm:px-4 py-2.5 sm:py-3 backdrop-blur-xl shadow-xl rarisimo-card-flip ${
-                    isRarisimo
+                    isRarisimo && !isZeroAdvance
                       ? 'border-amber-300 bg-[#2b1407]/88 shadow-[0_0_28px_rgba(251,191,36,0.35)]'
                       : row.isLeader
                       ? 'border-amber-300/65 bg-[#1b102c]/88'
@@ -198,7 +179,7 @@ export const RarisimoRevealView: React.FC<RarisimoRevealViewProps> = ({
                               ¡LÍDER!
                             </span>
                           )}
-                          {tier ? (
+                          {tier && !isZeroAdvance ? (
                             <span
                               className="px-1.5 py-0.5 rounded-md text-[10px] font-black tracking-wide"
                               style={{ background: tier.badgeBg, color: tier.color }}
@@ -207,16 +188,22 @@ export const RarisimoRevealView: React.FC<RarisimoRevealViewProps> = ({
                             </span>
                           ) : (
                             <span className="px-1.5 py-0.5 rounded-md bg-slate-800/90 text-slate-300 text-[10px] font-bold">
-                              SIN RESPUESTA
+                              SIN AVANCE
                             </span>
                           )}
                         </div>
 
                         <div className="text-sm sm:text-base font-black text-white truncate mt-0.5">
-                          {entry?.acceptedLabel ?? '—'}
+                          {isZeroAdvance
+                            ? entry?.acceptedLabel ?? 'Sin avance esta ronda.'
+                            : entry?.acceptedLabel ?? '—'}
                         </div>
 
-                        {(entry?.autoCorrected && entry.correctedFrom) || (entry?.sameAnswerCount ?? 0) > 1 ? (
+                        {isZeroAdvance ? (
+                          <div className="text-[10px] sm:text-[11px] text-slate-300/80 mt-0.5">
+                            Sin avance esta ronda.
+                          </div>
+                        ) : (entry?.autoCorrected && entry.correctedFrom) || (entry?.sameAnswerCount ?? 0) > 1 ? (
                           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] sm:text-[11px] mt-0.5">
                             {entry?.autoCorrected && entry.correctedFrom && (
                               <span className="text-sky-300 inline-flex items-center gap-1">
@@ -235,16 +222,16 @@ export const RarisimoRevealView: React.FC<RarisimoRevealViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Points Gain & Cumulative Total */}
+                    {/* Meters Gain & Cumulative Total */}
                     <div className="text-right shrink-0 tabular-nums">
                       <div
                         className="font-display text-2xl sm:text-3xl leading-none"
-                        style={{ color: tier ? tier.color : '#64748b' }}
+                        style={{ color: !isZeroAdvance && tier ? tier.color : '#64748b' }}
                       >
-                        +{row.roundPoints}
+                        +{formatMeters(row.roundPoints)}
                       </div>
                       <div className="text-[11px] font-bold text-violet-200/90 mt-1">
-                        Total: <span className="text-white">{row.score}</span>
+                        Total: <span className="text-white">{formatMeters(row.score)}</span>
                       </div>
                     </div>
                   </div>
@@ -252,12 +239,12 @@ export const RarisimoRevealView: React.FC<RarisimoRevealViewProps> = ({
               );
             })}
 
-            {/* Joya RARÍSIMO (100 pts) Spotlight */}
+            {/* Joya RARÍSIMO (+100 m) Spotlight */}
             <section className="rounded-2xl border border-amber-300/60 bg-[#210f06]/86 backdrop-blur-xl px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xl">
               <div className="min-w-0">
                 <div className="text-[10px] font-black uppercase tracking-[0.18em] text-amber-300 flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5" />
-                  {someoneHitRarisimo ? '¡Joya RARÍSIMO conseguida!' : 'La joya RARÍSIMO (+100)'}
+                  {someoneHitRarisimo ? '¡Joya RARÍSIMO conseguida!' : 'La joya RARÍSIMO (+100 m)'}
                 </div>
                 <div className="font-display text-2xl text-amber-200 truncate">
                   {reveal.rarisimoAnswer.label}
@@ -282,7 +269,7 @@ export const RarisimoRevealView: React.FC<RarisimoRevealViewProps> = ({
       )}
 
       {/* Persistent Host-Controlled Bottom Progression Bar (NEVER auto-advances!) */}
-      <footer className="fixed inset-x-0 bottom-0 z-30 px-3 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 bg-gradient-to-t from-[#070316]/95 via-[#070316]/85 to-transparent flex justify-center">
+      <footer className="pointer-events-auto fixed inset-x-0 bottom-0 z-30 px-3 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 bg-gradient-to-t from-[#070316]/95 via-[#070316]/85 to-transparent flex justify-center">
         <div className="w-full max-w-3xl">
           {isHost ? (
             <button

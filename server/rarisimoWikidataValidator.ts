@@ -46,10 +46,10 @@ function getCache(key: string): RarisimoMatchResult | null {
  * from the local catalog — 100 pts remains reserved for editorially calibrated jewels.
  */
 export function calibrateTierFromSitelinks(sitelinksCount: number): RarisimoTierId {
-  if (sitelinksCount >= 110) return 'EVIDENTE';
-  if (sitelinksCount >= 65) return 'CONOCIDA';
-  if (sitelinksCount >= 35) return 'CURIOSA';
-  if (sitelinksCount >= 18) return 'INUSUAL';
+  if (sitelinksCount >= 95) return 'EVIDENTE';
+  if (sitelinksCount >= 55) return 'CONOCIDA';
+  if (sitelinksCount >= 28) return 'CURIOSA';
+  if (sitelinksCount >= 14) return 'INUSUAL';
   return 'EXTRAORDINARIA';
 }
 
@@ -160,6 +160,12 @@ function isTypeMatch(entity: WikidataEntity, allowedIds: Set<string>): boolean {
   return p31.some((id) => allowedIds.has(id)) || p279.some((id) => allowedIds.has(id));
 }
 
+/** Check if an entity has any matching Q-ID in its P106 (occupation) */
+function isOccupationMatch(entity: WikidataEntity, allowedIds: Set<string>): boolean {
+  const p106 = getClaimIds(entity, 'P106');
+  return p106.some((id) => allowedIds.has(id));
+}
+
 /** Check if an entity is a video game */
 const VIDEOGAME_TYPES = new Set([
   'Q7889',      // video game
@@ -244,6 +250,13 @@ const SPACE_TYPES = new Set(['Q634', 'Q2199', 'Q2537', 'Q523', 'Q6999', 'Q318', 
 const ANATOMY_TYPES = new Set(['Q712378', 'Q265868', 'Q4936952', 'Q24060765']);
 const FOOD_TYPES = new Set(['Q3314483', 'Q11004', 'Q746549', 'Q2095', 'Q19861951', 'Q10990', 'Q10143', 'Q25403900']);
 const MYTH_TYPES = new Set(['Q2239243', 'Q24334685', 'Q11688446', 'Q178885']);
+const DEITY_TYPES = new Set(['Q178885', 'Q22989102', 'Q11688446', 'Q205985', 'Q180719', 'Q146083']);
+const BOOK_TYPES = new Set(['Q7725634', 'Q47461344', 'Q571', 'Q8261', 'Q1667921', 'Q25379']);
+const ARTWORK_TYPES = new Set(['Q3305213', 'Q860861', 'Q838948', 'Q18593264']);
+const LANDFORM_TYPES = new Set(['Q8502', 'Q8072', 'Q46831', 'Q1437459', 'Q1076486']);
+const WATER_BODY_TYPES = new Set(['Q165', 'Q9430', 'Q204894', 'Q124714']);
+const ISLAND_TYPES = new Set(['Q23442', 'Q33837', 'Q205895']);
+const PLANT_TYPES = new Set(['Q10884', 'Q506', 'Q756', 'Q16521', 'Q55983715']);
 const ANIMAL_ENTITY_TYPES = new Set(['Q16521', 'Q55983715', 'Q427626']);
 
 const COUNTRY_NAME_TO_QID: Record<string, string> = {
@@ -312,12 +325,24 @@ function verifyEntityAgainstQuestion(entity: WikidataEntity, question: RarisimoQ
   }
 
   // ---------- VIDEOGAMES ----------
-  if (tpl === 'vg_decade' || tpl === 'vg_genre') {
-    const isGame = isTypeMatch(entity, VIDEOGAME_TYPES) || desc.includes('videojuego') || desc.includes('video game');
+  if (tpl === 'vg_decade' || tpl === 'vg_genre' || tpl === 'vg_any') {
+    const isGame =
+      isTypeMatch(entity, VIDEOGAME_TYPES) ||
+      /\b(videojuego|video game|videogame|action-adventure|role-playing|platform game|puzzle game|plataformas|acción-aventura)\b/i.test(desc);
     if (!isGame) return { outcome: 'SKIP' };
 
     const years = getClaimYears(entity, 'P577');
     const minYear = years.length > 0 ? Math.min(...years) : null;
+
+    if (tpl === 'vg_any') {
+      return {
+        outcome: 'MATCH',
+        canonicalLabel: label,
+        entityId: entity.id,
+        sitelinks,
+        note: minYear ? `Videojuego (${minYear})` : 'Videojuego',
+      };
+    }
 
     if (tpl === 'vg_decade' && DECADE_RANGES[subKey]) {
       const [start, end] = DECADE_RANGES[subKey];
@@ -333,7 +358,7 @@ function verifyEntityAgainstQuestion(entity: WikidataEntity, question: RarisimoQ
         canonicalLabel: label,
         entityId: entity.id,
         sitelinks,
-        note: `Videojuego verificado en Wikidata (${minYear})`,
+        note: `Videojuego (${minYear})`,
       };
     }
 
@@ -354,7 +379,7 @@ function verifyEntityAgainstQuestion(entity: WikidataEntity, question: RarisimoQ
         canonicalLabel: label,
         entityId: entity.id,
         sitelinks,
-        note: minYear ? `Videojuego verificado (${minYear})` : 'Videojuego verificado en Wikidata',
+        note: minYear ? `Videojuego (${minYear})` : 'Videojuego',
       };
     }
   }
@@ -603,7 +628,45 @@ function verifyEntityAgainstQuestion(entity: WikidataEntity, question: RarisimoQ
     return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Estructura anatómica verificada en Wikidata' };
   }
   if (tpl.startsWith('foo_') && isTypeMatch(entity, FOOD_TYPES)) {
-    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Alimento/plato verificado en Wikidata' };
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Alimento/plato' };
+  }
+
+  // ---------- RARÍSIMO 4.0 OPEN CATEGORIES ----------
+  if (tpl === 'geo_any_country' && isTypeMatch(entity, COUNTRY_TYPES)) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'País' };
+  }
+  if (tpl === 'ani_any' && (isTypeMatch(entity, ANIMAL_ENTITY_TYPES) || /\b(animal|especie|species|mamífero|mammal|ave|bird|pez|fish|reptil|insecto)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Animal' };
+  }
+  if (tpl === 'geo_landforms' && (isTypeMatch(entity, LANDFORM_TYPES) || /\b(montaña|mountain|volcán|volcano|cordillera|mountain range|pico|peak)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Relieve' };
+  }
+  if (tpl === 'geo_water_bodies' && (isTypeMatch(entity, WATER_BODY_TYPES) || /\b(mar|sea|océano|ocean)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Mar u océano' };
+  }
+  if (tpl === 'geo_islands' && (isTypeMatch(entity, ISLAND_TYPES) || /\b(isla|island|archipiélago|archipelago)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Isla' };
+  }
+  if (tpl === 'nat_plants_trees' && (isTypeMatch(entity, PLANT_TYPES) || /\b(árbol|tree|flor|flower|planta|plant|especie de planta)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Planta o árbol' };
+  }
+  if (tpl === 'lit_works' && (isTypeMatch(entity, BOOK_TYPES) || /\b(novela|novel|libro|book|obra literaria|literary work|poema épico)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Obra literaria' };
+  }
+  if (tpl === 'lit_authors' && (isOccupationMatch(entity, WRITER_OCCUPATIONS) || /\b(escritor|escritora|writer|author|novelist|poet|poeta)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Autor/a' };
+  }
+  if (tpl === 'art_works' && (isTypeMatch(entity, ARTWORK_TYPES) || /\b(pintura|painting|cuadro|escultura|sculpture|obra de arte|artwork)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Obra de arte' };
+  }
+  if (tpl === 'art_painters_era' && (isOccupationMatch(entity, PAINTER_OCCUPATIONS) || /\b(pintor|pintora|painter)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Pintor/a' };
+  }
+  if (tpl === 'myt_deities' && (isTypeMatch(entity, DEITY_TYPES) || /\b(dios|diosa|deidad|deity|god|goddess|mitología|mythology)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Deidad mitológica' };
+  }
+  if (tpl === 'myt_creatures' && (isTypeMatch(entity, MYTH_TYPES) || /\b(criatura mitológica|mythological|ser mitológico)\b/i.test(desc))) {
+    return { outcome: 'MATCH', canonicalLabel: label, entityId: entity.id, sitelinks, note: 'Criatura mitológica' };
   }
 
   return { outcome: 'SKIP' };

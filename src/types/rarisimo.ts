@@ -13,6 +13,11 @@ export const RARISIMO_DEFAULT_ROUNDS = 10;
 export const RARISIMO_DEFAULT_TIMER_SECONDS = 30;
 export const RARISIMO_COUNTDOWN_SECONDS = 3;
 export const RARISIMO_ASCENT_MS = 3000;
+export const RARISIMO_UNIT = 'm' as const;
+
+export function formatMeters(value: number): string {
+  return `${Math.round(value)} m`;
+}
 
 export const RARISIMO_EMOJI_CATEGORIES = [
   {
@@ -49,6 +54,9 @@ export type RarisimoCategoryId =
   | 'deportes'
   | 'ciencia'
   | 'tecnologia'
+  | 'literatura'
+  | 'arte'
+  | 'mitologia'
   | 'comida'
   | 'cultura'
   | 'conocimiento-general';
@@ -64,16 +72,19 @@ export interface RarisimoCategoryMeta {
 export const RARISIMO_CATEGORIES: RarisimoCategoryMeta[] = [
   { id: 'geografia', label: 'Geografía', shortLabel: 'Geografía', icon: 'Globe', accent: '#38bdf8' },
   { id: 'historia', label: 'Historia', shortLabel: 'Historia', icon: 'Landmark', accent: '#fbbf24' },
-  { id: 'animales-naturaleza', label: 'Animales y Naturaleza', shortLabel: 'Animales', icon: 'PawPrint', accent: '#34d399' },
+  { id: 'animales-naturaleza', label: 'Animales y Naturaleza', shortLabel: 'Naturaleza', icon: 'PawPrint', accent: '#34d399' },
   { id: 'cine-tv', label: 'Cine y TV', shortLabel: 'Cine/TV', icon: 'Clapperboard', accent: '#f472b6' },
   { id: 'musica', label: 'Música', shortLabel: 'Música', icon: 'Music2', accent: '#c084fc' },
   { id: 'videojuegos', label: 'Videojuegos', shortLabel: 'Juegos', icon: 'Gamepad2', accent: '#818cf8' },
   { id: 'deportes', label: 'Deportes', shortLabel: 'Deportes', icon: 'Trophy', accent: '#fb923c' },
   { id: 'ciencia', label: 'Ciencia', shortLabel: 'Ciencia', icon: 'Atom', accent: '#22d3ee' },
   { id: 'tecnologia', label: 'Tecnología', shortLabel: 'Tecnología', icon: 'Cpu', accent: '#60a5fa' },
+  { id: 'literatura', label: 'Literatura', shortLabel: 'Literatura', icon: 'BookOpen', accent: '#fcd34d' },
+  { id: 'arte', label: 'Arte', shortLabel: 'Arte', icon: 'Palette', accent: '#fb7185' },
+  { id: 'mitologia', label: 'Mitología', shortLabel: 'Mitología', icon: 'Sparkles', accent: '#d8b4fe' },
   { id: 'comida', label: 'Comida', shortLabel: 'Comida', icon: 'Utensils', accent: '#facc15' },
-  { id: 'cultura', label: 'Cultura', shortLabel: 'Cultura', icon: 'BookOpen', accent: '#e879f9' },
-  { id: 'conocimiento-general', label: 'Conocimiento General', shortLabel: 'General', icon: 'Sparkles', accent: '#a78bfa' },
+  { id: 'cultura', label: 'Cultura', shortLabel: 'Cultura', icon: 'Compass', accent: '#e879f9' },
+  { id: 'conocimiento-general', label: 'Conocimiento General', shortLabel: 'General', icon: 'Lightbulb', accent: '#a78bfa' },
 ];
 
 export const RARISIMO_CATEGORY_MAP: Record<RarisimoCategoryId, RarisimoCategoryMeta> =
@@ -221,7 +232,7 @@ export interface RarisimoClarificationCandidate {
   label: string;
 }
 
-export type RarisimoValidationSource = 'LOCAL' | 'WIKIDATA';
+export type RarisimoValidationSource = 'LOCAL' | 'WIKIDATA' | 'AI_VERIFIED';
 
 export interface RarisimoMatchResult {
   status: RarisimoMatchStatus;
@@ -261,6 +272,8 @@ export interface RarisimoPlayer {
   id: string;
   name: string;
   avatar: string;
+  /** Persistent horizontal tower lane (0..9) assigned once on join and NEVER changed during a match */
+  laneIndex: number;
   score: number;
   connected: boolean;
   isHost: boolean;
@@ -336,6 +349,8 @@ export interface RarisimoLeaderboardRow {
   playerId: string;
   playerName: string;
   playerAvatar: string;
+  /** Persistent horizontal tower lane (0..9) — never recalculated from ranking! */
+  laneIndex: number;
   score: number;
   previousScore: number;
   roundPoints: number;

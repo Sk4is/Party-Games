@@ -18,7 +18,6 @@ import {
   RARISIMO_MIN_PLAYERS,
   RARISIMO_ROUND_PRESETS,
   RARISIMO_TIMER_PRESETS,
-  type RarisimoCategoryId,
   type RarisimoConfig,
   type RarisimoRoomState,
 } from '../../types/rarisimo';
@@ -60,22 +59,6 @@ export const RarisimoLobbyView: React.FC<RarisimoLobbyViewProps> = ({
     } catch {
       // ignore clipboard errors
     }
-  };
-
-  const toggleCategory = (catId: RarisimoCategoryId) => {
-    if (!isHost) return;
-    const current = state.config.categories;
-    if (current.includes(catId)) {
-      if (current.length <= 1) return; // Keep at least 1 category
-      onUpdateConfig({ categories: current.filter((c) => c !== catId) });
-    } else {
-      onUpdateConfig({ categories: [...current, catId] });
-    }
-  };
-
-  const selectAllCategories = () => {
-    if (!isHost) return;
-    onUpdateConfig({ categories: RARISIMO_CATEGORIES.map((c) => c.id) });
   };
 
   const handleApplyCustomRounds = () => {
@@ -298,44 +281,16 @@ export const RarisimoLobbyView: React.FC<RarisimoLobbyViewProps> = ({
               </div>
             </div>
 
-            {/* Categories */}
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-violet-300">
-                  Categorías ({state.config.categories.length}/{RARISIMO_CATEGORIES.length})
-                </span>
-                {isHost && (
-                  <button
-                    type="button"
-                    onClick={selectAllCategories}
-                    className="text-xs font-bold text-fuchsia-300 hover:text-fuchsia-200 cursor-pointer"
-                  >
-                    Seleccionar todas
-                  </button>
-                )}
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {RARISIMO_CATEGORIES.map((cat) => {
-                  const active = state.config.categories.includes(cat.id);
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      disabled={!isHost}
-                      onClick={() => toggleCategory(cat.id)}
-                      className={`px-3 py-2 rounded-xl border text-left text-xs font-bold transition cursor-pointer disabled:cursor-default flex items-center justify-between gap-1 ${
-                        active
-                          ? 'bg-violet-500/22 border-violet-300/60 text-white'
-                          : 'bg-white/[0.02] border-white/[0.07] text-violet-300/45 hover:text-violet-200/80'
-                      }`}
-                    >
-                      <span className="truncate">{cat.shortLabel}</span>
-                      <span className="text-[10px] opacity-75 tabular-nums">
-                        {state.catalogStats.categoryCounts[cat.id] ?? 0}
-                      </span>
-                    </button>
-                  );
-                })}
+            {/* Randomized Categories Info (manual filtering removed in 4.0) */}
+            <div className="rounded-2xl border border-violet-300/25 bg-violet-500/[0.08] px-4 py-3 flex items-start gap-3">
+              <Layers className="w-5 h-5 text-fuchsia-300 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <div className="text-xs font-black uppercase tracking-wider text-fuchsia-200">
+                  Mezcla aleatoria de {RARISIMO_CATEGORIES.length} categorías
+                </div>
+                <p className="text-xs text-violet-100/80 leading-relaxed">
+                  Todas las categorías ({RARISIMO_CATEGORIES.length}) se mezclan aleatoriamente en cada partida para máxima variedad.
+                </p>
               </div>
             </div>
 

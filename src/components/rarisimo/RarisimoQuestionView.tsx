@@ -9,16 +9,22 @@ import {
   Loader2,
   Sparkles,
 } from 'lucide-react';
-import { RARISIMO_CATEGORY_MAP, type RarisimoRoomState } from '../../types/rarisimo';
+import {
+  RARISIMO_CATEGORY_MAP,
+  formatMeters,
+  type RarisimoRoomState,
+} from '../../types/rarisimo';
 import { buildTrackItemsFromPlayers } from './RarisimoImpossibleTower';
-import { RarisimoTowerWorld } from './RarisimoTowerWorld';
+import { RarisimoTopProgressTrack } from './RarisimoTopProgressTrack';
 import { RarisimoTypingInput } from './RarisimoTypingInput';
 
 interface RarisimoQuestionViewProps {
   state: RarisimoRoomState;
   playerId: string;
   clockOffsetMs: number;
-  towerScrollRef: React.MutableRefObject<number | null>;
+  maxMeters: number;
+  onFocusPlayer: (playerId: string) => void;
+  onKeyboardOffsetChange?: (offsetPx: number) => void;
   onSubmitAnswer: (text: string) => void;
   onConfirmClarification: (answerId: string) => void;
   onCancelClarification: () => void;
@@ -30,7 +36,9 @@ export const RarisimoQuestionView: React.FC<RarisimoQuestionViewProps> = ({
   state,
   playerId,
   clockOffsetMs,
-  towerScrollRef,
+  maxMeters,
+  onFocusPlayer,
+  onKeyboardOffsetChange,
   onSubmitAnswer,
   onConfirmClarification,
   onCancelClarification,
@@ -65,7 +73,9 @@ export const RarisimoQuestionView: React.FC<RarisimoQuestionViewProps> = ({
     if (!vv) return;
     const handleViewport = () => {
       const offset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      setKeyboardOffsetPx(offset > 80 ? offset : 0);
+      const next = offset > 80 ? offset : 0;
+      setKeyboardOffsetPx(next);
+      onKeyboardOffsetChange?.(next);
     };
     vv.addEventListener('resize', handleViewport);
     vv.addEventListener('scroll', handleViewport);
@@ -73,7 +83,7 @@ export const RarisimoQuestionView: React.FC<RarisimoQuestionViewProps> = ({
       vv.removeEventListener('resize', handleViewport);
       vv.removeEventListener('scroll', handleViewport);
     };
-  }, []);
+  }, [onKeyboardOffsetChange]);
 
   useEffect(() => {
     const tick = () => {
@@ -120,22 +130,16 @@ export const RarisimoQuestionView: React.FC<RarisimoQuestionViewProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 h-[100dvh] w-full overflow-hidden">
-      {/* FULLSCREEN SCROLLABLE 7-REGION TOWER SCENE */}
-      <RarisimoTowerWorld
-        items={trackItems}
-        currentPlayerId={playerId}
-        round={state.round}
-        totalRounds={state.totalRounds}
-        mode="explore"
-        showSubmissionStatus={!isSolo}
-        scrollTopRef={towerScrollRef}
-        topHudReservePx={136}
-        bottomHudReservePx={keyboardOffsetPx + 112}
-      />
+    <div className="pointer-events-none fixed inset-0 h-[100dvh] w-full overflow-hidden z-20">
+      {/* FLOATING TOP HUD: Mini Emoji Progress Track + Round/Category/Timer + Compact Question Card */}
+      <header className="pointer-events-none fixed inset-x-0 top-0 z-20 px-2.5 sm:px-5 pt-[max(0.45rem,env(safe-area-inset-top))] flex flex-col items-center gap-1.5">
+        <RarisimoTopProgressTrack
+          items={trackItems}
+          currentPlayerId={playerId}
+          maxMeters={maxMeters}
+          onFocusPlayer={onFocusPlayer}
+        />
 
-      {/* FLOATING TOP HUD: Round, Category, Timer & Compact Rectangular Question Card */}
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-20 px-2.5 sm:px-5 pt-[max(0.5rem,env(safe-area-inset-top))] flex flex-col items-center gap-1.5">
         <div className="pointer-events-auto w-full max-w-3xl flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="px-2.5 py-1 rounded-xl bg-[#0b0520]/80 backdrop-blur-md border border-white/20 text-[11px] font-black text-white tabular-nums shadow-lg">
@@ -329,7 +333,7 @@ export const RarisimoQuestionView: React.FC<RarisimoQuestionViewProps> = ({
                     ? 'Explora la torre deslizando'
                     : `${submittedCount}/${connectedCount} han respondido`}
                 </span>
-                <span className="tabular-nums text-amber-200">{myScore} pts</span>
+                <span className="tabular-nums text-amber-200">{formatMeters(myScore)}</span>
               </div>
             </div>
           )}

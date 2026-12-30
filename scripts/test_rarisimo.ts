@@ -5,10 +5,13 @@ import {
   RARISIMO_CATEGORIES,
   RARISIMO_MAX_PLAYERS,
   RARISIMO_TIERS,
+  RARISIMO_UNIT,
+  formatMeters,
   type RarisimoRoomState,
   type RarisimoServerMessage,
 } from '../src/types/rarisimo';
 import {
+  QUESTION_TEMPLATES,
   getAllValidatedConfigurations,
   getRarisimoCatalogStats,
   pickNextRarisimoQuestion,
@@ -17,6 +20,12 @@ import {
 import { matchRarisimoAnswer, normalizeRarisimoText, stripLeadingArticle } from '../src/data/rarisimo/matcher';
 import { RarisimoServer } from '../server/rarisimoGameServer';
 import { validateOpenAnswerWithWikidata } from '../server/rarisimoWikidataValidator';
+import { interpretUnverifiedAnswerWithAI } from '../server/rarisimoAiValidator';
+import {
+  computeStableLaneXPct,
+  computeTowerMaxMeters,
+  computeWorldY,
+} from '../src/components/rarisimo/rarisimoTowerMath';
 
 class TestClient {
   public ws: WebSocket;
@@ -111,7 +120,7 @@ async function runTests() {
       seen.add(k);
     }
   }
-  console.log('✓ Test 1: Catálogo procedural (>=100 configs, 12 categorías, exactamente 1 respuesta de 100 pts por pregunta)');
+  console.log(`✓ Test 1: Catálogo procedural (>=100 configs, ${RARISIMO_CATEGORIES.length} categorías, exactamente 1 respuesta de 100 m por pregunta)`);
 
   // 2. Non-repetition & consecutive template diversity
   const used = new Set<string>();
@@ -290,12 +299,20 @@ async function runTests() {
     );
     assert.equal(avatarSynced.players.find((p) => p.id === 'p2')?.avatar, '🐉');
 
-    // Configure 2 rounds, 15s timer, only geography
+    // Configure 2 rounds, 15s timer, attempt restricting to only geography -> server MUST force all 15 categories!
     c1.send({
       type: 'UPDATE_CONFIG',
       config: { totalRounds: 2, timerSeconds: 15, categories: ['geografia'] },
     });
-    await c1.waitForState((s) => s.config.totalRounds === 2 && s.config.timerSeconds === 15);
+    const cfgState = await c1.waitForState((s) => s.config.totalRounds === 2 && s.config.timerSeconds === 15);
+    assert.equal(
+      cfgState.config.categories.length,
+      RARISIMO_CATEGORIES.length,
+      `Server must force ALL ${RARISIMO_CATEGORIES.length} randomized categories even if client tries to filter`,
+    );
+    const initialLaneP1 = cfgState.players.find((p) => p.id === 'p1')!.laneIndex;
+    const initialLaneP2 = cfgState.players.find((p) => p.id === 'p2')!.laneIndex;
+    assert.notEqual(initialLaneP1, initialLaneP2, 'Players must get distinct persistent laneIndex values');
 
     c1.send({ type: 'START_GAME' });
     const active1 = await c1.waitForState((s) => s.phase === 'QUESTION_ACTIVE', 6000, 'round 1 active');
@@ -392,14 +409,19 @@ async function runTests() {
     assert.equal(e1r2?.tier, 'RARISIMO');
     assert.equal(e1r2?.points, 100);
 
-    // Check round 1 tie & round 2 leader tracking
+    // Check round 1 tie, round 2 leader tracking & persistent laneIndex invariance
     const r1Board = reveal1.lastReveal!.leaderboard;
     assert.equal(r1Board[0].rank, 1);
     assert.equal(r1Board[1].rank, 1, 'Identical scores in round 1 must tie at rank #1');
+    assert.equal(r1Board.find((r) => r.playerId === 'p1')!.laneIndex, initialLaneP1, 'P1 laneIndex must never shift on tie');
+    assert.equal(r1Board.find((r) => r.playerId === 'p2')!.laneIndex, initialLaneP2, 'P2 laneIndex must never shift on tie');
+    assert.equal(reconnectedState.players.find((p) => p.id === 'p2')!.laneIndex, initialLaneP2, 'P2 laneIndex must persist across reconnect');
     const r2Board = reveal2.lastReveal!.leaderboard;
     assert.equal(r2Board[0].playerId, 'p1');
     assert.equal(r2Board[0].isLeader, true);
     assert.equal(r2Board[1].rank, 2);
+    assert.equal(r2Board.find((r) => r.playerId === 'p1')!.laneIndex, initialLaneP1, 'P1 laneIndex must never shift on taking lead');
+    assert.equal(r2Board.find((r) => r.playerId === 'p2')!.laneIndex, initialLaneP2, 'P2 laneIndex must never shift on falling behind');
 
     c1.send({ type: 'SKIP_REVEAL' });
     const finalState = await c1.waitForState((s) => s.phase === 'FINAL_RESULTS', 4000, 'final results');
@@ -451,7 +473,9 @@ async function runTests() {
       cli.send({ type: 'JOIN_ROOM', roomCode: room5.code, playerId: `o${i}`, name: `P${i}`, avatar: '💎' });
       clients5.push(cli);
     }
-    await clients5[0].waitForState((s) => s.players.length === 5, 4000, '5 players');
+    const lobby5 = await clients5[0].waitForState((s) => s.players.length === 5, 4000, '5 players');
+    const initialLanes5 = new Map<string, number>();
+    for (const p of lobby5.players) initialLanes5.set(p.id, p.laneIndex);
     clients5[0].send({ type: 'UPDATE_CONFIG', config: { totalRounds: 2, timerSeconds: 15, categories: ['geografia', 'ciencia'] } });
     await clients5[0].waitForState((s) => s.config.totalRounds === 2, 3000, '5p config');
     clients5[0].send({ type: 'START_GAME' });
@@ -476,12 +500,15 @@ async function runTests() {
     const r5rev2 = await clients5[0].waitForState((s) => s.phase === 'ROUND_REVEAL' && s.round === 2, 6500, '5p reveal 2');
     const board5 = r5rev2.lastReveal!.leaderboard;
     assert.equal(board5.length, 5, 'All 5 players must appear in leaderboard');
+    for (const row of board5) {
+      assert.equal(row.laneIndex, initialLanes5.get(row.playerId), `Player ${row.playerId} laneIndex changed after overtake!`);
+    }
     const p4Row = board5.find((r) => r.playerId === 'o4')!;
     assert.equal(r5rev2.lastReveal!.leaderChanged, true, `Expected leaderChanged=true (P0=${ansLead1.points}+${ansLow2.points}, P4=${ansLow1.points}+${ansHigh2.points})`);
     assert.equal(p4Row.isNewLeader, true, 'P4 should be flagged as isNewLeader');
     assert.ok(p4Row.overtookCount >= 1 && p4Row.rankDelta > 0, `P4 should record overtake delta (got overtook=${p4Row.overtookCount}, delta=${p4Row.rankDelta})`);
     for (const cli of clients5) cli.close();
-    console.log('✓ Test 6: Carrera de 5 jugadores con relevo de líder, adelantamientos, deltas de ranking y visibilidad total');
+    console.log('✓ Test 6: Carrera de 5 jugadores con relevo de líder, carriles fijos inmutables y visibilidad total');
 
     // 7. 10-player room capacity & full visibility test
     const room10 = rarisimoServer.createRoomDirect({ id: 'h0', name: 'Host0', avatar: '⚡' });
@@ -494,6 +521,8 @@ async function runTests() {
     }
     const fullState = await clients10[0].waitForState((s) => s.players.length === 10, 5000, '10 players');
     assert.equal(fullState.players.length, 10);
+    const lanes10 = new Set(fullState.players.map((p) => p.laneIndex));
+    assert.equal(lanes10.size, 10, `All 10 players must occupy unique fixed lanes 0..9 (got ${[...lanes10].join(',')})`);
 
     // 11th player must be rejected
     const extra = new TestClient(wsUrl);
@@ -642,12 +671,72 @@ async function runTests() {
       );
     }
     console.log('✓ Test 11: Validación 3.0 (Frontón, Batalla de los Cien Años rechazada como medieval, mincraf/sonic frontier, mensajes sin tecnicismos)');
+
+    // 12. RARÍSIMO 4.0: 15 categories, 55+ templates, open videogames, stable 10-lane geometry, adaptive tower scale, meters & AI graceful fallback
+    assert.equal(RARISIMO_UNIT, 'm');
+    assert.equal(formatMeters(80), '80 m');
+    assert.equal(RARISIMO_CATEGORIES.length, 15, `Expected 15 categories, got ${RARISIMO_CATEGORIES.length}`);
+    assert.ok(QUESTION_TEMPLATES.length >= 50, `Expected >=50 templates, got ${QUESTION_TEMPLATES.length}`);
+    assert.ok(all.length >= 220, `Expected >=220 validated configs, got ${all.length}`);
+
+    for (const catId of ['literatura', 'arte', 'mitologia'] as const) {
+      assert.ok((stats.categoryCounts[catId] ?? 0) > 0, `New 4.0 category ${catId} must have validated questions`);
+    }
+
+    const vgAny = all.find((q) => q.configKey === 'vg_any:all');
+    assert.ok(vgAny, 'Missing vg_any:all open videogame template');
+    for (const title of [
+      "Kirby's Epic Yarn",
+      'Gravity Rush',
+      'The Legend of Zelda: The Minish Cap',
+      'The World Ends with You',
+      'Sonic Frontiers',
+      'Okami',
+    ]) {
+      const m = matchRarisimoAnswer(vgAny, title);
+      assert.equal(m.status, 'VALID', `Expected videogame "${title}" to be VALID in vg_any:all, got ${m.status}`);
+    }
+
+    // Stable horizontal lanes across 10 players with >= 8.5% spacing
+    assert.equal(computeStableLaneXPct(0, true), 50, 'Solo mode must sit centered at 50%');
+    const xs = Array.from({ length: 10 }, (_, i) => computeStableLaneXPct(i, false)).sort((a, b) => a - b);
+    assert.equal(new Set(xs).size, 10, 'All 10 lane X positions must be unique');
+    for (let i = 1; i < xs.length; i++) {
+      assert.ok(xs[i] - xs[i - 1] >= 8.5, `Lane gap too narrow between ${xs[i - 1]} and ${xs[i]}`);
+    }
+
+    // Pure monotonic Y mapping & zero wobble on equal meters
+    const max5 = computeTowerMaxMeters(5, 0, false);
+    const max10 = computeTowerMaxMeters(10, 0, false);
+    const max20 = computeTowerMaxMeters(20, 0, false);
+    assert.ok(max5 < max10 && max10 < max20, `Adaptive tower scale must grow with rounds (${max5}, ${max10}, ${max20})`);
+    const maxExpanded = computeTowerMaxMeters(5, 650, false);
+    assert.ok(maxExpanded > 650, 'Tower scale must auto-expand when player exceeds visual cap');
+    assert.ok(computeWorldY(0, max10) > computeWorldY(100, max10), 'Higher meters must produce smaller Y (higher altitude)');
+    assert.equal(computeWorldY(80, max10), computeWorldY(80, max10), 'Equal meters must produce identical Y');
+
+    // No technical jargon in coverageNote across all generated questions
+    for (const q of all) {
+      const cn = (q.coverageNote ?? '').toLowerCase();
+      assert.ok(
+        !cn.includes('wikidata') && !cn.includes('catálogo curado') && !cn.includes('sitelink'),
+        `Technical jargon in coverageNote of ${q.configKey}: ${q.coverageNote}`,
+      );
+    }
+
+    // Optional AI semantic interpreter degrades gracefully (never throws)
+    const aiRes = await interpretUnverifiedAnswerWithAI(vgAny, 'ZzzInexistenteAI999', 'test-player');
+    assert.ok(aiRes === null || typeof aiRes.likelyValid === 'boolean', 'AI validator must return null or structured object');
+
+    console.log(
+      `✓ Test 12: RARÍSIMO 4.0 (${QUESTION_TEMPLATES.length} plantillas, ${all.length} configs, 15 categorías, videojuegos abiertos, 10 carriles estables >=8.5%, escala adaptativa ${max5}/${max10}/${max20} m, metros, respaldo IA seguro)`,
+    );
   } finally {
     rarisimoServer.destroy();
     server.close();
   }
 
-  console.log('\n✅ TODAS LAS PRUEBAS DE RARÍSIMO 3.0 PASARON.');
+  console.log('\n✅ TODAS LAS PRUEBAS DE RARÍSIMO 4.0 PASARON.');
 }
 
 runTests().catch((err) => {

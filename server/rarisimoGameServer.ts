@@ -38,6 +38,7 @@ import {
 } from '../src/data/rarisimo/generator';
 import { matchRarisimoAnswer } from '../src/data/rarisimo/matcher';
 import { validateOpenAnswerWithWikidata } from './rarisimoWikidataValidator';
+import { interpretUnverifiedAnswerWithAI } from './rarisimoAiValidator';
 
 interface InternalPlayer extends RarisimoPlayer {
   ws: WebSocket | null;
@@ -115,11 +116,25 @@ function sanitizeAvatar(raw: string): string {
     : RARISIMO_AVATARS[0];
 }
 
+const ALL_CATEGORY_IDS: RarisimoCategoryId[] = RARISIMO_CATEGORIES.map((c) => c.id);
+
+function assignStableLane(room: InternalRoom): number {
+  const used = new Set<number>();
+  for (const p of room.players.values()) {
+    used.add(p.laneIndex);
+  }
+  for (let i = 0; i < RARISIMO_MAX_PLAYERS; i++) {
+    if (!used.has(i)) return i;
+  }
+  return room.players.size % RARISIMO_MAX_PLAYERS;
+}
+
 function sanitizeConfigPatch(current: RarisimoConfig, patch: Partial<RarisimoConfig>): RarisimoConfig {
   const next: RarisimoConfig = {
     totalRounds: current.totalRounds,
     timerSeconds: current.timerSeconds,
-    categories: [...current.categories],
+    // RARÍSIMO 4.0: Always mix ALL categories randomly so matches never become repetitive
+    categories: [...ALL_CATEGORY_IDS],
     familyFriendlyOnly: current.familyFriendlyOnly,
   };
 
@@ -129,15 +144,6 @@ function sanitizeConfigPatch(current: RarisimoConfig, patch: Partial<RarisimoCon
 
   if (typeof patch.timerSeconds === 'number' && Number.isFinite(patch.timerSeconds)) {
     next.timerSeconds = Math.max(10, Math.min(90, Math.round(patch.timerSeconds)));
-  }
-
-  if (Array.isArray(patch.categories)) {
-    const filtered = patch.categories.filter((c): c is RarisimoCategoryId =>
-      VALID_CATEGORY_IDS.has(c as RarisimoCategoryId),
-    );
-    if (filtered.length > 0) {
-      next.categories = Array.from(new Set(filtered));
-    }
   }
 
   if (typeof patch.familyFriendlyOnly === 'boolean') {
@@ -216,6 +222,7 @@ export class RarisimoServer {
       id: hostId,
       name: sanitizeName(hostPlayer.name),
       avatar: sanitizeAvatar(hostPlayer.avatar || RARISIMO_AVATARS[0]),
+      laneIndex: 0,
       score: 0,
       connected: false, // Will flip to true upon WS JOIN_ROOM
       isHost: true,
@@ -383,6 +390,7 @@ export class RarisimoServer {
         id: p.id,
         name: p.name,
         avatar: p.avatar,
+        laneIndex: p.laneIndex,
         score: p.score,
         connected: p.connected,
         isHost: p.id === room.hostId,
@@ -629,6 +637,7 @@ export class RarisimoServer {
       id: playerId,
       name: sanitizeName(msg.name),
       avatar: sanitizeAvatar(msg.avatar),
+      laneIndex: assignStableLane(room),
       score: 0,
       connected: true,
       isHost: room.players.size === 0 || !room.hostId,
@@ -895,6 +904,40 @@ export class RarisimoServer {
       let extMatch;
       try {
         extMatch = await validateOpenAnswerWithWikidata(question, rawText);
+
+        // Layer 3: Optional AI-assisted semantic interpretation ONLY when direct lookup returns UNVERIFIED.
+        // AI NEVER awards points blindly — its suggested canonical entity must pass deterministic Wikidata verification!
+        if (extMatch.status === 'UNVERIFIED') {
+          const aiHint = await interpretUnverifiedAnswerWithAI(question, rawText, player.id);
+          if (aiHint && aiHint.likelyValid && aiHint.canonicalName) {
+            const tryQueries = Array.from(
+              new Set([aiHint.canonicalName, aiHint.searchQueryEs, aiHint.searchQueryEn].filter((s) => s && s.length >= 2)),
+            );
+            for (const qText of tryQueries) {
+              const verified = await validateOpenAnswerWithWikidata(question, qText);
+              if (verified.status === 'VALID' && verified.answer) {
+                extMatch = {
+                  ...verified,
+                  autoCorrected: true,
+                  correctedFrom: rawText,
+                  validationSource: 'AI_VERIFIED',
+                };
+                break;
+              }
+              if (verified.status === 'INVALID') {
+                extMatch = verified;
+                break;
+              }
+            }
+          } else if (aiHint && !aiHint.likelyValid && aiHint.shortReasonEs) {
+            // Only provide friendly guidance without falsely marking unsupported guesses as confirmed fact
+            extMatch = {
+              status: 'UNVERIFIED' as const,
+              autoCorrected: false,
+              reason: aiHint.shortReasonEs,
+            };
+          }
+        }
       } catch {
         extMatch = {
           status: 'UNVERIFIED' as const,
@@ -947,7 +990,7 @@ export class RarisimoServer {
       room.pendingFeedback.set(player.id, {
         status: 'UNVERIFIED',
         rawText,
-        reason: 'No hemos podido comprobarla. Prueba otra o solicita revisión.',
+        reason: extMatch.reason || 'No hemos podido comprobarla. Prueba otra o solicita revisión.',
         originalSubmittedAt: now,
       });
       this.broadcastState(room);
@@ -1126,6 +1169,7 @@ export class RarisimoServer {
         playerId: p.id,
         playerName: p.name,
         playerAvatar: p.avatar,
+        laneIndex: p.laneIndex,
         score: p.score,
         previousScore: prevScore,
         roundPoints: roundPointsByPlayer.get(p.id) ?? 0,

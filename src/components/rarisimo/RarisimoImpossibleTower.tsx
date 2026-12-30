@@ -6,6 +6,8 @@ export interface RarisimoTrackItem {
   playerId: string;
   playerName: string;
   playerAvatar: string;
+  /** Persistent horizontal tower lane (0..9) — never recalculated from leaderboard order! */
+  laneIndex: number;
   score: number;
   previousScore: number;
   roundPoints: number;
@@ -74,6 +76,7 @@ export function buildTrackItemsFromPlayers(players: RarisimoPlayer[]): RarisimoT
       playerId: p.id,
       playerName: p.name,
       playerAvatar: p.avatar,
+      laneIndex: typeof p.laneIndex === 'number' ? p.laneIndex : idx % 10,
       score: p.score,
       previousScore: p.score,
       roundPoints: 0,
@@ -92,10 +95,11 @@ export function buildTrackItemsFromPlayers(players: RarisimoPlayer[]): RarisimoT
 export function buildTrackItemsFromLeaderboard(
   board: RarisimoLeaderboardRow[],
 ): RarisimoTrackItem[] {
-  return board.map((r) => ({
+  return board.map((r, idx) => ({
     playerId: r.playerId,
     playerName: r.playerName,
     playerAvatar: r.playerAvatar,
+    laneIndex: typeof r.laneIndex === 'number' ? r.laneIndex : idx % 10,
     score: r.score,
     previousScore: r.previousScore,
     roundPoints: r.roundPoints,

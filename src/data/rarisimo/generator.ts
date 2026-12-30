@@ -41,6 +41,16 @@ import {
   SPAIN_PROVINCES,
   WORLD_RIVERS,
 } from './datasetsExpanded';
+import {
+  ART_WORKS,
+  GEO_ISLANDS,
+  GEO_LANDFORMS,
+  GEO_WATER_BODIES,
+  LITERATURE_AUTHORS,
+  LITERATURE_WORKS,
+  MYTH_DEITIES,
+  PLANTS_AND_TREES,
+} from './datasetsRarisimo4';
 import { getCanonicalLetter, normalizeRarisimoText, stripLeadingArticle } from './matcher';
 
 const ALL_CHEMICAL_ELEMENTS = [...SCIENCE_ELEMENTS, ...EXTRA_CHEMICAL_ELEMENTS];
@@ -115,7 +125,8 @@ function buildCalibratedAnswers(rawItems: RawCandidate[], salt: string): Rarisim
     return null;
   }
 
-  // Assign tiers editorially, guaranteeing EXACTLY 1 RARISIMO (100 pts)
+  // Assign tiers editorially, guaranteeing EXACTLY 1 RARISIMO (100 m).
+  // Improved rarity balance: recognizable unusual answers can comfortably reach 55–80 m!
   const options: RarisimoAnswerOption[] = sorted.map((item, idx) => {
     const isTheOneRarisimo = idx === sorted.length - 1;
     let tier: RarisimoTierId;
@@ -123,7 +134,6 @@ function buildCalibratedAnswers(rawItems: RawCandidate[], salt: string): Rarisim
     if (isTheOneRarisimo) {
       tier = 'RARISIMO';
     } else {
-      // Base tier from editorial familiarity, capping any extra 6s down to EXTRAORDINARIA (80 pts)
       const mapped = FAMILIARITY_TO_TIER[item.baseFamiliarity];
       if (mapped === 'RARISIMO') {
         tier = 'EXTRAORDINARIA';
@@ -152,8 +162,8 @@ function buildCalibratedAnswers(rawItems: RawCandidate[], salt: string): Rarisim
     }
   }
 
-  // Cap EXTRAORDINARIA count to keep it truly scarce (at most ~25% of pool, min 1, max 3)
-  const maxExtra = Math.max(1, Math.min(3, Math.floor(options.length * 0.22)));
+  // Keep EXTRAORDINARIA (80 m) generous enough to be rewarding (~25% of pool, min 1, max 5)
+  const maxExtra = Math.max(1, Math.min(5, Math.floor(options.length * 0.25)));
   let extraCount = options.filter((o) => o.tier === 'EXTRAORDINARIA').length;
   for (let i = 0; i < options.length - 1 && extraCount > maxExtra; i++) {
     if (options[i].tier === 'EXTRAORDINARIA') {
@@ -222,8 +232,8 @@ function makeQuestion(params: {
     coverageNote:
       params.coverageNote ??
       (isComplete
-        ? `Universo completo verificado (${answers.length} respuestas válidas).`
-        : `Catálogo base (${answers.length}+) + verificación abierta con Wikidata.`),
+        ? `Universo completo (${answers.length} respuestas válidas).`
+        : `Amplio abanico de respuestas válidas verificables.`),
   };
 
   return validateGeneratedQuestion(record) ? record : null;
@@ -275,7 +285,7 @@ const CONTINENT_LABELS: Record<string, string> = {
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVYZ'.split('');
 
-const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
+export const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
   // ===================== GEOGRAFÍA =====================
   {
     id: 'geo_country_continent',
@@ -1385,6 +1395,294 @@ const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
       return out;
     },
   },
+
+  // ===================== RARÍSIMO 4.0: AMPLIOS UNIVERSOS Y NUEVAS CATEGORÍAS =====================
+  {
+    id: 'vg_any',
+    category: 'videojuegos',
+    description: 'Cualquier videojuego real',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'vg_any',
+        configKey: 'vg_any:all',
+        category: 'videojuegos',
+        prompt: 'Nombra cualquier videojuego real',
+        constraintHint: 'Título oficial de videojuego',
+        rawItems: VIDEOGAMES,
+        sourceSummary: 'Amplio catálogo de videojuegos clásicos y modernos',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'geo_any_country',
+    category: 'geografia',
+    description: 'Cualquier país del mundo',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'geo_any_country',
+        configKey: 'geo_any_country:all',
+        category: 'geografia',
+        prompt: 'Nombra cualquier país del mundo',
+        constraintHint: 'Estado soberano actual',
+        rawItems: GEO_COUNTRIES,
+        sourceSummary: 'Países reconocidos internacionalmente',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'ani_any',
+    category: 'animales-naturaleza',
+    description: 'Cualquier animal real',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'ani_any',
+        configKey: 'ani_any:all',
+        category: 'animales-naturaleza',
+        prompt: 'Nombra cualquier animal real',
+        constraintHint: 'Especie o grupo animal existente',
+        rawItems: [...ANIMALS, ...FLIGHTLESS_BIRDS],
+        sourceSummary: 'Taxonomía animal general',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'geo_landforms',
+    category: 'geografia',
+    description: 'Montañas, volcanes y cordilleras famosas',
+    generate: () => {
+      const specs: [string, string, string, (l: (typeof GEO_LANDFORMS)[number]) => boolean][] = [
+        ['montana', 'Nombra una montaña o pico famoso del mundo', 'Relieve montañoso', (l) => l.kind === 'montana' || l.kind === 'volcan'],
+        ['volcan', 'Nombra un volcán conocido', 'Volcán real', (l) => l.kind === 'volcan'],
+        ['cordillera', 'Nombra una cordillera del mundo', 'Sistema montañoso', (l) => l.kind === 'cordillera'],
+        ['europa', 'Nombra una montaña, volcán o cordillera de Europa', 'Relieve europeo', (l) => l.continent === 'europa'],
+      ];
+      return specs
+        .map(([key, prompt, hint, fn]) =>
+          makeQuestion({
+            templateId: 'geo_landforms',
+            configKey: `geo_landforms:${key}`,
+            category: 'geografia',
+            prompt,
+            constraintHint: hint,
+            rawItems: GEO_LANDFORMS.filter(fn),
+            sourceSummary: 'Geografía física mundial',
+          }),
+        )
+        .filter((x): x is RarisimoQuestionRecord => x !== null);
+    },
+  },
+  {
+    id: 'geo_water_bodies',
+    category: 'geografia',
+    description: 'Mares y océanos del planeta',
+    generate: () => {
+      const specs: [string, string, string, (w: (typeof GEO_WATER_BODIES)[number]) => boolean][] = [
+        ['mar', 'Nombra un mar del planeta', 'No incluye ríos ni lagos', (w) => w.kind === 'mar'],
+        ['all', 'Nombra un mar u océano de la Tierra', 'Masa de agua salada', () => true],
+      ];
+      return specs
+        .map(([key, prompt, hint, fn]) =>
+          makeQuestion({
+            templateId: 'geo_water_bodies',
+            configKey: `geo_water_bodies:${key}`,
+            category: 'geografia',
+            prompt,
+            constraintHint: hint,
+            rawItems: GEO_WATER_BODIES.filter(fn),
+            sourceSummary: 'Océanos y mares de referencia mundial',
+          }),
+        )
+        .filter((x): x is RarisimoQuestionRecord => x !== null);
+    },
+  },
+  {
+    id: 'geo_islands',
+    category: 'geografia',
+    description: 'Islas del mundo',
+    generate: () => {
+      const specs: [string, string, string, (i: (typeof GEO_ISLANDS)[number]) => boolean][] = [
+        ['europa', 'Nombra una isla de Europa', 'Geografía insular europea', (i) => i.region === 'europa'],
+        ['all', 'Nombra una isla famosa del mundo', 'Isla o archipiélago', () => true],
+      ];
+      return specs
+        .map(([key, prompt, hint, fn]) =>
+          makeQuestion({
+            templateId: 'geo_islands',
+            configKey: `geo_islands:${key}`,
+            category: 'geografia',
+            prompt,
+            constraintHint: hint,
+            rawItems: GEO_ISLANDS.filter(fn),
+            sourceSummary: 'Atlas insular internacional',
+          }),
+        )
+        .filter((x): x is RarisimoQuestionRecord => x !== null);
+    },
+  },
+  {
+    id: 'nat_plants_trees',
+    category: 'animales-naturaleza',
+    description: 'Árboles, flores y plantas reales',
+    generate: () => {
+      const specs: [string, string, string, (p: (typeof PLANTS_AND_TREES)[number]) => boolean][] = [
+        ['arbol', 'Nombra un tipo de árbol', 'Especie arbórea', (p) => p.kind === 'arbol'],
+        ['flor', 'Nombra una flor real', 'Especie floral', (p) => p.kind === 'flor'],
+        ['all', 'Nombra un árbol, flor o planta real', 'Reino vegetal', () => true],
+      ];
+      return specs
+        .map(([key, prompt, hint, fn]) =>
+          makeQuestion({
+            templateId: 'nat_plants_trees',
+            configKey: `nat_plants_trees:${key}`,
+            category: 'animales-naturaleza',
+            prompt,
+            constraintHint: hint,
+            rawItems: PLANTS_AND_TREES.filter(fn),
+            sourceSummary: 'Botánica general en español',
+          }),
+        )
+        .filter((x): x is RarisimoQuestionRecord => x !== null);
+    },
+  },
+  {
+    id: 'lit_works',
+    category: 'literatura',
+    description: 'Libros y novelas famosas por origen o género',
+    generate: () => {
+      const specs: [string, string, string, (w: (typeof LITERATURE_WORKS)[number]) => boolean][] = [
+        ['all', 'Nombra un libro o novela famosa', 'Obra literaria real', () => true],
+        ['hispano', 'Nombra un libro escrito originalmente en español', 'Literatura hispana', (w) => w.origin === 'hispano'],
+        ['clasico', 'Nombra un clásico de la literatura universal', 'Obra clásica', (w) => w.genre === 'clasico'],
+        ['fantasia_scifi', 'Nombra un libro de fantasía o ciencia ficción', 'Fantasía o Sci-Fi', (w) => w.genre === 'fantasia' || w.genre === 'scifi'],
+      ];
+      return specs
+        .map(([key, prompt, hint, fn]) =>
+          makeQuestion({
+            templateId: 'lit_works',
+            configKey: `lit_works:${key}`,
+            category: 'literatura',
+            prompt,
+            constraintHint: hint,
+            rawItems: LITERATURE_WORKS.filter(fn),
+            sourceSummary: 'Literatura universal e hispanoamericana',
+          }),
+        )
+        .filter((x): x is RarisimoQuestionRecord => x !== null);
+    },
+  },
+  {
+    id: 'lit_authors',
+    category: 'literatura',
+    description: 'Escritores y escritoras célebres',
+    generate: () => {
+      const specs: [string, string, string, (a: (typeof LITERATURE_AUTHORS)[number]) => boolean][] = [
+        ['all', 'Nombra un escritor o escritora famosa', 'Autor/a de literatura', () => true],
+        ['hispano', 'Nombra un escritor o escritora en lengua española', 'Autores hispanos', (a) => a.region === 'hispano'],
+        ['anglo', 'Nombra un escritor o escritora en lengua inglesa', 'Autores anglófonos', (a) => a.region === 'anglo'],
+      ];
+      return specs
+        .map(([key, prompt, hint, fn]) =>
+          makeQuestion({
+            templateId: 'lit_authors',
+            configKey: `lit_authors:${key}`,
+            category: 'literatura',
+            prompt,
+            constraintHint: hint,
+            rawItems: LITERATURE_AUTHORS.filter(fn),
+            sourceSummary: 'Autores y autoras de referencia',
+          }),
+        )
+        .filter((x): x is RarisimoQuestionRecord => x !== null);
+    },
+  },
+  {
+    id: 'art_works',
+    category: 'arte',
+    description: 'Pinturas y esculturas icónicas',
+    generate: () => {
+      const specs: [string, string, string, (w: (typeof ART_WORKS)[number]) => boolean][] = [
+        ['pintura', 'Nombra una pintura o cuadro famoso', 'Obra pictórica', (w) => w.medium === 'pintura'],
+        ['escultura', 'Nombra una escultura célebre', 'Obra escultórica', (w) => w.medium === 'escultura'],
+        ['espana', 'Nombra una obra de arte española famosa', 'Arte español', (w) => w.region === 'espana'],
+        ['all', 'Nombra una pintura o escultura icónica del mundo', 'Bellas artes', () => true],
+      ];
+      return specs
+        .map(([key, prompt, hint, fn]) =>
+          makeQuestion({
+            templateId: 'art_works',
+            configKey: `art_works:${key}`,
+            category: 'arte',
+            prompt,
+            constraintHint: hint,
+            rawItems: ART_WORKS.filter(fn),
+            sourceSummary: 'Historia del arte mundial',
+          }),
+        )
+        .filter((x): x is RarisimoQuestionRecord => x !== null);
+    },
+  },
+  {
+    id: 'art_painters_era',
+    category: 'arte',
+    description: 'Grandes pintores de la historia',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'art_painters_era',
+        configKey: 'art_painters_era:all',
+        category: 'arte',
+        prompt: 'Nombra un pintor o pintora célebre de cualquier época',
+        constraintHint: 'Historia de la pintura',
+        rawItems: PAINTERS,
+        sourceSummary: 'Pintores universales',
+      });
+      return q ? [q] : [];
+    },
+  },
+  {
+    id: 'myt_deities',
+    category: 'mitologia',
+    description: 'Dioses y diosas de distintas mitologías',
+    generate: () => {
+      const specs: [string, string, string, (d: (typeof MYTH_DEITIES)[number]) => boolean][] = [
+        ['griega', 'Nombra un dios o diosa de la mitología griega', 'Panteón griego', (d) => d.pantheon === 'griega'],
+        ['nordica_egipcia', 'Nombra un dios de la mitología nórdica o egipcia', 'Nórdica o egipcia', (d) => d.pantheon === 'nordica' || d.pantheon === 'egipcia'],
+        ['all', 'Nombra un dios o diosa de cualquier mitología', 'Deidad mitológica', () => true],
+      ];
+      return specs
+        .map(([key, prompt, hint, fn]) =>
+          makeQuestion({
+            templateId: 'myt_deities',
+            configKey: `myt_deities:${key}`,
+            category: 'mitologia',
+            prompt,
+            constraintHint: hint,
+            rawItems: MYTH_DEITIES.filter(fn),
+            sourceSummary: 'Mitología comparada clásica',
+          }),
+        )
+        .filter((x): x is RarisimoQuestionRecord => x !== null);
+    },
+  },
+  {
+    id: 'myt_creatures',
+    category: 'mitologia',
+    description: 'Criaturas y monstruos mitológicos',
+    generate: () => {
+      const q = makeQuestion({
+        templateId: 'myt_creatures',
+        configKey: 'myt_creatures:all',
+        category: 'mitologia',
+        prompt: 'Nombra una criatura o monstruo de la mitología',
+        constraintHint: 'Ser fantástico tradicional',
+        rawItems: MYTH_CREATURES,
+        sourceSummary: 'Bestiario mitológico mundial',
+      });
+      return q ? [q] : [];
+    },
+  },
 ];
 
 let cachedAllQuestions: RarisimoQuestionRecord[] | null = null;
@@ -1509,6 +1807,11 @@ export function getRarisimoCatalogStats(): RarisimoCatalogStats {
       monumentos: LANDMARKS.length,
       criaturasMitologicas: MYTH_CREATURES.length,
       objetosCotidianos: EVERYDAY_OBJECTS.length,
+      literatura: LITERATURE_WORKS.length + LITERATURE_AUTHORS.length,
+      arte: ART_WORKS.length,
+      deidadesMitologicas: MYTH_DEITIES.length,
+      relieveYMares: GEO_LANDFORMS.length + GEO_WATER_BODIES.length + GEO_ISLANDS.length,
+      plantasYArboles: PLANTS_AND_TREES.length,
     },
     standardOneRarisimoPerQuestion: all.every((q) => q.rareAnswerCount === 1),
   };

@@ -1,16 +1,16 @@
-import React, { useMemo, useState } from 'react';
+import React from 'react';
 import { Trophy, RotateCcw, Home, Sparkles, Settings2, ChevronDown, ChevronUp } from 'lucide-react';
 import {
   RARISIMO_TIERS,
+  formatMeters,
   type RarisimoRoomState,
 } from '../../types/rarisimo';
-import { buildTrackItemsFromLeaderboard } from './RarisimoImpossibleTower';
-import { RarisimoTowerWorld } from './RarisimoTowerWorld';
 
 interface RarisimoFinalResultsViewProps {
   state: RarisimoRoomState;
   playerId: string;
-  towerScrollRef: React.MutableRefObject<number | null>;
+  exploreTower: boolean;
+  onToggleExploreTower: () => void;
   onPlayAgain: () => void;
   onReturnToLobby: () => void;
   onLeave: () => void;
@@ -19,7 +19,8 @@ interface RarisimoFinalResultsViewProps {
 export const RarisimoFinalResultsView: React.FC<RarisimoFinalResultsViewProps> = ({
   state,
   playerId,
-  towerScrollRef,
+  exploreTower,
+  onToggleExploreTower,
   onPlayAgain,
   onReturnToLobby,
   onLeave,
@@ -28,27 +29,10 @@ export const RarisimoFinalResultsView: React.FC<RarisimoFinalResultsViewProps> =
   const isHost = state.hostId === playerId;
   const isSolo = board.length === 1;
   const podium = board.slice(0, 3);
-  const trackItems = useMemo(() => buildTrackItemsFromLeaderboard(board), [board]);
   const maxPossible = Math.max(100, state.totalRounds * 100);
-  const [exploreTower, setExploreTower] = useState(false);
 
   return (
-    <div className="fixed inset-0 h-[100dvh] w-full overflow-hidden">
-      {/* Fullscreen Summit Daylight Tower World behind the final ceremony */}
-      {trackItems.length > 0 && (
-        <RarisimoTowerWorld
-          items={trackItems}
-          currentPlayerId={playerId}
-          round={state.totalRounds}
-          totalRounds={state.totalRounds}
-          mode="results"
-          scrollTopRef={towerScrollRef}
-          topHudReservePx={80}
-          bottomHudReservePx={88}
-          showControls={exploreTower}
-        />
-      )}
-
+    <div className="pointer-events-none fixed inset-0 h-[100dvh] w-full overflow-hidden z-20">
       {/* Top Final Header */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-30 px-3 sm:px-6 pt-[max(0.6rem,env(safe-area-inset-top))] flex justify-center">
         <div className="pointer-events-auto w-full max-w-4xl rounded-2xl border border-amber-300/55 bg-[#12062b]/82 backdrop-blur-xl px-4 py-2.5 flex items-center justify-between gap-3 shadow-2xl">
@@ -61,7 +45,7 @@ export const RarisimoFinalResultsView: React.FC<RarisimoFinalResultsViewProps> =
 
           <button
             type="button"
-            onClick={() => setExploreTower((v) => !v)}
+            onClick={onToggleExploreTower}
             className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[11px] font-bold text-white transition cursor-pointer"
           >
             {exploreTower ? (
@@ -79,15 +63,15 @@ export const RarisimoFinalResultsView: React.FC<RarisimoFinalResultsViewProps> =
 
       {/* Podium & Full Rarity Breakdown */}
       {!exploreTower && (
-        <main className="fixed inset-x-0 top-[76px] sm:top-[84px] bottom-[84px] z-20 overflow-y-auto px-3 sm:px-6 pb-4">
+        <main className="pointer-events-auto fixed inset-x-0 top-[76px] sm:top-[84px] bottom-[84px] z-20 overflow-y-auto px-3 sm:px-6 pb-4">
           <div className="max-w-3xl mx-auto space-y-4">
             {isSolo && board[0] ? (
               <section className="rounded-3xl border border-amber-300/75 bg-gradient-to-b from-amber-500/25 via-fuchsia-600/20 to-[#120725]/92 backdrop-blur-xl p-6 sm:p-8 text-center space-y-3 rarisimo-jackpot-glow rarisimo-card-flip">
                 <div className="text-6xl">{board[0].playerAvatar}</div>
                 <div className="font-black text-2xl text-white">{board[0].playerName}</div>
                 <div className="font-display text-5xl sm:text-6xl text-amber-200 tabular-nums">
-                  {board[0].score}
-                  <span className="text-xl text-violet-200/80 ml-2">/ {maxPossible} pts</span>
+                  {formatMeters(board[0].score)}
+                  <span className="text-xl text-violet-200/80 ml-2">/ {formatMeters(maxPossible)}</span>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-bold pt-1">
                   <span className="px-3 py-1 rounded-lg bg-white/10 text-violet-100 tabular-nums">
@@ -127,7 +111,7 @@ export const RarisimoFinalResultsView: React.FC<RarisimoFinalResultsViewProps> =
                               isFirst ? 'text-4xl text-amber-200' : 'text-3xl text-violet-100'
                             }`}
                           >
-                            {row.score} pts
+                            {formatMeters(row.score)}
                           </div>
                           {row.bestTier && (
                             <span
@@ -174,7 +158,7 @@ export const RarisimoFinalResultsView: React.FC<RarisimoFinalResultsViewProps> =
                         </div>
                       </div>
                       <div className="font-display text-2xl text-white tabular-nums shrink-0">
-                        {row.score}
+                        {formatMeters(row.score)}
                       </div>
                     </div>
                   ))}
@@ -186,7 +170,7 @@ export const RarisimoFinalResultsView: React.FC<RarisimoFinalResultsViewProps> =
       )}
 
       {/* Bottom Action Controls */}
-      <footer className="fixed inset-x-0 bottom-0 z-30 px-3 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 bg-gradient-to-t from-[#070316]/95 via-[#070316]/85 to-transparent flex justify-center">
+      <footer className="pointer-events-auto fixed inset-x-0 bottom-0 z-30 px-3 sm:px-6 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 bg-gradient-to-t from-[#070316]/95 via-[#070316]/85 to-transparent flex justify-center">
         <div className="flex flex-wrap items-center justify-center gap-2.5 w-full max-w-3xl">
           {isHost && (
             <>
