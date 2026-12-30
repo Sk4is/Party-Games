@@ -675,6 +675,57 @@ const GAMES: GameGuide[] = [
       },
     ],
   },
+  {
+    id: 'rarisimo',
+    name: 'RARÍSIMO',
+    icon: '💎',
+    tagline: 'Piensa diferente. Gana a todos.',
+    playersBadge: '2–10 Jugadores',
+    typeBadge: '12 Categorías Procedurales',
+    accent: {
+      primary: '#A855F7',
+      contrastText: '#ffffff',
+      borderClass: 'border-[#A855F7]/45',
+      glowColor: 'rgba(168, 85, 247, 0.22)',
+      titleColor: 'text-[#D8B4FE]',
+      iconBg: 'bg-[#A855F7]/20',
+      iconBorder: 'border-[#C084FC]/40',
+      numberBg: 'rgba(168, 85, 247, 0.2)',
+      numberColor: '#E9D5FF',
+      tagBg: 'bg-purple-500/15',
+      tagBorder: 'border-purple-400/35',
+      tagText: 'text-purple-200',
+    },
+    rules: [
+      {
+        num: '01',
+        title: 'Cuanto más rara sea tu respuesta válida, más puntos',
+        content: (
+          <p>
+            Todos reciben la misma pregunta abierta con restricciones concretas. Hay <strong>6 niveles fijos de rareza editorial</strong>: <strong className="text-slate-300">EVIDENTE (10)</strong>, <strong className="text-sky-300">CONOCIDA (20)</strong>, <strong className="text-emerald-300">CURIOSA (35)</strong>, <strong className="text-purple-300">INUSUAL (55)</strong>, <strong className="text-pink-300">EXTRAORDINARIA (80)</strong> y una única joya <strong className="text-amber-300">RARÍSIMO (100 pts)</strong> por pregunta.
+          </p>
+        ),
+      },
+      {
+        num: '02',
+        title: 'Si dos coinciden, ambos cobran sus puntos completos',
+        content: (
+          <p>
+            A diferencia de otros juegos de coincidencias, en <strong className="text-purple-200">RARÍSIMO</strong> no se anulan las respuestas repetidas: si varios jugadores aciertan la misma opción válida, <strong>todos suman su puntuación completa</strong> según su rareza.
+          </p>
+        ),
+      },
+      {
+        num: '03',
+        title: 'Autocorrección en español y confirmaciones rápidas',
+        content: (
+          <p>
+            Se reconocen tildes, abreviaturas y sinónimos de España y Latinoamérica (por ejemplo <em>EE. UU./USA</em>, <em>móvil/celular</em>, <em>aguacate/palta</em>). Si tu respuesta es ambigua te pediremos confirmarla conservando tu marca de tiempo original, y si una válida no aparece puedes reportarla sin frenar la partida.
+          </p>
+        ),
+      },
+    ],
+  },
 ];
 
 export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose, initialGame }) => {

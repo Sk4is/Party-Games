@@ -1,0 +1,1347 @@
+import { randomUUID } from 'node:crypto';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { roomRegistry } from './roomRegistry';
+import {
+  RARISIMO_AVATARS,
+  RARISIMO_CATEGORIES,
+  RARISIMO_COUNTDOWN_SECONDS,
+  RARISIMO_DEFAULT_CONFIG,
+  RARISIMO_GAME_TYPE,
+  RARISIMO_MAX_PLAYERS,
+  RARISIMO_MIN_PLAYERS,
+  RARISIMO_TIERS,
+  createEmptyRarityHits,
+  type RarisimoAnswerOption,
+  type RarisimoCategoryId,
+  type RarisimoClientMessage,
+  type RarisimoConfig,
+  type RarisimoLeaderboardRow,
+  type RarisimoMissingAnswerReport,
+  type RarisimoOwnSubmission,
+  type RarisimoPendingFeedback,
+  type RarisimoPhase,
+  type RarisimoPlayer,
+  type RarisimoQuestionRecord,
+  type RarisimoRevealEntry,
+  type RarisimoRevealPayload,
+  type RarisimoRoomState,
+  type RarisimoServerMessage,
+  type RarisimoTierId,
+} from '../src/types/rarisimo';
+import {
+  generateValidatedPool,
+  getRarisimoCatalogStats,
+  pickNextRarisimoQuestion,
+  toPublicQuestion,
+} from '../src/data/rarisimo/generator';
+import { matchRarisimoAnswer } from '../src/data/rarisimo/matcher';
+
+interface InternalPlayer extends RarisimoPlayer {
+  ws: WebSocket | null;
+  lastSeenAt: number;
+}
+
+interface AcceptedSubmission {
+  playerId: string;
+  rawText: string;
+  answer: RarisimoAnswerOption;
+  autoCorrected: boolean;
+  correctedFrom?: string;
+  submittedAt: number;
+}
+
+interface PendingClarification {
+  rawText: string;
+  originalSubmittedAt: number;
+  candidates: { answerId: string; label: string }[];
+  reason: string;
+}
+
+interface InternalRoom {
+  roomCode: string;
+  matchId: string;
+  createdAt: number;
+  phase: RarisimoPhase;
+  config: RarisimoConfig;
+  players: Map<string, InternalPlayer>;
+  hostId: string;
+  round: number;
+  phaseStartedAt: number;
+  phaseEndsAt: number;
+  currentQuestion: RarisimoQuestionRecord | null;
+  submissions: Map<string, AcceptedSubmission>;
+  pendingClarifications: Map<string, PendingClarification>;
+  pendingFeedback: Map<string, RarisimoPendingFeedback>;
+  reportConfirmations: Map<string, { text: string; at: number }>;
+  missingAnswerReports: RarisimoMissingAnswerReport[];
+  usedConfigKeys: Set<string>;
+  lastTemplateId: string | null;
+  lastCategory: RarisimoCategoryId | null;
+  lastReveal: RarisimoRevealPayload | null;
+  finalLeaderboard: RarisimoLeaderboardRow[] | null;
+  roundResolved: boolean;
+  notice?: { id: string; text: string; tone: 'info' | 'warn' | 'error' };
+  phaseTimer: ReturnType<typeof setTimeout> | null;
+  cleanupTimer: ReturnType<typeof setTimeout> | null;
+  hostTransferTimer: ReturnType<typeof setTimeout> | null;
+  processedRequests: Set<string>;
+}
+
+const VALID_CATEGORY_IDS = new Set<RarisimoCategoryId>(RARISIMO_CATEGORIES.map((c) => c.id));
+const EMPTY_ROOM_TTL_MS = 5 * 60 * 1000;
+const HOST_DISCONNECT_GRACE_MS = 10 * 1000;
+const REVEAL_BASE_MS = 12_000;
+const MAX_PROCESSED_REQUESTS = 500;
+
+function sanitizeName(raw: string): string {
+  const cleaned = String(raw || '')
+    .replace(/[\u0000-\u001F\u007F]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 20);
+  return cleaned || 'Jugador';
+}
+
+function sanitizeAvatar(raw: string): string {
+  const candidate = String(raw || '').trim();
+  return (RARISIMO_AVATARS as readonly string[]).includes(candidate)
+    ? candidate
+    : RARISIMO_AVATARS[0];
+}
+
+function sanitizeConfigPatch(current: RarisimoConfig, patch: Partial<RarisimoConfig>): RarisimoConfig {
+  const next: RarisimoConfig = {
+    totalRounds: current.totalRounds,
+    timerSeconds: current.timerSeconds,
+    categories: [...current.categories],
+    familyFriendlyOnly: current.familyFriendlyOnly,
+  };
+
+  if (typeof patch.totalRounds === 'number' && Number.isFinite(patch.totalRounds)) {
+    next.totalRounds = Math.max(1, Math.min(30, Math.round(patch.totalRounds)));
+  }
+
+  if (typeof patch.timerSeconds === 'number' && Number.isFinite(patch.timerSeconds)) {
+    next.timerSeconds = Math.max(10, Math.min(90, Math.round(patch.timerSeconds)));
+  }
+
+  if (Array.isArray(patch.categories)) {
+    const filtered = patch.categories.filter((c): c is RarisimoCategoryId =>
+      VALID_CATEGORY_IDS.has(c as RarisimoCategoryId),
+    );
+    if (filtered.length > 0) {
+      next.categories = Array.from(new Set(filtered));
+    }
+  }
+
+  if (typeof patch.familyFriendlyOnly === 'boolean') {
+    next.familyFriendlyOnly = patch.familyFriendlyOnly;
+  }
+
+  return next;
+}
+
+function tierRank(tier: RarisimoTierId | null): number {
+  return tier ? RARISIMO_TIERS[tier].rank : 0;
+}
+
+export class RarisimoServer {
+  public readonly wss: WebSocketServer;
+  private rooms = new Map<string, InternalRoom>();
+  private socketMeta = new Map<WebSocket, { roomCode: string; playerId: string }>();
+
+  constructor(existingWss?: WebSocketServer) {
+    this.wss = existingWss ?? new WebSocketServer({ noServer: true });
+    this.wss.on('connection', (ws) => this.handleConnection(ws));
+  }
+
+  public getRoomCount(): number {
+    return this.rooms.size;
+  }
+
+  public getRoomInfo(rawCode: string): {
+    roomId: string;
+    roomCode: string;
+    code: string;
+    gameType: typeof RARISIMO_GAME_TYPE;
+    hostId: string;
+    phase: RarisimoPhase;
+    playersCount: number;
+    maxPlayers: number;
+    isFull: boolean;
+    playerIds: string[];
+    createdAt: number;
+  } | null {
+    const code = String(rawCode || '').toUpperCase().trim();
+    const room = this.rooms.get(code);
+    if (!room) return null;
+    return {
+      roomId: room.roomCode,
+      roomCode: room.roomCode,
+      code: room.roomCode,
+      gameType: RARISIMO_GAME_TYPE,
+      hostId: room.hostId,
+      phase: room.phase,
+      playersCount: room.players.size,
+      maxPlayers: RARISIMO_MAX_PLAYERS,
+      isFull: room.players.size >= RARISIMO_MAX_PLAYERS,
+      playerIds: Array.from(room.players.keys()),
+      createdAt: room.createdAt,
+    };
+  }
+
+  public createRoomDirect(
+    hostPlayer: { id: string; name: string; avatar?: string; color?: string },
+    config?: Partial<RarisimoConfig>,
+  ): {
+    code: string;
+    hostId: string;
+    phase: RarisimoPhase;
+    players: Map<string, InternalPlayer>;
+  } {
+    const room = this.createRoom(hostPlayer.name);
+    if (config) {
+      room.config = sanitizeConfigPatch(room.config, config);
+    }
+    const now = Date.now();
+    const hostId = String(hostPlayer.id || randomUUID()).trim() || randomUUID();
+    room.hostId = hostId;
+    room.players.set(hostId, {
+      id: hostId,
+      name: sanitizeName(hostPlayer.name),
+      avatar: sanitizeAvatar(hostPlayer.avatar || RARISIMO_AVATARS[0]),
+      score: 0,
+      connected: false, // Will flip to true upon WS JOIN_ROOM
+      isHost: true,
+      joinedAt: now,
+      lastSeenAt: now,
+      hasSubmitted: false,
+      rarityHits: createEmptyRarityHits(),
+      validCount: 0,
+      invalidCount: 0,
+      bestTier: null,
+      bestPoints: 0,
+      ws: null,
+    });
+    return {
+      code: room.roomCode,
+      hostId: room.hostId,
+      phase: room.phase,
+      players: room.players,
+    };
+  }
+
+  public getRoomSummary(code: string): {
+    roomCode: string;
+    playerCount: number;
+    maxPlayers: number;
+    phase: RarisimoPhase;
+    exists: boolean;
+  } | null {
+    const room = this.rooms.get(code.toUpperCase());
+    if (!room) return null;
+    return {
+      roomCode: room.roomCode,
+      playerCount: room.players.size,
+      maxPlayers: RARISIMO_MAX_PLAYERS,
+      phase: room.phase,
+      exists: true,
+    };
+  }
+
+  public getMissingAnswerReports(code: string): RarisimoMissingAnswerReport[] {
+    const room = this.rooms.get(code.toUpperCase());
+    return room ? [...room.missingAnswerReports] : [];
+  }
+
+  public createRoom(hostName?: string, preferredCode?: string): InternalRoom {
+    let code = preferredCode?.toUpperCase().trim() || '';
+    if (!code || this.rooms.has(code)) {
+      code = roomRegistry.generateCode();
+    }
+    const existing = this.rooms.get(code);
+    if (existing) return existing;
+
+    const now = Date.now();
+    const room: InternalRoom = {
+      roomCode: code,
+      matchId: randomUUID(),
+      createdAt: now,
+      phase: 'LOBBY',
+      config: { ...RARISIMO_DEFAULT_CONFIG, categories: [...RARISIMO_DEFAULT_CONFIG.categories] },
+      players: new Map(),
+      hostId: '',
+      round: 0,
+      phaseStartedAt: now,
+      phaseEndsAt: 0,
+      currentQuestion: null,
+      submissions: new Map(),
+      pendingClarifications: new Map(),
+      pendingFeedback: new Map(),
+      reportConfirmations: new Map(),
+      missingAnswerReports: [],
+      usedConfigKeys: new Set(),
+      lastTemplateId: null,
+      lastCategory: null,
+      lastReveal: null,
+      finalLeaderboard: null,
+      roundResolved: false,
+      phaseTimer: null,
+      cleanupTimer: null,
+      hostTransferTimer: null,
+      processedRequests: new Set(),
+    };
+
+    this.rooms.set(code, room);
+    roomRegistry.register(code, RARISIMO_GAME_TYPE, RARISIMO_GAME_TYPE);
+    this.scheduleEmptyCleanup(room);
+    return room;
+  }
+
+  public hasRoom(code: string): boolean {
+    return this.rooms.has(code.toUpperCase());
+  }
+
+  public getAllRoomCodes(): string[] {
+    return Array.from(this.rooms.keys());
+  }
+
+  public destroy(): void {
+    for (const room of this.rooms.values()) {
+      this.clearRoomTimers(room);
+      for (const p of room.players.values()) {
+        try {
+          p.ws?.close();
+        } catch {
+          // ignore
+        }
+      }
+      roomRegistry.unregister(room.roomCode);
+    }
+    this.rooms.clear();
+    this.socketMeta.clear();
+  }
+
+  private clearRoomTimers(room: InternalRoom): void {
+    if (room.phaseTimer) {
+      clearTimeout(room.phaseTimer);
+      room.phaseTimer = null;
+    }
+    if (room.cleanupTimer) {
+      clearTimeout(room.cleanupTimer);
+      room.cleanupTimer = null;
+    }
+    if (room.hostTransferTimer) {
+      clearTimeout(room.hostTransferTimer);
+      room.hostTransferTimer = null;
+    }
+  }
+
+  private scheduleEmptyCleanup(room: InternalRoom): void {
+    if (room.cleanupTimer) clearTimeout(room.cleanupTimer);
+    room.cleanupTimer = setTimeout(() => {
+      const anyConnected = Array.from(room.players.values()).some((p) => p.connected);
+      if (!anyConnected) {
+        this.clearRoomTimers(room);
+        this.rooms.delete(room.roomCode);
+        roomRegistry.unregister(room.roomCode);
+      }
+    }, EMPTY_ROOM_TTL_MS);
+    room.cleanupTimer.unref?.();
+  }
+
+  private setNotice(room: InternalRoom, text: string, tone: 'info' | 'warn' | 'error' = 'info'): void {
+    room.notice = { id: randomUUID(), text, tone };
+  }
+
+  private send(ws: WebSocket | null, msg: RarisimoServerMessage): void {
+    if (!ws || ws.readyState !== 1) return;
+    try {
+      ws.send(JSON.stringify(msg));
+    } catch {
+      // ignore send errors on closing sockets
+    }
+  }
+
+  private sendError(ws: WebSocket, code: string, message: string, requestId?: string): void {
+    this.send(ws, { type: 'ERROR', code, message, requestId });
+  }
+
+  private buildPublicStateForPlayer(room: InternalRoom, playerId: string): RarisimoRoomState {
+    const submittedIds = Array.from(room.submissions.keys());
+    const players: RarisimoPlayer[] = Array.from(room.players.values())
+      .sort((a, b) => a.joinedAt - b.joinedAt)
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        avatar: p.avatar,
+        score: p.score,
+        connected: p.connected,
+        isHost: p.id === room.hostId,
+        joinedAt: p.joinedAt,
+        hasSubmitted: room.submissions.has(p.id),
+        rarityHits: { ...p.rarityHits },
+        validCount: p.validCount,
+        invalidCount: p.invalidCount,
+        bestTier: p.bestTier,
+        bestPoints: p.bestPoints,
+      }));
+
+    const sub = room.submissions.get(playerId);
+    const ownSubmission: RarisimoOwnSubmission | null = sub
+      ? {
+          rawText: sub.rawText,
+          acceptedLabel: sub.answer.label,
+          autoCorrected: sub.autoCorrected,
+          correctedFrom: sub.correctedFrom,
+          submittedAt: sub.submittedAt,
+          locked: true,
+        }
+      : null;
+
+    const pendingFeedback = room.pendingFeedback.get(playerId) ?? null;
+    const reportConfirmation = room.reportConfirmations.get(playerId) ?? null;
+
+    const availablePool = generateValidatedPool(room.config.categories, room.config.familyFriendlyOnly);
+
+    return {
+      roomCode: room.roomCode,
+      phase: room.phase,
+      config: { ...room.config, categories: [...room.config.categories] },
+      players,
+      hostId: room.hostId,
+      round: room.round,
+      totalRounds: room.config.totalRounds,
+      phaseStartedAt: room.phaseStartedAt,
+      phaseEndsAt: room.phaseEndsAt,
+      serverNow: Date.now(),
+      // STRICT SECURITY: NEVER send question.answers before ROUND_REVEAL
+      currentQuestion: room.currentQuestion ? toPublicQuestion(room.currentQuestion) : null,
+      ownSubmission,
+      pendingFeedback,
+      reportConfirmation,
+      lastReveal: room.phase === 'ROUND_REVEAL' ? room.lastReveal : null,
+      finalLeaderboard: room.phase === 'FINAL_RESULTS' ? room.finalLeaderboard : null,
+      submittedPlayerIds: submittedIds,
+      availableQuestionCount: availablePool.length,
+      catalogStats: getRarisimoCatalogStats(),
+      notice: room.notice,
+      matchId: room.matchId,
+    };
+  }
+
+  private broadcastState(room: InternalRoom): void {
+    for (const p of room.players.values()) {
+      if (p.ws && p.connected) {
+        this.send(p.ws, {
+          type: 'ROOM_STATE',
+          state: this.buildPublicStateForPlayer(room, p.id),
+        });
+      }
+    }
+  }
+
+  private handleConnection(ws: WebSocket): void {
+    ws.on('message', (raw) => {
+      let msg: RarisimoClientMessage;
+      try {
+        msg = JSON.parse(String(raw)) as RarisimoClientMessage;
+      } catch {
+        this.sendError(ws, 'BAD_JSON', 'Mensaje inválido.');
+        return;
+      }
+      this.handleMessage(ws, msg);
+    });
+
+    ws.on('close', () => this.handleClose(ws));
+    ws.on('error', () => {
+      // handled on close
+    });
+  }
+
+  private recordRequestId(room: InternalRoom, reqId?: string): boolean {
+    if (!reqId) return false;
+    if (room.processedRequests.has(reqId)) return true;
+    room.processedRequests.add(reqId);
+    if (room.processedRequests.size > MAX_PROCESSED_REQUESTS) {
+      const first = room.processedRequests.values().next().value;
+      if (first) room.processedRequests.delete(first);
+    }
+    return false;
+  }
+
+  private handleMessage(ws: WebSocket, msg: RarisimoClientMessage): void {
+    if (msg.type === 'PING') {
+      this.send(ws, { type: 'PONG', serverNow: Date.now() });
+      return;
+    }
+
+    if (msg.type === 'JOIN_ROOM') {
+      this.handleJoinRoom(ws, msg);
+      return;
+    }
+
+    const meta = this.socketMeta.get(ws);
+    if (!meta) {
+      this.sendError(ws, 'NOT_IN_ROOM', 'No estás conectado a ninguna sala.');
+      return;
+    }
+
+    const room = this.rooms.get(meta.roomCode);
+    if (!room) {
+      this.sendError(ws, 'ROOM_NOT_FOUND', 'La sala ya no existe.');
+      return;
+    }
+
+    const player = room.players.get(meta.playerId);
+    if (!player) {
+      this.sendError(ws, 'PLAYER_NOT_FOUND', 'Jugador no encontrado en la sala.');
+      return;
+    }
+    player.lastSeenAt = Date.now();
+
+    if (msg.requestId && this.recordRequestId(room, msg.requestId)) {
+      this.broadcastState(room);
+      return;
+    }
+
+    switch (msg.type) {
+      case 'UPDATE_CONFIG':
+        this.handleUpdateConfig(room, player, ws, msg.config, msg.requestId);
+        break;
+      case 'START_GAME':
+        this.handleStartGame(room, player, ws, msg.requestId);
+        break;
+      case 'SUBMIT_ANSWER':
+        this.handleSubmitAnswer(room, player, ws, msg.text, msg.requestId);
+        break;
+      case 'CONFIRM_CLARIFICATION':
+        this.handleConfirmClarification(room, player, ws, msg.answerId, msg.requestId);
+        break;
+      case 'CANCEL_CLARIFICATION':
+        this.handleCancelClarification(room, player);
+        break;
+      case 'REPORT_MISSING_ANSWER':
+        this.handleReportMissingAnswer(room, player, msg.text, msg.note);
+        break;
+      case 'SKIP_REVEAL':
+        if (player.id === room.hostId && room.phase === 'ROUND_REVEAL') {
+          this.advanceAfterReveal(room);
+        }
+        break;
+      case 'NEXT_ROUND':
+        if (player.id === room.hostId && room.phase === 'ROUND_REVEAL') {
+          this.advanceAfterReveal(room);
+        }
+        break;
+      case 'PLAY_AGAIN':
+        if (player.id === room.hostId) {
+          this.handlePlayAgain(room, ws, msg.requestId);
+        }
+        break;
+      case 'RETURN_TO_LOBBY':
+        if (player.id === room.hostId) {
+          this.handleReturnToLobby(room);
+        }
+        break;
+      case 'LEAVE_ROOM':
+        this.handleLeaveRoom(ws, room, player);
+        break;
+    }
+  }
+
+  private handleJoinRoom(
+    ws: WebSocket,
+    msg: Extract<RarisimoClientMessage, { type: 'JOIN_ROOM' }>,
+  ): void {
+    const code = String(msg.roomCode || '').trim().toUpperCase();
+    if (!code) {
+      this.sendError(ws, 'INVALID_CODE', 'Código de sala inválido.', msg.requestId);
+      return;
+    }
+
+    let room = this.rooms.get(code);
+    if (!room) {
+      // Allow re-creating if roomCode exists in registry or first host joins directly
+      room = this.createRoom(msg.name, code);
+    }
+
+    if (room.cleanupTimer) {
+      clearTimeout(room.cleanupTimer);
+      room.cleanupTimer = null;
+    }
+
+    const playerId = String(msg.playerId || randomUUID()).trim() || randomUUID();
+    const existing = room.players.get(playerId);
+
+    if (existing) {
+      // Reconnection — preserve all scores, stats, submissions, and host status!
+      existing.ws = ws;
+      existing.connected = true;
+      existing.lastSeenAt = Date.now();
+      if (msg.name) existing.name = sanitizeName(msg.name);
+      if (msg.avatar) existing.avatar = sanitizeAvatar(msg.avatar);
+      this.socketMeta.set(ws, { roomCode: room.roomCode, playerId: existing.id });
+
+      if (existing.id === room.hostId && room.hostTransferTimer) {
+        clearTimeout(room.hostTransferTimer);
+        room.hostTransferTimer = null;
+      }
+
+      this.setNotice(room, `${existing.name} se ha reconectado.`, 'info');
+      this.broadcastState(room);
+      return;
+    }
+
+    if (room.players.size >= RARISIMO_MAX_PLAYERS) {
+      this.sendError(
+        ws,
+        'ROOM_FULL',
+        `La sala está llena (máximo ${RARISIMO_MAX_PLAYERS} jugadores).`,
+        msg.requestId,
+      );
+      return;
+    }
+
+    const now = Date.now();
+    const newPlayer: InternalPlayer = {
+      id: playerId,
+      name: sanitizeName(msg.name),
+      avatar: sanitizeAvatar(msg.avatar),
+      score: 0,
+      connected: true,
+      isHost: room.players.size === 0 || !room.hostId,
+      joinedAt: now,
+      lastSeenAt: now,
+      hasSubmitted: false,
+      rarityHits: createEmptyRarityHits(),
+      validCount: 0,
+      invalidCount: 0,
+      bestTier: null,
+      bestPoints: 0,
+      ws,
+    };
+
+    room.players.set(playerId, newPlayer);
+    if (!room.hostId) {
+      room.hostId = playerId;
+    }
+    this.socketMeta.set(ws, { roomCode: room.roomCode, playerId });
+
+    this.setNotice(room, `${newPlayer.name} se unió a la sala.`, 'info');
+    this.broadcastState(room);
+  }
+
+  private handleUpdateConfig(
+    room: InternalRoom,
+    player: InternalPlayer,
+    ws: WebSocket,
+    patch: Partial<RarisimoConfig>,
+    requestId?: string,
+  ): void {
+    if (player.id !== room.hostId) {
+      this.sendError(ws, 'NOT_HOST', 'Solo el anfitrión puede cambiar la configuración.', requestId);
+      return;
+    }
+    if (room.phase !== 'LOBBY') {
+      this.sendError(ws, 'WRONG_PHASE', 'Solo puedes editar ajustes en la sala de espera.', requestId);
+      return;
+    }
+    room.config = sanitizeConfigPatch(room.config, patch);
+    this.broadcastState(room);
+  }
+
+  private handleStartGame(
+    room: InternalRoom,
+    player: InternalPlayer,
+    ws: WebSocket,
+    requestId?: string,
+  ): void {
+    if (player.id !== room.hostId) {
+      this.sendError(ws, 'NOT_HOST', 'Solo el anfitrión puede iniciar la partida.', requestId);
+      return;
+    }
+    if (room.phase !== 'LOBBY') return;
+
+    const connectedCount = Array.from(room.players.values()).filter((p) => p.connected).length;
+    if (connectedCount < RARISIMO_MIN_PLAYERS) {
+      this.sendError(
+        ws,
+        'NOT_ENOUGH_PLAYERS',
+        `Se necesitan al menos ${RARISIMO_MIN_PLAYERS} jugadores para empezar.`,
+        requestId,
+      );
+      return;
+    }
+
+    const pool = generateValidatedPool(room.config.categories, room.config.familyFriendlyOnly);
+    if (pool.length < 1) {
+      this.sendError(
+        ws,
+        'NO_QUESTIONS',
+        'No hay preguntas validadas disponibles para esa combinación de filtros.',
+        requestId,
+      );
+      return;
+    }
+
+    // Clamp rounds to available validated question pool
+    if (room.config.totalRounds > pool.length) {
+      room.config.totalRounds = pool.length;
+    }
+
+    this.resetMatchScores(room);
+    this.startNextRound(room);
+  }
+
+  private resetMatchScores(room: InternalRoom): void {
+    room.matchId = randomUUID();
+    room.round = 0;
+    room.usedConfigKeys.clear();
+    room.lastTemplateId = null;
+    room.lastCategory = null;
+    room.lastReveal = null;
+    room.finalLeaderboard = null;
+    room.submissions.clear();
+    room.pendingClarifications.clear();
+    room.pendingFeedback.clear();
+    room.reportConfirmations.clear();
+    room.roundResolved = false;
+
+    for (const p of room.players.values()) {
+      p.score = 0;
+      p.hasSubmitted = false;
+      p.rarityHits = createEmptyRarityHits();
+      p.validCount = 0;
+      p.invalidCount = 0;
+      p.bestTier = null;
+      p.bestPoints = 0;
+    }
+  }
+
+  private startNextRound(room: InternalRoom): void {
+    if (room.phaseTimer) {
+      clearTimeout(room.phaseTimer);
+      room.phaseTimer = null;
+    }
+
+    const nextQuestion = pickNextRarisimoQuestion({
+      categories: room.config.categories,
+      familyFriendlyOnly: room.config.familyFriendlyOnly,
+      usedConfigKeys: room.usedConfigKeys,
+      lastTemplateId: room.lastTemplateId,
+      lastCategory: room.lastCategory,
+    });
+
+    if (!nextQuestion) {
+      this.enterFinalResults(room);
+      return;
+    }
+
+    room.round += 1;
+    room.currentQuestion = nextQuestion;
+    room.usedConfigKeys.add(nextQuestion.configKey);
+    room.lastTemplateId = nextQuestion.templateId;
+    room.lastCategory = nextQuestion.category;
+    room.submissions.clear();
+    room.pendingClarifications.clear();
+    room.pendingFeedback.clear();
+    room.reportConfirmations.clear();
+    room.lastReveal = null;
+    room.roundResolved = false;
+
+    for (const p of room.players.values()) {
+      p.hasSubmitted = false;
+    }
+
+    const now = Date.now();
+    room.phase = 'COUNTDOWN';
+    room.phaseStartedAt = now;
+    room.phaseEndsAt = now + RARISIMO_COUNTDOWN_SECONDS * 1000;
+    room.notice = undefined;
+    this.broadcastState(room);
+
+    room.phaseTimer = setTimeout(() => {
+      this.enterQuestionActive(room);
+    }, RARISIMO_COUNTDOWN_SECONDS * 1000);
+    room.phaseTimer.unref?.();
+  }
+
+  private enterQuestionActive(room: InternalRoom): void {
+    if (room.phase !== 'COUNTDOWN' || !room.currentQuestion) return;
+    if (room.phaseTimer) {
+      clearTimeout(room.phaseTimer);
+      room.phaseTimer = null;
+    }
+
+    const now = Date.now();
+    room.phase = 'QUESTION_ACTIVE';
+    room.phaseStartedAt = now;
+    room.phaseEndsAt = now + room.config.timerSeconds * 1000;
+    this.broadcastState(room);
+
+    room.phaseTimer = setTimeout(() => {
+      this.resolveRound(room);
+    }, room.config.timerSeconds * 1000);
+    room.phaseTimer.unref?.();
+  }
+
+  private handleSubmitAnswer(
+    room: InternalRoom,
+    player: InternalPlayer,
+    ws: WebSocket,
+    text: string,
+    requestId?: string,
+  ): void {
+    if (room.phase !== 'QUESTION_ACTIVE' || !room.currentQuestion) {
+      this.sendError(ws, 'NOT_ACCEPTING', 'Ahora mismo no se aceptan respuestas.', requestId);
+      return;
+    }
+    if (room.submissions.has(player.id)) {
+      this.sendError(ws, 'ALREADY_SUBMITTED', 'Ya enviaste y bloqueaste tu respuesta.', requestId);
+      return;
+    }
+
+    const rawText = String(text || '').trim().slice(0, 80);
+    const now = Date.now();
+    const match = matchRarisimoAnswer(room.currentQuestion, rawText);
+
+    if (match.status === 'VALID' && match.answer) {
+      room.pendingClarifications.delete(player.id);
+      room.pendingFeedback.delete(player.id);
+      this.acceptSubmission(room, player, rawText, match.answer, match.autoCorrected, match.correctedFrom, now);
+      return;
+    }
+
+    if (match.status === 'NEEDS_CLARIFICATION' && match.candidates && match.candidates.length > 0) {
+      // Keep player's original submission timestamp!
+      const prevClar = room.pendingClarifications.get(player.id);
+      const originalSubmittedAt = prevClar?.originalSubmittedAt ?? now;
+      room.pendingClarifications.set(player.id, {
+        rawText,
+        originalSubmittedAt,
+        candidates: match.candidates,
+        reason: match.reason || 'Confirma qué respuesta querías decir:',
+      });
+      room.pendingFeedback.set(player.id, {
+        status: 'NEEDS_CLARIFICATION',
+        rawText,
+        reason: match.reason || 'Confirma qué respuesta querías decir:',
+        candidates: match.candidates,
+        originalSubmittedAt,
+      });
+      this.broadcastState(room);
+      return;
+    }
+
+    if (match.status === 'UNVERIFIED') {
+      room.pendingClarifications.delete(player.id);
+      room.pendingFeedback.set(player.id, {
+        status: 'UNVERIFIED',
+        rawText,
+        reason:
+          match.reason ||
+          `Aún no hemos podido verificar «${rawText}» en nuestro catálogo curado. Prueba otra respuesta o repórtala para revisión.`,
+        originalSubmittedAt: now,
+      });
+      this.broadcastState(room);
+      return;
+    }
+
+    player.invalidCount += 1;
+    room.pendingClarifications.delete(player.id);
+    room.pendingFeedback.set(player.id, {
+      status: 'INVALID',
+      rawText,
+      reason: match.reason || 'Esa respuesta no cumple la pregunta. ¡Inténtalo de nuevo!',
+      originalSubmittedAt: now,
+    });
+    this.broadcastState(room);
+  }
+
+  private handleConfirmClarification(
+    room: InternalRoom,
+    player: InternalPlayer,
+    ws: WebSocket,
+    answerId: string,
+    requestId?: string,
+  ): void {
+    if (room.phase !== 'QUESTION_ACTIVE' || !room.currentQuestion) {
+      this.sendError(ws, 'NOT_ACCEPTING', 'El tiempo de respuesta terminó.', requestId);
+      return;
+    }
+    if (room.submissions.has(player.id)) return;
+
+    const pending = room.pendingClarifications.get(player.id);
+    if (!pending) {
+      this.sendError(ws, 'NO_PENDING', 'No hay ninguna aclaración pendiente.', requestId);
+      return;
+    }
+
+    const allowed = pending.candidates.some((c) => c.answerId === answerId);
+    const answer = allowed
+      ? room.currentQuestion.answers.find((a) => a.id === answerId)
+      : undefined;
+
+    if (!answer) {
+      this.sendError(ws, 'INVALID_CANDIDATE', 'Opción de confirmación inválida.', requestId);
+      return;
+    }
+
+    room.pendingClarifications.delete(player.id);
+    room.pendingFeedback.delete(player.id);
+
+    // Preserve the original submission timestamp!
+    this.acceptSubmission(
+      room,
+      player,
+      pending.rawText,
+      answer,
+      true,
+      pending.rawText,
+      pending.originalSubmittedAt,
+    );
+  }
+
+  private handleCancelClarification(room: InternalRoom, player: InternalPlayer): void {
+    room.pendingClarifications.delete(player.id);
+    room.pendingFeedback.delete(player.id);
+    this.broadcastState(room);
+  }
+
+  private handleReportMissingAnswer(
+    room: InternalRoom,
+    player: InternalPlayer,
+    text: string,
+    note?: string,
+  ): void {
+    const cleaned = String(text || '').trim().slice(0, 80);
+    if (!cleaned || !room.currentQuestion) return;
+
+    const report: RarisimoMissingAnswerReport = {
+      id: randomUUID(),
+      playerId: player.id,
+      playerName: player.name,
+      round: room.round,
+      questionId: room.currentQuestion.id,
+      questionPrompt: room.currentQuestion.prompt,
+      rawText: cleaned,
+      note: note ? String(note).trim().slice(0, 140) : undefined,
+      reportedAt: Date.now(),
+    };
+    room.missingAnswerReports.push(report);
+    if (room.missingAnswerReports.length > 200) {
+      room.missingAnswerReports.shift();
+    }
+
+    room.reportConfirmations.set(player.id, {
+      text: `Reporte guardado: «${cleaned}» se revisará sin alterar esta partida.`,
+      at: Date.now(),
+    });
+    this.broadcastState(room);
+  }
+
+  private acceptSubmission(
+    room: InternalRoom,
+    player: InternalPlayer,
+    rawText: string,
+    answer: RarisimoAnswerOption,
+    autoCorrected: boolean,
+    correctedFrom: string | undefined,
+    submittedAt: number,
+  ): void {
+    room.submissions.set(player.id, {
+      playerId: player.id,
+      rawText,
+      answer,
+      autoCorrected,
+      correctedFrom,
+      submittedAt,
+    });
+    player.hasSubmitted = true;
+
+    const connectedPlayers = Array.from(room.players.values()).filter((p) => p.connected);
+    const allSubmitted = connectedPlayers.length > 0 && connectedPlayers.every((p) => room.submissions.has(p.id));
+
+    if (allSubmitted) {
+      this.resolveRound(room);
+    } else {
+      this.broadcastState(room);
+    }
+  }
+
+  private computeRanks(players: InternalPlayer[]): Map<string, number> {
+    const sorted = [...players].sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (b.bestPoints !== a.bestPoints) return b.bestPoints - a.bestPoints;
+      if (b.validCount !== a.validCount) return b.validCount - a.validCount;
+      return a.name.localeCompare(b.name, 'es');
+    });
+    const map = new Map<string, number>();
+    let currentRank = 1;
+    sorted.forEach((p, idx) => {
+      if (idx > 0 && p.score < sorted[idx - 1].score) {
+        currentRank = idx + 1;
+      }
+      map.set(p.id, currentRank);
+    });
+    return map;
+  }
+
+  private buildLeaderboard(
+    room: InternalRoom,
+    roundPointsByPlayer: Map<string, number>,
+    previousRanks?: Map<string, number>,
+    previousScores?: Map<string, number>,
+    previousLeaderIds?: Set<string>,
+  ): RarisimoLeaderboardRow[] {
+    const rows: RarisimoLeaderboardRow[] = Array.from(room.players.values()).map((p) => {
+      const prevScore = previousScores?.get(p.id) ?? p.score;
+      return {
+        rank: 0,
+        previousRank: previousRanks?.get(p.id) ?? 1,
+        rankDelta: 0,
+        playerId: p.id,
+        playerName: p.name,
+        playerAvatar: p.avatar,
+        score: p.score,
+        previousScore: prevScore,
+        roundPoints: roundPointsByPlayer.get(p.id) ?? 0,
+        connected: p.connected,
+        rarityHits: { ...p.rarityHits },
+        validCount: p.validCount,
+        bestTier: p.bestTier,
+        bestPoints: p.bestPoints,
+        isLeader: false,
+        isNewLeader: false,
+        overtookCount: 0,
+      };
+    });
+
+    rows.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (b.bestPoints !== a.bestPoints) return b.bestPoints - a.bestPoints;
+      if (b.validCount !== a.validCount) return b.validCount - a.validCount;
+      return a.playerName.localeCompare(b.playerName, 'es');
+    });
+
+    let currentRank = 1;
+    rows.forEach((row, idx) => {
+      if (idx > 0 && row.score < rows[idx - 1].score) {
+        currentRank = idx + 1;
+      }
+      row.rank = currentRank;
+      const prevRank = previousRanks?.get(row.playerId) ?? currentRank;
+      row.previousRank = prevRank;
+      row.rankDelta = prevRank - currentRank;
+      row.isLeader = currentRank === 1 && row.score > 0;
+      row.isNewLeader =
+        row.isLeader &&
+        !!previousLeaderIds &&
+        previousLeaderIds.size > 0 &&
+        !previousLeaderIds.has(row.playerId);
+    });
+
+    // Count how many opponents each player genuinely overtook (higher prevRank -> strictly lower new rank)
+    if (previousRanks && previousScores) {
+      for (const row of rows) {
+        let overtook = 0;
+        const myPrevRank = previousRanks.get(row.playerId) ?? row.rank;
+        const myPrevScore = previousScores.get(row.playerId) ?? row.score;
+        for (const other of rows) {
+          if (other.playerId === row.playerId) continue;
+          const otherPrevRank = previousRanks.get(other.playerId) ?? other.rank;
+          const otherPrevScore = previousScores.get(other.playerId) ?? other.score;
+          if (myPrevScore < otherPrevScore && row.score > other.score) {
+            overtook += 1;
+          } else if (myPrevRank > otherPrevRank && row.rank < other.rank) {
+            overtook += 1;
+          }
+        }
+        row.overtookCount = overtook;
+      }
+    }
+
+    return rows;
+  }
+
+  private resolveRound(room: InternalRoom): void {
+    if (room.roundResolved || !room.currentQuestion) return;
+    room.roundResolved = true;
+
+    if (room.phaseTimer) {
+      clearTimeout(room.phaseTimer);
+      room.phaseTimer = null;
+    }
+
+    const question = room.currentQuestion;
+    const allPlayers = Array.from(room.players.values());
+
+    // Capture standings BEFORE applying round points so the track can animate movement & overtakes
+    const previousRanks = this.computeRanks(allPlayers);
+    const previousScores = new Map<string, number>();
+    const previousLeaderIds = new Set<string>();
+    const prevTopScore = allPlayers.reduce((m, p) => Math.max(m, p.score), 0);
+    for (const p of allPlayers) {
+      previousScores.set(p.id, p.score);
+      if (prevTopScore > 0 && p.score === prevTopScore) {
+        previousLeaderIds.add(p.id);
+      }
+    }
+    const previousLeaderId =
+      previousLeaderIds.size > 0 ? Array.from(previousLeaderIds)[0] : null;
+
+    // Count how many players gave each canonical answer (for informational reveal badge ONLY).
+    // IMPORTANT: Identical valid answers are allowed and BOTH earn their FULL rarity score!
+    const canonicalCounts = new Map<string, number>();
+    for (const sub of room.submissions.values()) {
+      canonicalCounts.set(sub.answer.id, (canonicalCounts.get(sub.answer.id) ?? 0) + 1);
+    }
+
+    const roundPointsByPlayer = new Map<string, number>();
+    const entries: RarisimoRevealEntry[] = [];
+
+    for (const p of allPlayers) {
+      const sub = room.submissions.get(p.id);
+      if (sub) {
+        const pts = sub.answer.points; // FULL rarity points — NEVER cancelled by duplicates!
+        p.score += pts;
+        p.validCount += 1;
+        p.rarityHits[sub.answer.tier] = (p.rarityHits[sub.answer.tier] ?? 0) + 1;
+        if (tierRank(sub.answer.tier) > tierRank(p.bestTier)) {
+          p.bestTier = sub.answer.tier;
+          p.bestPoints = pts;
+        }
+        roundPointsByPlayer.set(p.id, pts);
+
+        entries.push({
+          playerId: p.id,
+          playerName: p.name,
+          playerAvatar: p.avatar,
+          rawText: sub.rawText,
+          acceptedLabel: sub.answer.label,
+          autoCorrected: sub.autoCorrected,
+          correctedFrom: sub.correctedFrom,
+          status: 'VALID',
+          tier: sub.answer.tier,
+          points: pts,
+          newTotalScore: p.score,
+          submittedAt: sub.submittedAt,
+          sameAnswerCount: canonicalCounts.get(sub.answer.id) ?? 1,
+        });
+      } else {
+        roundPointsByPlayer.set(p.id, 0);
+        entries.push({
+          playerId: p.id,
+          playerName: p.name,
+          playerAvatar: p.avatar,
+          rawText: '',
+          acceptedLabel: null,
+          autoCorrected: false,
+          status: 'MISSING',
+          tier: null,
+          points: 0,
+          newTotalScore: p.score,
+          submittedAt: null,
+          sameAnswerCount: 0,
+        });
+      }
+    }
+
+    // Order reveal from common -> rarest for maximum dramatic buildup!
+    entries.sort((a, b) => {
+      if (a.points !== b.points) return a.points - b.points;
+      return (a.submittedAt ?? Infinity) - (b.submittedAt ?? Infinity);
+    });
+
+    const rarisimoOpt = question.answers.find((a) => a.tier === 'RARISIMO') ?? question.answers[question.answers.length - 1];
+    const extraordinarySamples = question.answers
+      .filter((a) => a.tier === 'EXTRAORDINARIA')
+      .slice(0, 3)
+      .map((a) => ({ label: a.label, points: a.points }));
+    const commonSamples = question.answers
+      .filter((a) => a.tier === 'EVIDENTE' || a.tier === 'CONOCIDA')
+      .slice(0, 3)
+      .map((a) => ({ label: a.label, points: a.points }));
+
+    const leaderboard = this.buildLeaderboard(
+      room,
+      roundPointsByPlayer,
+      previousRanks,
+      previousScores,
+      previousLeaderIds,
+    );
+    const newLeaderRow = leaderboard.find((r) => r.rank === 1 && r.score > 0);
+    const newLeaderId = newLeaderRow?.playerId ?? null;
+    const leaderChanged =
+      !!newLeaderId &&
+      previousLeaderIds.size > 0 &&
+      !previousLeaderIds.has(newLeaderId);
+
+    room.lastReveal = {
+      round: room.round,
+      question: toPublicQuestion(question),
+      entries,
+      rarisimoAnswer: {
+        label: rarisimoOpt.label,
+        points: rarisimoOpt.points,
+        note: rarisimoOpt.note,
+      },
+      extraordinarySamples,
+      commonSamples,
+      totalValidAnswersInCatalog: question.answers.length,
+      editorialNote: question.editorialNote,
+      sourceSummary: question.sourceSummary,
+      leaderboard,
+      isSoloMode: allPlayers.length === 1,
+      previousLeaderId,
+      newLeaderId,
+      leaderChanged,
+    };
+
+    const now = Date.now();
+    room.phase = 'ROUND_REVEAL';
+    room.phaseStartedAt = now;
+    room.phaseEndsAt = now + REVEAL_BASE_MS;
+    room.pendingFeedback.clear();
+    room.pendingClarifications.clear();
+    this.broadcastState(room);
+
+    room.phaseTimer = setTimeout(() => {
+      this.advanceAfterReveal(room);
+    }, REVEAL_BASE_MS);
+    room.phaseTimer.unref?.();
+  }
+
+  private advanceAfterReveal(room: InternalRoom): void {
+    if (room.phase !== 'ROUND_REVEAL') return;
+    if (room.phaseTimer) {
+      clearTimeout(room.phaseTimer);
+      room.phaseTimer = null;
+    }
+
+    if (room.round >= room.config.totalRounds) {
+      this.enterFinalResults(room);
+    } else {
+      this.startNextRound(room);
+    }
+  }
+
+  private enterFinalResults(room: InternalRoom): void {
+    if (room.phaseTimer) {
+      clearTimeout(room.phaseTimer);
+      room.phaseTimer = null;
+    }
+    const now = Date.now();
+    room.phase = 'FINAL_RESULTS';
+    room.phaseStartedAt = now;
+    room.phaseEndsAt = 0;
+    room.finalLeaderboard = this.buildLeaderboard(room, new Map());
+    this.broadcastState(room);
+  }
+
+  private handlePlayAgain(room: InternalRoom, ws: WebSocket, requestId?: string): void {
+    const connectedCount = Array.from(room.players.values()).filter((p) => p.connected).length;
+    if (connectedCount < RARISIMO_MIN_PLAYERS) {
+      this.sendError(
+        ws,
+        'NOT_ENOUGH_PLAYERS',
+        `Se necesitan al menos ${RARISIMO_MIN_PLAYERS} jugadores para la revancha.`,
+        requestId,
+      );
+      return;
+    }
+    this.resetMatchScores(room);
+    this.startNextRound(room);
+  }
+
+  private handleReturnToLobby(room: InternalRoom): void {
+    if (room.phaseTimer) {
+      clearTimeout(room.phaseTimer);
+      room.phaseTimer = null;
+    }
+    this.resetMatchScores(room);
+    room.currentQuestion = null;
+    room.phase = 'LOBBY';
+    room.phaseStartedAt = Date.now();
+    room.phaseEndsAt = 0;
+    this.setNotice(room, 'De vuelta en la sala de espera.', 'info');
+    this.broadcastState(room);
+  }
+
+  private handleLeaveRoom(ws: WebSocket, room: InternalRoom, player: InternalPlayer): void {
+    this.socketMeta.delete(ws);
+    room.players.delete(player.id);
+    room.submissions.delete(player.id);
+    room.pendingClarifications.delete(player.id);
+    room.pendingFeedback.delete(player.id);
+
+    if (room.hostId === player.id) {
+      const nextHost = Array.from(room.players.values())
+        .sort((a, b) => a.joinedAt - b.joinedAt)
+        .find((p) => p.connected) ?? Array.from(room.players.values())[0];
+      room.hostId = nextHost ? nextHost.id : '';
+      if (nextHost) {
+        this.setNotice(room, `${nextHost.name} es ahora el anfitrión.`, 'info');
+      }
+    }
+
+    if (room.players.size === 0) {
+      this.scheduleEmptyCleanup(room);
+      return;
+    }
+
+    if (room.phase === 'QUESTION_ACTIVE') {
+      const connected = Array.from(room.players.values()).filter((p) => p.connected);
+      if (connected.length > 0 && connected.every((p) => room.submissions.has(p.id))) {
+        this.resolveRound(room);
+        return;
+      }
+    }
+
+    this.broadcastState(room);
+  }
+
+  private handleClose(ws: WebSocket): void {
+    const meta = this.socketMeta.get(ws);
+    if (!meta) return;
+    this.socketMeta.delete(ws);
+
+    const room = this.rooms.get(meta.roomCode);
+    if (!room) return;
+
+    const player = room.players.get(meta.playerId);
+    if (!player || player.ws !== ws) return;
+
+    // Never randomly remove players — preserve their identity & score for reconnect!
+    player.ws = null;
+    player.connected = false;
+    player.lastSeenAt = Date.now();
+
+    const anyConnected = Array.from(room.players.values()).some((p) => p.connected);
+    if (!anyConnected) {
+      this.scheduleEmptyCleanup(room);
+      return;
+    }
+
+    if (player.id === room.hostId) {
+      if (room.hostTransferTimer) clearTimeout(room.hostTransferTimer);
+      room.hostTransferTimer = setTimeout(() => {
+        const currentHost = room.players.get(room.hostId);
+        if (currentHost && !currentHost.connected) {
+          const replacement = Array.from(room.players.values())
+            .sort((a, b) => a.joinedAt - b.joinedAt)
+            .find((p) => p.connected);
+          if (replacement) {
+            room.hostId = replacement.id;
+            this.setNotice(room, `${replacement.name} asumió el control como anfitrión.`, 'info');
+            this.broadcastState(room);
+          }
+        }
+      }, HOST_DISCONNECT_GRACE_MS);
+      room.hostTransferTimer.unref?.();
+    }
+
+    this.broadcastState(room);
+  }
+}

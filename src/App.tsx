@@ -21,6 +21,7 @@ import { LaCriptaGame } from './components/la-cripta/LaCriptaGame';
 import { UnoSobraGame } from './components/uno-sobra/UnoSobraGame';
 import { AdivinaComoPuedasGame } from './components/adivina-como-puedas/AdivinaComoPuedasGame';
 import { Top5ImposibleGame } from './components/top5-imposible/Top5ImposibleGame';
+import { RarisimoGame } from './components/rarisimo/RarisimoGame';
 import { Player, GameConfig, LPRPlayer, LaPeorRespuestaConfig } from './types';
 import { sessionRecovery } from './services/sessionRecovery';
 import { BackendConnectingModal } from './components/common/BackendConnectingModal';
@@ -62,6 +63,7 @@ type AppView =
   | 'EL_PRECIO_JUSTO'
   | 'ADIVINA_COMO_PUEDAS'
   | 'TOP_5_IMPOSIBLE'
+  | 'RARISIMO'
   | 'BOMBA_LOCAL_SETUP'
   | 'BOMBA_LOCAL_GAME'
   | 'LPR_LOCAL_SETUP'
@@ -118,6 +120,9 @@ export default function App() {
       if ((activeSession.gameType as string) === 'top-5-imposible') {
         return 'TOP_5_IMPOSIBLE';
       }
+      if ((activeSession.gameType as string) === 'rarisimo') {
+        return 'RARISIMO';
+      }
     }
 
     if (typeof window !== 'undefined') {
@@ -141,6 +146,7 @@ export default function App() {
       if (game === 'el-precio-justo') return 'EL_PRECIO_JUSTO';
       if (game === 'adivina-como-puedas') return 'ADIVINA_COMO_PUEDAS';
       if (game === 'top-5-imposible') return 'TOP_5_IMPOSIBLE';
+      if (game === 'rarisimo') return 'RARISIMO';
       if (room) {
         return 'PINTURILLO';
       }
@@ -193,6 +199,8 @@ export default function App() {
       setCurrentView('ADIVINA_COMO_PUEDAS');
     } else if (gameId === 'top-5-imposible') {
       setCurrentView('TOP_5_IMPOSIBLE');
+    } else if (gameId === 'rarisimo') {
+      setCurrentView('RARISIMO');
     }
   };
 
@@ -218,7 +226,8 @@ export default function App() {
       | 'uno-sobra'
       | 'el-precio-justo'
       | 'adivina-como-puedas'
-      | 'top-5-imposible',
+      | 'top-5-imposible'
+      | 'rarisimo',
     code: string
   ) => {
     setUrlRoomCode(code);
@@ -237,6 +246,7 @@ export default function App() {
     else if (game === 'el-precio-justo') setCurrentView('EL_PRECIO_JUSTO');
     else if (game === 'adivina-como-puedas') setCurrentView('ADIVINA_COMO_PUEDAS');
     else if (game === 'top-5-imposible') setCurrentView('TOP_5_IMPOSIBLE');
+    else if (game === 'rarisimo') setCurrentView('RARISIMO');
   };
 
   return (
@@ -369,6 +379,14 @@ export default function App() {
       {/* 16. TOP 5 IMPOSIBLE (POPULAR ANSWERS STRATEGY GAME) */}
       {currentView === 'TOP_5_IMPOSIBLE' && (
         <Top5ImposibleGame
+          onBackToMenu={handleBackToMenu}
+          initialRoomCode={urlRoomCode}
+        />
+      )}
+
+      {/* 17. RARÍSIMO (PROCEDURAL RARE-ANSWER MULTIPLAYER GAME) */}
+      {currentView === 'RARISIMO' && (
+        <RarisimoGame
           onBackToMenu={handleBackToMenu}
           initialRoomCode={urlRoomCode}
         />
