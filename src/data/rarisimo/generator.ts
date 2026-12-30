@@ -83,12 +83,24 @@ import {
 import { CREATIVE_QUESTIONS_8A, type CreativeRarisimoPromptSpec } from './datasetsExpansion8A';
 import { CREATIVE_QUESTIONS_8B } from './datasetsExpansion8B';
 import { CREATIVE_QUESTIONS_8C } from './datasetsExpansion8C';
+import { CREATIVE_QUESTIONS_9A } from './datasetsExpansion9A';
+import { CREATIVE_QUESTIONS_9B } from './datasetsExpansion9B';
+import { CREATIVE_QUESTIONS_9C } from './datasetsExpansion9C';
+import { CREATIVE_QUESTIONS_9D } from './datasetsExpansion9D';
 import { getCanonicalLetter, normalizeRarisimoText, stripLeadingArticle } from './matcher';
+
+const ALL_CREATIVE_9: CreativeRarisimoPromptSpec[] = [
+  ...CREATIVE_QUESTIONS_9A,
+  ...CREATIVE_QUESTIONS_9B,
+  ...CREATIVE_QUESTIONS_9C,
+  ...CREATIVE_QUESTIONS_9D,
+];
 
 const ALL_CREATIVE_8: CreativeRarisimoPromptSpec[] = [
   ...CREATIVE_QUESTIONS_8A,
   ...CREATIVE_QUESTIONS_8B,
   ...CREATIVE_QUESTIONS_8C,
+  ...ALL_CREATIVE_9,
 ];
 
 const ALL_CHEMICAL_ELEMENTS = [...SCIENCE_ELEMENTS, ...EXTRA_CHEMICAL_ELEMENTS];
@@ -163,22 +175,30 @@ function buildCalibratedAnswers(rawItems: RawCandidate[], salt: string): Rarisim
     return null;
   }
 
-  // Assign tiers editorially, guaranteeing EXACTLY 1 RARISIMO (100 m).
-  // Rarity balance (7.0): make the single 100 m jewel uncommon yet genuinely attainable
-  // by picking the most recognizable familiarity-5 entry rather than obscure 6s.
-  let rarisimoIdx = sorted.length - 1;
+  // Assign editorial gameplay tiers using RARISIMO_TIERS (10 / 25 / 45 / 65 / 85 / 100 m).
+  // Rarity balance (9.0): allow 1 to 3 genuinely rare yet discoverable 100 m answers
+  // depending on pool richness, prioritizing familiarity-5 entries over obscure 6s.
+  const targetRareCount =
+    sorted.length >= 45 ? 3 : sorted.length >= 12 ? 2 : 1;
+
   const fam5Indices = sorted
     .map((item, idx) => (item.baseFamiliarity === 5 ? idx : -1))
     .filter((idx) => idx >= 0);
-  if (fam5Indices.length > 0 && sorted[rarisimoIdx].baseFamiliarity >= 5) {
-    rarisimoIdx = fam5Indices[0];
+
+  const rarisimoIndexSet = new Set<number>();
+  if (fam5Indices.length > 0 && sorted[sorted.length - 1].baseFamiliarity >= 5) {
+    for (let i = 0; i < Math.min(targetRareCount, fam5Indices.length); i++) {
+      rarisimoIndexSet.add(fam5Indices[i]);
+    }
+  } else {
+    rarisimoIndexSet.add(sorted.length - 1);
   }
 
   const options: RarisimoAnswerOption[] = sorted.map((item, idx) => {
-    const isTheOneRarisimo = idx === rarisimoIdx;
+    const isRarisimo = rarisimoIndexSet.has(idx);
     let tier: RarisimoTierId;
 
-    if (isTheOneRarisimo) {
+    if (isRarisimo) {
       tier = 'RARISIMO';
     } else {
       const mapped = FAMILIARITY_TO_TIER[item.baseFamiliarity];
@@ -199,34 +219,34 @@ function buildCalibratedAnswers(rawItems: RawCandidate[], salt: string): Rarisim
     };
   });
 
-  // Ensure at least one EXTRAORDINARIA (80 pts) if pool has >= 9 items and none exists
+  // Ensure at least one EXTRAORDINARIA (85 m) if pool has >= 9 items and none exists
   const hasExtra = options.some((o) => o.tier === 'EXTRAORDINARIA');
   if (!hasExtra && options.length >= 9) {
     for (let i = options.length - 1; i >= 0; i--) {
       if (options[i].tier === 'INUSUAL' || options[i].tier === 'CURIOSA') {
         options[i].tier = 'EXTRAORDINARIA';
-        options[i].points = 80;
+        options[i].points = RARISIMO_TIERS.EXTRAORDINARIA.points;
         break;
       }
     }
   }
 
-  // Keep EXTRAORDINARIA (80 m) generous enough to be rewarding (~28% of pool, min 1, max 6)
-  const maxExtra = Math.max(1, Math.min(6, Math.floor(options.length * 0.28)));
+  // Keep EXTRAORDINARIA (85 m) rewarding without crowding the top tier (~25% of pool, min 1, max 6)
+  const maxExtra = Math.max(1, Math.min(6, Math.floor(options.length * 0.26)));
   let extraCount = options.filter((o) => o.tier === 'EXTRAORDINARIA').length;
   for (let i = 0; i < options.length && extraCount > maxExtra; i++) {
     if (options[i].tier === 'EXTRAORDINARIA') {
       options[i].tier = 'INUSUAL';
-      options[i].points = 55;
+      options[i].points = RARISIMO_TIERS.INUSUAL.points;
       extraCount--;
     }
   }
 
-  // Ensure at least one EVIDENTE/CONOCIDA exists
+  // Ensure at least one EVIDENTE (10 m) / CONOCIDA (25 m) exists
   const hasCommon = options.some((o) => o.tier === 'EVIDENTE' || o.tier === 'CONOCIDA');
   if (!hasCommon) {
     options[0].tier = 'CONOCIDA';
-    options[0].points = 20;
+    options[0].points = RARISIMO_TIERS.CONOCIDA.points;
   }
 
   // Ensure aliases don't collide across different canonical answers in the same question
@@ -249,7 +269,14 @@ function buildCalibratedAnswers(rawItems: RawCandidate[], salt: string): Rarisim
 function deriveSemanticGroup(templateId: string, configKey: string): string {
   const [, sub = 'all'] = configKey.split(':');
   if (templateId === 'geo_spain_provinces') return 'spain_provinces';
-  if (templateId.startsWith('sci_element')) return `elements:${sub}`;
+  if (templateId.startsWith('sci_element')) return `periodic_table:${sub}`;
+  if (
+    templateId === 'geo_islands' ||
+    (templateId === 'geo_country_feature' && sub.includes('island')) ||
+    configKey === 'c8_geo_archipelagos'
+  ) {
+    return 'geo_islands_archipelagos';
+  }
   if (templateId === 'ani_continent' || (templateId === 'ani_trait' && sub.includes('africa'))) {
     return sub.includes('africa') ? 'animals_africa' : `animals:${sub}`;
   }
@@ -268,7 +295,7 @@ function deriveSemanticGroup(templateId: string, configKey: string): string {
   if (templateId.startsWith('cats_')) return 'cats';
   if (templateId.startsWith('gems_')) return 'gems';
   if (templateId.startsWith('dances_')) return 'dances';
-  if (templateId.startsWith('inventions_')) return 'inventions';
+  if (templateId.startsWith('inventions_') || templateId === 'tec_kind') return 'inventions';
   if (templateId.startsWith('flowers_')) return 'flowers';
   if (templateId.startsWith('trees_')) return 'trees';
   if (templateId.startsWith('desserts_')) return 'desserts';
@@ -284,6 +311,80 @@ function deriveSemanticGroup(templateId: string, configKey: string): string {
   return `${templateId}:${sub}`;
 }
 
+export function deriveTopicFamily(
+  templateId: string,
+  configKey: string,
+  category: RarisimoCategoryId,
+  prompt: string,
+): string {
+  const p = prompt.toLowerCase();
+  if (templateId.startsWith('sci_element') || /tabla peri[oó]dica|elemento qu[ií]mico/.test(p)) {
+    return 'periodic-table';
+  }
+  if (
+    templateId === 'geo_islands' ||
+    (templateId === 'geo_country_feature' && configKey.includes('island')) ||
+    /\bisla|\barchipi[eé]lago|\binsular/.test(p)
+  ) {
+    return 'islands';
+  }
+  if (templateId.startsWith('inventions_') || /invento|invenci[oó]n/.test(p)) {
+    return 'inventions';
+  }
+  if (templateId.includes('letter') || /empiece por|empieza por|letra [A-ZÑ]/.test(p)) {
+    return `by-letter:${category}`;
+  }
+  if (templateId.startsWith('geo_spain_provinces')) return 'spain-geography';
+  if (templateId.startsWith('geo_country') || templateId === 'geo_any_country' || templateId === 'geo_landlocked_countries') {
+    return 'countries';
+  }
+  if (templateId.startsWith('geo_capital') || templateId.startsWith('geo_city') || templateId.includes('canal_cities') || templateId.includes('metro')) {
+    return 'cities-capitals';
+  }
+  if (templateId.startsWith('geo_river') || templateId.startsWith('geo_water') || /lago|cascada|estrecho|oc[eé]ano|mar\b/.test(p)) {
+    return 'rivers-waters';
+  }
+  if (templateId.startsWith('geo_landform') || /volc[aá]n|monta[nñ]a|desierto|pen[ií]nsula|ca[nñ][oó]n|meseta/.test(p)) {
+    return 'landforms';
+  }
+  if (templateId.includes('space') || templateId.includes('constellation') || /planeta|estrella|galaxia|nebulosa|espacial/.test(p)) {
+    return 'space-astronomy';
+  }
+  if (templateId.includes('ani_trait') || templateId.includes('ani_class') || templateId.includes('ani_continent') || templateId === 'ani_any') {
+    return 'animals-general';
+  }
+  if (templateId.startsWith('dogs_') || templateId.startsWith('cats_') || templateId.startsWith('insects_') || templateId.startsWith('dinosaurs_')) {
+    return 'animals-specialized';
+  }
+  if (templateId.startsWith('flowers_') || templateId.startsWith('trees_') || templateId.includes('plants')) {
+    return 'flora-plants';
+  }
+  if (templateId.startsWith('cin_') || templateId.startsWith('cine_')) return 'movies';
+  if (templateId.startsWith('tv_') || /serie de televisi/.test(p)) return 'tv-series';
+  if (templateId.includes('instrument') || templateId.includes('percussion') || templateId.includes('wind') || templateId.includes('string')) {
+    return 'music-instruments';
+  }
+  if (category === 'musica') return 'music-general';
+  if (category === 'videojuegos') return 'videogames';
+  if (category === 'mitologia') return 'mythology-folklore';
+  if (category === 'literatura') return 'literature-books';
+  if (category === 'arte') return 'art-architecture';
+  if (category === 'historia') return 'history-heritage';
+  if (category === 'deportes') return 'sports-games';
+  if (category === 'comida') return 'food-culinary';
+  if (category === 'tecnologia') {
+    if (/veh[ií]culo|tren|avi[oó]n|embarcaci[oó]n|nave|aeronave/.test(p)) return 'transport-vehicles';
+    return 'technology-digital';
+  }
+  if (templateId.includes('object') || templateId.startsWith('gen_')) return 'everyday-objects';
+  if (category === 'cultura') {
+    if (/lengua|idioma|alfabeto|saludo|palabra|signo de puntuaci/.test(p)) return 'languages-writing';
+    if (/fiesta|celebraci|festiv|tradici/.test(p)) return 'traditions-celebrations';
+    return 'culture-general';
+  }
+  return `cat:${category}`;
+}
+
 function makeQuestion(params: {
   templateId: string;
   configKey: string;
@@ -296,12 +397,14 @@ function makeQuestion(params: {
   isCompleteUniverse?: boolean;
   coverageNote?: string;
   semanticGroup?: string;
+  topicFamily?: string;
 }): RarisimoQuestionRecord | null {
   const answers = buildCalibratedAnswers(params.rawItems, params.configKey);
   if (!answers) return null;
 
   const isComplete = Boolean(params.isCompleteUniverse);
   const allFamilyFriendly = params.rawItems.every((i) => i.familyFriendly);
+  const rareCount = answers.filter((a) => a.tier === 'RARISIMO').length;
   const record: RarisimoQuestionRecord = {
     id: `rq_${params.configKey.replace(/[^a-zA-Z0-9_-]/g, '_')}`,
     configKey: params.configKey,
@@ -314,8 +417,8 @@ function makeQuestion(params: {
     sourceSummary: params.sourceSummary,
     editorialNote:
       params.editorialNote ??
-      'Las rarezas son puntuaciones editoriales fijas asignadas antes de la partida (no porcentajes medidos en vivo).',
-    rareAnswerCount: answers.filter((a) => a.points === 100).length,
+      'Las rarezas son niveles de juego editoriales asignados antes de la partida (no porcentajes medidos en vivo).',
+    rareAnswerCount: rareCount,
     isCompleteUniverse: isComplete,
     coverageNote:
       params.coverageNote ??
@@ -323,6 +426,9 @@ function makeQuestion(params: {
         ? `Universo completo (${answers.length} respuestas válidas).`
         : `Amplio abanico de respuestas válidas verificables.`),
     semanticGroup: params.semanticGroup ?? deriveSemanticGroup(params.templateId, params.configKey),
+    topicFamily:
+      params.topicFamily ??
+      deriveTopicFamily(params.templateId, params.configKey, params.category, params.prompt),
   };
 
   return validateGeneratedQuestion(record) ? record : null;
@@ -333,9 +439,9 @@ export function validateGeneratedQuestion(q: RarisimoQuestionRecord): boolean {
   if (!q.prompt || q.prompt.trim().length < 10) return false;
   if (q.answers.length < MIN_ANSWERS_PER_QUESTION) return false;
 
-  // Strictly 1 canonical 100-pt RARÍSIMO answer by default
+  // Allow 1 to 3 canonical 100-pt RARÍSIMO answers depending on pool richness
   const rarisimoAnswers = q.answers.filter((a) => a.tier === 'RARISIMO' && a.points === 100);
-  if (rarisimoAnswers.length !== 1) return false;
+  if (rarisimoAnswers.length < 1 || rarisimoAnswers.length > 3) return false;
 
   // Confirm points always match tier definition
   for (const a of q.answers) {
@@ -350,16 +456,18 @@ export function validateGeneratedQuestion(q: RarisimoQuestionRecord): boolean {
     canonSet.add(key);
   }
 
-  // Confirm credible spread: at least 3 distinct rarity tiers including 100 pts and <= 35 pts
+  // Confirm credible spread: at least 3 distinct rarity tiers including 100 pts and <= 45 pts
   const tiers = new Set(q.answers.map((a) => a.tier));
   if (tiers.size < 3) return false;
-  const hasLow = q.answers.some((a) => a.points <= 35);
+  const hasLow = q.answers.some((a) => a.points <= 45);
   if (!hasLow) return false;
 
-  // Ensure prompt doesn't leak the 100-pt answer verbatim
-  const rareNorm = normalizeRarisimoText(rarisimoAnswers[0].label);
+  // Ensure prompt doesn't leak any 100-pt answer verbatim
   const promptNorm = normalizeRarisimoText(q.prompt);
-  if (rareNorm.length >= 4 && promptNorm.includes(rareNorm)) return false;
+  for (const rare of rarisimoAnswers) {
+    const rareNorm = normalizeRarisimoText(rare.label);
+    if (rareNorm.length >= 4 && promptNorm.includes(rareNorm)) return false;
+  }
 
   return true;
 }
@@ -692,7 +800,7 @@ export const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
         ['espana', 'Nombra un pintor célebre de España', 'Arte español', (p) => p.country === 'espana'],
         ['francia', 'Nombra un pintor célebre de Francia', 'Arte francés', (p) => p.country === 'francia'],
         ['italia', 'Nombra un pintor célebre de Italia', 'Arte italiano', (p) => p.country === 'italia'],
-        ['all', 'Nombra un pintor famoso de la historia del arte', 'Historia de la pintura', () => true],
+        ['all', 'Nombra un pintor o pintora de la historia del arte', 'Historia de la pintura', () => true],
       ];
       return specs
         .map(([key, prompt, hint, fn]) =>
@@ -715,9 +823,9 @@ export const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
     description: 'Batallas históricas por época',
     generate: () => {
       const specs: [string, string, string, (b: (typeof HISTORICAL_BATTLES)[number]) => boolean][] = [
-        ['all', 'Nombra una batalla histórica famosa', 'Historia militar mundial', () => true],
-        ['antiguedad', 'Nombra una batalla famosa de la Antigüedad', 'Antes del siglo V d. C.', (b) => b.era === 'antiguedad'],
-        ['contemporanea', 'Nombra una batalla famosa de los siglos XIX o XX', 'Edad Contemporánea', (b) => b.era === 'contemporanea'],
+        ['all', 'Nombra una batalla histórica real', 'Historia militar mundial', () => true],
+        ['antiguedad', 'Nombra una batalla de la Antigüedad', 'Antes del siglo V d. C.', (b) => b.era === 'antiguedad'],
+        ['contemporanea', 'Nombra una batalla de los siglos XIX o XX', 'Edad Contemporánea', (b) => b.era === 'contemporanea'],
       ];
       return specs
         .map(([key, prompt, hint, fn]) =>
@@ -901,10 +1009,10 @@ export const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
         ['anim_90s', 'Nombra una película de animación de los años 90', 'Animación · 1990–1999', (m) => m.format === 'pelicula' && m.genre === 'animacion' && m.decade === '1990s'],
         ['anim_00s', 'Nombra una película de animación de los años 2000', 'Animación · 2000–2009', (m) => m.format === 'pelicula' && m.genre === 'animacion' && m.decade === '2000s'],
         ['anim_10s', 'Nombra una película de animación de los años 2010', 'Animación · 2010–2019', (m) => m.format === 'pelicula' && m.genre === 'animacion' && m.decade === '2010s'],
-        ['anim_all', 'Nombra una película de animación famosa o de culto', 'Cine de animación', (m) => m.format === 'pelicula' && m.genre === 'animacion'],
+        ['anim_all', 'Nombra una película de animación', 'Cine de animación', (m) => m.format === 'pelicula' && m.genre === 'animacion'],
         ['scifi_all', 'Nombra una película de ciencia ficción', 'Cine · ciencia ficción', (m) => m.format === 'pelicula' && m.genre === 'ciencia-ficcion'],
         ['series_comedy', 'Nombra una serie de comedia televisiva', 'Serie de comedia', (m) => m.format === 'serie' && m.genre === 'comedia'],
-        ['series_all', 'Nombra una serie de televisión conocida o de culto', 'Series de TV', (m) => m.format === 'serie'],
+        ['series_all', 'Nombra una serie de televisión', 'Series de TV', (m) => m.format === 'serie'],
         ['series_2000s', 'Nombra una serie estrenada en los años 2000', 'Series · 2000–2009', (m) => m.format === 'serie' && m.decade === '2000s'],
         ['scifi_90s_00s', 'Nombra una película de ciencia ficción anterior a 2010', 'Ciencia ficción · 1980–2009', (m) => m.format === 'pelicula' && m.genre === 'ciencia-ficcion' && m.decade !== '2010s'],
         ['family_series', 'Nombra una serie animada o de comedia', 'Serie animada o comedia', (m) => m.format === 'serie' && (m.genre === 'animacion' || m.genre === 'comedia')],
@@ -991,7 +1099,7 @@ export const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
     generate: () => {
       const specs: [string, string, string, (g: (typeof MUSIC_GENRES)[number]) => boolean][] = [
         ['america', 'Nombra un género musical nacido en América', 'Origen: América', (g) => g.region === 'america'],
-        ['global', 'Nombra un género musical popular del mundo', 'Cualquier origen', () => true],
+        ['global', 'Nombra un género musical', 'Cualquier origen', () => true],
       ];
       return specs
         .map(([key, prompt, hint, fn]) =>
@@ -1182,7 +1290,7 @@ export const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
       const specs: [string, string, string, (s: (typeof SPACE_OBJECTS)[number]) => boolean][] = [
         ['planetas', 'Nombra un planeta o planeta enano del Sistema Solar', 'Planetas y planetas enanos', (s) => s.kind === 'planeta' || s.kind === 'planeta-enano'],
         ['lunas', 'Nombra un satélite natural (luna) del Sistema Solar', 'Lunas planetarias', (s) => s.kind === 'luna'],
-        ['estrellas', 'Nombra una estrella conocida del universo', 'Estrella real', (s) => s.kind === 'estrella'],
+        ['estrellas', 'Nombra una estrella real del universo', 'Estrella real', (s) => s.kind === 'estrella'],
         ['celestes_all', 'Nombra un cuerpo celeste natural (planeta, luna o estrella)', 'Astronomía · Sistema Solar o estrellas', () => true],
       ];
       return specs
@@ -1310,13 +1418,13 @@ export const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
     description: 'Frutas, verduras y platos del mundo',
     generate: () => {
       const specs: [string, string, string, (f: (typeof FOODS)[number]) => boolean][] = [
-        ['fruta', 'Nombra una fruta', 'Cualquier fruta comestible', (f) => f.kind === 'fruta'],
+        ['fruta', 'Nombra una fruta comestible que crezca en un árbol, arbusto o planta', 'Cualquier fruta comestible', (f) => f.kind === 'fruta'],
         ['fruta_america', 'Nombra una fruta originaria de América', 'Origen: América', (f) => f.kind === 'fruta' && f.origin === 'america'],
         ['fruta_asia', 'Nombra una fruta originaria de Asia', 'Origen: Asia', (f) => f.kind === 'fruta' && f.origin === 'asia'],
         ['verdura', 'Nombra una verdura u hortaliza', 'Verdura o tubérculo', (f) => f.kind === 'verdura'],
-        ['plato_europa', 'Nombra un plato típico de Europa', 'Gastronomía europea', (f) => f.kind === 'plato' && f.origin === 'europa'],
-        ['plato_america', 'Nombra un plato típico de América', 'Gastronomía americana', (f) => f.kind === 'plato' && f.origin === 'america'],
-        ['plato_asia', 'Nombra un plato típico de Asia', 'Gastronomía asiática', (f) => f.kind === 'plato' && f.origin === 'asia'],
+        ['plato_europa', 'Nombra un plato tradicional de Europa', 'Gastronomía europea', (f) => f.kind === 'plato' && f.origin === 'europa'],
+        ['plato_america', 'Nombra un plato tradicional de América', 'Gastronomía americana', (f) => f.kind === 'plato' && f.origin === 'america'],
+        ['plato_asia', 'Nombra un plato tradicional de Asia', 'Gastronomía asiática', (f) => f.kind === 'plato' && f.origin === 'asia'],
         ['plato_salado', 'Nombra un plato salado internacional', 'Plato típico del mundo', (f) => f.kind === 'plato' && f.flavor === 'salado'],
       ];
       return specs
@@ -1388,10 +1496,10 @@ export const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
     description: 'Monumentos y maravillas arquitectónicas por continente',
     generate: () => {
       const specs: [string, string, string, (l: (typeof LANDMARKS)[number]) => boolean][] = [
-        ['europa', 'Nombra un monumento famoso de Europa', 'Patrimonio europeo', (l) => l.continent === 'europa'],
+        ['europa', 'Nombra un monumento histórico de Europa', 'Patrimonio europeo', (l) => l.continent === 'europa'],
         ['america', 'Nombra un monumento o lugar emblemático de América', 'Patrimonio americano', (l) => l.continent === 'america'],
-        ['asia', 'Nombra un monumento famoso de Asia', 'Patrimonio asiático', (l) => l.continent === 'asia'],
-        ['all', 'Nombra un monumento icónico del mundo', 'Arquitectura y patrimonio', () => true],
+        ['asia', 'Nombra un monumento histórico de Asia', 'Patrimonio asiático', (l) => l.continent === 'asia'],
+        ['all', 'Nombra un monumento histórico del mundo', 'Arquitectura y patrimonio', () => true],
       ];
       return specs
         .map(([key, prompt, hint, fn]) =>
@@ -1441,7 +1549,7 @@ export const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
     generate: () => {
       const specs: [string, string, string, (o: (typeof EVERYDAY_OBJECTS)[number]) => boolean][] = [
         ['cocina', 'Nombra un objeto que suele haber en una cocina', 'Habitación: cocina', (o) => o.room === 'cocina'],
-        ['oficina', 'Nombra un objeto habitual de oficina o escritorio', 'Habitación: oficina / estudio', (o) => o.room === 'oficina'],
+        ['oficina', 'Nombra un objeto de oficina o escritorio', 'Habitación: oficina / estudio', (o) => o.room === 'oficina'],
         ['metal', 'Nombra un objeto cotidiano hecho principalmente de metal', 'Material: metal', (o) => o.material === 'metal'],
         ['vidrio', 'Nombra un objeto cotidiano hecho de vidrio o cristal', 'Material: vidrio', (o) => o.material === 'vidrio'],
         ['circular', 'Nombra un objeto cotidiano que sea redondo o circular', 'Forma circular', (o) => !!o.circular],
@@ -1543,8 +1651,8 @@ export const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
     description: 'Montañas, volcanes y cordilleras famosas',
     generate: () => {
       const specs: [string, string, string, (l: (typeof GEO_LANDFORMS)[number]) => boolean][] = [
-        ['montana', 'Nombra una montaña o pico famoso del mundo', 'Relieve montañoso', (l) => l.kind === 'montana' || l.kind === 'volcan'],
-        ['volcan', 'Nombra un volcán conocido', 'Volcán real', (l) => l.kind === 'volcan'],
+        ['montana', 'Nombra una montaña o pico real del mundo', 'Relieve montañoso', (l) => l.kind === 'montana' || l.kind === 'volcan'],
+        ['volcan', 'Nombra un volcán real del planeta', 'Volcán real', (l) => l.kind === 'volcan'],
         ['cordillera', 'Nombra una cordillera del mundo', 'Sistema montañoso', (l) => l.kind === 'cordillera'],
         ['europa', 'Nombra una montaña, volcán o cordillera de Europa', 'Relieve europeo', (l) => l.continent === 'europa'],
       ];
@@ -1594,7 +1702,7 @@ export const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
     generate: () => {
       const specs: [string, string, string, (i: (typeof GEO_ISLANDS)[number]) => boolean][] = [
         ['europa', 'Nombra una isla de Europa', 'Geografía insular europea', (i) => i.region === 'europa'],
-        ['all', 'Nombra una isla famosa del mundo', 'Isla o archipiélago', () => true],
+        ['all', 'Nombra una isla real del planeta', 'Isla o archipiélago', () => true],
       ];
       return specs
         .map(([key, prompt, hint, fn]) =>
@@ -1642,7 +1750,7 @@ export const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
     description: 'Libros y novelas famosas por origen o género',
     generate: () => {
       const specs: [string, string, string, (w: (typeof LITERATURE_WORKS)[number]) => boolean][] = [
-        ['all', 'Nombra un libro o novela famosa', 'Obra literaria real', () => true],
+        ['all', 'Nombra un libro o novela publicada', 'Obra literaria real', () => true],
         ['hispano', 'Nombra un libro escrito originalmente en español', 'Literatura hispana', (w) => w.origin === 'hispano'],
         ['clasico', 'Nombra un clásico de la literatura universal', 'Obra clásica', (w) => w.genre === 'clasico'],
         ['fantasia_scifi', 'Nombra un libro de fantasía o ciencia ficción', 'Fantasía o Sci-Fi', (w) => w.genre === 'fantasia' || w.genre === 'scifi'],
@@ -1668,7 +1776,7 @@ export const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
     description: 'Escritores y escritoras célebres',
     generate: () => {
       const specs: [string, string, string, (a: (typeof LITERATURE_AUTHORS)[number]) => boolean][] = [
-        ['all', 'Nombra un escritor o escritora famosa', 'Autor/a de literatura', () => true],
+        ['all', 'Nombra un escritor o escritora publicada', 'Autor/a de literatura', () => true],
         ['hispano', 'Nombra un escritor o escritora en lengua española', 'Autores hispanos', (a) => a.region === 'hispano'],
         ['anglo', 'Nombra un escritor o escritora en lengua inglesa', 'Autores anglófonos', (a) => a.region === 'anglo'],
       ];
@@ -1693,10 +1801,10 @@ export const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
     description: 'Pinturas y esculturas icónicas',
     generate: () => {
       const specs: [string, string, string, (w: (typeof ART_WORKS)[number]) => boolean][] = [
-        ['pintura', 'Nombra una pintura o cuadro famoso', 'Obra pictórica', (w) => w.medium === 'pintura'],
+        ['pintura', 'Nombra una pintura o cuadro de la historia del arte', 'Obra pictórica', (w) => w.medium === 'pintura'],
         ['escultura', 'Nombra una escultura célebre', 'Obra escultórica', (w) => w.medium === 'escultura'],
-        ['espana', 'Nombra una obra de arte española famosa', 'Arte español', (w) => w.region === 'espana'],
-        ['all', 'Nombra una pintura o escultura icónica del mundo', 'Bellas artes', () => true],
+        ['espana', 'Nombra una obra de arte española', 'Arte español', (w) => w.region === 'espana'],
+        ['all', 'Nombra una pintura o escultura de la historia del arte', 'Bellas artes', () => true],
       ];
       return specs
         .map(([key, prompt, hint, fn]) =>
@@ -1899,7 +2007,7 @@ export const QUESTION_TEMPLATES: QuestionTemplateSpec[] = [
         templateId: 'desserts_all',
         configKey: 'desserts_all:all',
         category: 'comida',
-        prompt: 'Nombra un postre o dulce típico',
+        prompt: 'Nombra un postre o dulce de cualquier cocina',
         constraintHint: 'Repostería tradicional o internacional',
         rawItems: DESSERTS_AND_SWEETS,
         sourceSummary: 'Repostería y dulces internacionales',
@@ -2674,11 +2782,48 @@ export function toPublicQuestion(q: RarisimoQuestionRecord): RarisimoPublicQuest
   };
 }
 
+const OVERREPRESENTED_FAMILIES = new Map<string, number>([
+  ['periodic-table', 0.4],
+  ['islands', 0.45],
+  ['inventions', 0.55],
+  ['by-letter:ciencia', 0.35],
+  ['by-letter:geografia', 0.45],
+  ['by-letter:animales-naturaleza', 0.5],
+]);
+
+const GENERIC_BROAD_KEYS = new Set<string>([
+  'ani_any:all',
+  'geo_any_country:all',
+  'vg_any:all',
+  'sci_element_group:all',
+  'prof_all:all',
+  'tools_all:all',
+  'foo_kind:fruta',
+]);
+
+function pickWeighted<T>(items: T[], getWeight: (item: T) => number, rand: () => number): T {
+  let total = 0;
+  const weights = items.map((item) => {
+    const w = Math.max(0.0001, getWeight(item));
+    total += w;
+    return w;
+  });
+  let r = rand() * total;
+  for (let i = 0; i < items.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return items[i];
+  }
+  return items[items.length - 1];
+}
+
 /**
- * Picks the next question while:
- * 1. Never repeating an exact `configKey` in the same match
- * 2. Strongly avoiding semantically equivalent questions (`semanticGroup`) in the same match
- * 3. Avoiding consecutive/recent repeats of the same `templateId` or `category`
+ * Diversity-balanced, randomized question selector (RARÍSIMO 9.0):
+ * 1. Never repeats an exact `configKey` in the same match
+ * 2. Avoids semantically equivalent questions (`semanticGroup`) in the same match
+ * 3. Softly avoids recent cross-match questions (room + server bounded history)
+ * 4. Balances categories via inverse-recency + match-count weighting (NOT proportional to pool size!)
+ * 5. Enforces soft topic-family & template cooldowns, especially for periodic-table / islands / inventions / letter prompts
+ * 6. Mildly dampens overly generic broad prompts in favor of specific factual constraints
  */
 export function pickNextRarisimoQuestion(params: {
   categories: RarisimoCategoryId[];
@@ -2687,8 +2832,11 @@ export function pickNextRarisimoQuestion(params: {
   usedSemanticGroups?: Set<string>;
   lastTemplateId?: string | null;
   lastCategory?: RarisimoCategoryId | null;
+  lastTopicFamily?: string | null;
   recentTemplateIds?: string[];
   recentCategories?: RarisimoCategoryId[];
+  recentTopicFamilies?: string[];
+  categoryMatchCounts?: Record<string, number>;
   crossMatchRecentConfigKeys?: Set<string>;
   crossMatchRecentSemanticGroups?: Set<string>;
   rng?: () => number;
@@ -2699,18 +2847,22 @@ export function pickNextRarisimoQuestion(params: {
   const unused = pool.filter((q) => !params.usedConfigKeys.has(q.configKey));
   if (unused.length === 0) return null;
 
+  const rand = params.rng ?? Math.random;
   const usedSem = params.usedSemanticGroups;
   const recentTpls = new Set<string>(params.recentTemplateIds ?? []);
   if (params.lastTemplateId) recentTpls.add(params.lastTemplateId);
   const recentCats = new Set<RarisimoCategoryId>(params.recentCategories ?? []);
   if (params.lastCategory) recentCats.add(params.lastCategory);
+  const recentTopics = new Set<string>(params.recentTopicFamilies ?? []);
+  if (params.lastTopicFamily) recentTopics.add(params.lastTopicFamily);
 
+  // Hard match-level semantic duplicate prevention (fallback only if exhausted)
   const semFree = usedSem
     ? unused.filter((q) => !q.semanticGroup || !usedSem.has(q.semanticGroup))
     : unused;
   const matchLevelCandidates = semFree.length > 0 ? semFree : unused;
 
-  // Softly avoid questions shown in recent previous matches when enough fresh ones exist
+  // Bounded cross-match duplicate prevention (never permanently excludes)
   const crossKeys = params.crossMatchRecentConfigKeys;
   const crossSem = params.crossMatchRecentSemanticGroups;
   const crossFresh =
@@ -2729,25 +2881,76 @@ export function pickNextRarisimoQuestion(params: {
         : matchLevelCandidates;
   const baseCandidates = crossKeyOnlyFresh.length > 0 ? crossKeyOnlyFresh : matchLevelCandidates;
 
-  // Prefer fresh template AND fresh category (not seen in recent rounds)
-  let candidates = baseCandidates.filter(
-    (q) => !recentTpls.has(q.templateId) && !recentCats.has(q.category),
-  );
-  if (candidates.length === 0) {
-    candidates = baseCandidates.filter(
-      (q) => q.templateId !== params.lastTemplateId && q.category !== params.lastCategory,
-    );
-  }
-  if (candidates.length === 0) {
-    candidates = baseCandidates.filter((q) => q.templateId !== params.lastTemplateId);
-  }
-  if (candidates.length === 0) {
-    candidates = baseCandidates;
+  // Step A: Choose category via anti-dominance weighting (NOT proportional to raw pool size!)
+  const byCategory = new Map<RarisimoCategoryId, RarisimoQuestionRecord[]>();
+  for (const q of baseCandidates) {
+    const arr = byCategory.get(q.category);
+    if (arr) arr.push(q);
+    else byCategory.set(q.category, [q]);
   }
 
-  const rand = params.rng ?? Math.random;
-  const idx = Math.floor(rand() * candidates.length);
-  return candidates[idx] ?? candidates[0];
+  let eligibleCategories = Array.from(byCategory.keys()).filter((c) => !recentCats.has(c));
+  if (eligibleCategories.length === 0) {
+    eligibleCategories = Array.from(byCategory.keys()).filter((c) => c !== params.lastCategory);
+  }
+  if (eligibleCategories.length === 0) {
+    eligibleCategories = Array.from(byCategory.keys());
+  }
+
+  const catCounts = params.categoryMatchCounts ?? {};
+  const recentCatOrder = params.recentCategories ?? [];
+  const chosenCategory = pickWeighted(
+    eligibleCategories,
+    (cat) => {
+      const seenCount = catCounts[cat] ?? 0;
+      const sizeFactor = Math.pow((byCategory.get(cat)?.length ?? 1), 0.12);
+      const countPenalty = 1 / (1 + seenCount * 1.4);
+      const recencyIdx = recentCatOrder.lastIndexOf(cat);
+      const recencyPenalty =
+        recencyIdx >= 0
+          ? 0.25 + 0.1 * (recentCatOrder.length - 1 - recencyIdx)
+          : 1;
+      return sizeFactor * countPenalty * recencyPenalty;
+    },
+    rand,
+  );
+
+  const catPool = byCategory.get(chosenCategory) ?? baseCandidates;
+
+  // Step B: Inside chosen category, enforce topic-family & template cooldowns
+  let candidates = catPool.filter((q) => {
+    const topic = q.topicFamily ?? `cat:${q.category}`;
+    return !recentTpls.has(q.templateId) && !recentTopics.has(topic);
+  });
+  if (candidates.length === 0) {
+    candidates = catPool.filter((q) => {
+      const topic = q.topicFamily ?? `cat:${q.category}`;
+      return topic !== params.lastTopicFamily && q.templateId !== params.lastTemplateId;
+    });
+  }
+  if (candidates.length === 0) {
+    candidates = catPool.filter((q) => q.templateId !== params.lastTemplateId);
+  }
+  if (candidates.length === 0) {
+    candidates = catPool;
+  }
+
+  // Step C: Softly dampen overrepresented narrow families & generic broad prompts
+  const recentTopicOrder = params.recentTopicFamilies ?? [];
+  return pickWeighted(
+    candidates,
+    (q) => {
+      let w = 1;
+      const topic = q.topicFamily ?? `cat:${q.category}`;
+      const familyPenalty = OVERREPRESENTED_FAMILIES.get(topic);
+      if (familyPenalty !== undefined) w *= familyPenalty;
+      else if (topic.startsWith('by-letter:')) w *= 0.55;
+      if (GENERIC_BROAD_KEYS.has(q.configKey)) w *= 0.35;
+      if (recentTopicOrder.includes(topic)) w *= 0.35;
+      return w;
+    },
+    rand,
+  );
 }
 
 export function getRarisimoCatalogStats(): RarisimoCatalogStats {
@@ -2800,8 +3003,9 @@ export function getRarisimoCatalogStats(): RarisimoCatalogStats {
       plantasYArboles: PLANTS_AND_TREES.length,
       ...RARISIMO_EXPANSION_STATS,
       ...RARISIMO_EXPANSION_7_STATS,
-      preguntasCreativas8: ALL_CREATIVE_8.length,
+      preguntasCreativas8: ALL_CREATIVE_8.length - ALL_CREATIVE_9.length,
+      preguntasCreativas9: ALL_CREATIVE_9.length,
     },
-    standardOneRarisimoPerQuestion: all.every((q) => q.rareAnswerCount === 1),
+    standardOneRarisimoPerQuestion: all.every((q) => q.rareAnswerCount >= 1 && q.rareAnswerCount <= 3),
   };
 }

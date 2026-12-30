@@ -195,7 +195,7 @@ export const RARISIMO_TIERS: Record<RarisimoTierId, RarisimoTierMeta> = {
     id: 'EVIDENTE',
     label: 'EVIDENTE',
     points: 10,
-    description: 'Muy común y rápida de pensar',
+    description: 'Muy obvia y rápida de recordar',
     rank: 1,
     color: '#94a3b8',
     glow: 'rgba(148,163,184,0.35)',
@@ -204,8 +204,8 @@ export const RARISIMO_TIERS: Record<RarisimoTierId, RarisimoTierMeta> = {
   CONOCIDA: {
     id: 'CONOCIDA',
     label: 'CONOCIDA',
-    points: 20,
-    description: 'Respuesta popular y reconocible',
+    points: 25,
+    description: 'Frecuente y muy reconocible',
     rank: 2,
     color: '#38bdf8',
     glow: 'rgba(56,189,248,0.4)',
@@ -214,8 +214,8 @@ export const RARISIMO_TIERS: Record<RarisimoTierId, RarisimoTierMeta> = {
   CURIOSA: {
     id: 'CURIOSA',
     label: 'CURIOSA',
-    points: 35,
-    description: 'Un paso fuera de lo típico',
+    points: 45,
+    description: 'Moderadamente poco habitual',
     rank: 3,
     color: '#34d399',
     glow: 'rgba(52,211,153,0.42)',
@@ -224,8 +224,8 @@ export const RARISIMO_TIERS: Record<RarisimoTierId, RarisimoTierMeta> = {
   INUSUAL: {
     id: 'INUSUAL',
     label: 'INUSUAL',
-    points: 55,
-    description: 'Pocos la habrían recordado',
+    points: 65,
+    description: 'Rara pero accesible con buen ojo',
     rank: 4,
     color: '#a855f7',
     glow: 'rgba(168,85,247,0.5)',
@@ -234,8 +234,8 @@ export const RARISIMO_TIERS: Record<RarisimoTierId, RarisimoTierMeta> = {
   EXTRAORDINARIA: {
     id: 'EXTRAORDINARIA',
     label: 'EXTRAORDINARIA',
-    points: 80,
-    description: 'Hallazgo brillante y muy poco frecuente',
+    points: 85,
+    description: 'Muy poco frecuente y meritoria',
     rank: 5,
     color: '#f472b6',
     glow: 'rgba(244,114,182,0.55)',
@@ -245,7 +245,7 @@ export const RARISIMO_TIERS: Record<RarisimoTierId, RarisimoTierMeta> = {
     id: 'RARISIMO',
     label: 'RARÍSIMO',
     points: 100,
-    description: 'La joya única editorial de esta pregunta',
+    description: 'Ingeniosa, muy rara y alcanzable',
     rank: 6,
     color: '#fbbf24',
     glow: 'rgba(251,191,36,0.75)',
@@ -282,12 +282,14 @@ export interface RarisimoQuestionRecord {
   answers: RarisimoAnswerOption[];
   sourceSummary: string;
   editorialNote: string;
-  rareAnswerCount: number; // Always 1 by default under standard generator rules
+  rareAnswerCount: number; // 1..3 achievable 100 m answers depending on pool richness
   /** True when the answer universe is authoritatively complete (e.g., 50 Spanish provinces, 118 IUPAC elements) */
   isCompleteUniverse: boolean;
   coverageNote: string;
   /** Semantic equivalence bucket used to avoid repeating conceptually identical prompts in a match */
   semanticGroup?: string;
+  /** Narrower topic family used for anti-dominance weighting and cooldowns */
+  topicFamily?: string;
 }
 
 /** Public question view sent to clients BEFORE reveal — NEVER contains answer catalog! */
@@ -472,6 +474,8 @@ export interface RarisimoRevealPayload {
   question: RarisimoPublicQuestion;
   entries: RarisimoRevealEntry[];
   rarisimoAnswer: { label: string; points: number; note?: string };
+  rarisimoAnswers?: { label: string; points: number; note?: string }[];
+  rareAnswerCount?: number;
   extraordinarySamples: { label: string; points: number }[];
   commonSamples: { label: string; points: number }[];
   totalValidAnswersInCatalog: number;

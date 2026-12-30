@@ -40,13 +40,9 @@ interface RarisimoRevealViewProps {
   onSkipReveal: () => void;
 }
 
-const HOST_TIER_CHOICES: { id: RarisimoTierId; label: string }[] = [
-  { id: 'EVIDENTE', label: '10 m' },
-  { id: 'CONOCIDA', label: '20 m' },
-  { id: 'CURIOSA', label: '35 m' },
-  { id: 'INUSUAL', label: '55 m' },
-  { id: 'EXTRAORDINARIA', label: '80 m' },
-];
+const HOST_TIER_CHOICES: { id: RarisimoTierId; label: string }[] = (
+  ['EVIDENTE', 'CONOCIDA', 'CURIOSA', 'INUSUAL', 'EXTRAORDINARIA'] as RarisimoTierId[]
+).map((id) => ({ id, label: `${RARISIMO_TIERS[id].points} m` }));
 
 export const RarisimoRevealView: React.FC<RarisimoRevealViewProps> = ({
   state,

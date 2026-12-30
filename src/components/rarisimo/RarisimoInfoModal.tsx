@@ -75,7 +75,7 @@ export const RarisimoInfoModal: React.FC<RarisimoInfoModalProps> = ({ isOpen, on
               <ShieldCheck className="w-4 h-4" /> Niveles de rareza y metros
             </h3>
             <p className="text-xs text-violet-200/75 leading-relaxed">
-              Las respuestas comunes impulsan tu cometa suavemente, mientras que las más originales desatan estelas brillantes y ráfagas de energía. Cada pregunta esconde una joya especial de <strong>+100 m (RARÍSIMO)</strong>.
+              Las puntuaciones son niveles de rareza de juego (no porcentajes medidos en vivo). Las respuestas obvias impulsan tu cometa suavemente y las más ingeniosas y raras desatan ráfagas de energía. Algunas preguntas permiten alcanzar <strong>+100 m (RARÍSIMO)</strong> con más de una respuesta válida.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {RARISIMO_TIER_ORDER.map((id) => {
@@ -127,7 +127,7 @@ export const RarisimoInfoModal: React.FC<RarisimoInfoModalProps> = ({ isOpen, on
               </div>
               <div className="rounded-2xl bg-white/[0.04] border border-white/10 p-3">
                 <div className="text-2xl font-black text-amber-300 tabular-nums">+100 m</div>
-                <div className="text-[11px] text-violet-200/75">Joya por pregunta</div>
+                <div className="text-[11px] text-violet-200/75">Tope de rareza</div>
               </div>
             </div>
 

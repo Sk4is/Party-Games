@@ -106,8 +106,13 @@ interface InternalRoom {
   usedSemanticGroups: Set<string>;
   recentTemplateIds: string[];
   recentCategories: RarisimoCategoryId[];
+  recentTopicFamilies: string[];
+  categoryMatchCounts: Record<string, number>;
+  roomCrossMatchKeys: string[];
+  roomCrossMatchSemanticGroups: string[];
   lastTemplateId: string | null;
   lastCategory: RarisimoCategoryId | null;
+  lastTopicFamily: string | null;
   lastReveal: RarisimoRevealPayload | null;
   finalLeaderboard: RarisimoLeaderboardRow[] | null;
   roundResolved: boolean;
@@ -190,8 +195,10 @@ export class RarisimoServer {
   private socketMeta = new Map<WebSocket, { roomCode: string; playerId: string }>();
   private recentCrossMatchConfigKeys: string[] = [];
   private recentCrossMatchSemanticGroups: string[] = [];
-  private static readonly MAX_CROSS_MATCH_KEYS = 45;
-  private static readonly MAX_CROSS_MATCH_SEMANTIC = 30;
+  private static readonly MAX_CROSS_MATCH_KEYS = 90;
+  private static readonly MAX_CROSS_MATCH_SEMANTIC = 60;
+  private static readonly MAX_ROOM_HISTORY_KEYS = 90;
+  private static readonly MAX_ROOM_HISTORY_SEMANTIC = 60;
   private static readonly HISTORY_SNAPSHOT_NS = 'rarisimo-recent-history';
 
   constructor(existingWss?: WebSocketServer) {
@@ -372,8 +379,13 @@ export class RarisimoServer {
       usedSemanticGroups: new Set(),
       recentTemplateIds: [],
       recentCategories: [],
+      recentTopicFamilies: [],
+      categoryMatchCounts: {},
+      roomCrossMatchKeys: [],
+      roomCrossMatchSemanticGroups: [],
       lastTemplateId: null,
       lastCategory: null,
+      lastTopicFamily: null,
       lastReveal: null,
       finalLeaderboard: null,
       roundResolved: false,
@@ -897,8 +909,11 @@ export class RarisimoServer {
     room.usedSemanticGroups.clear();
     room.recentTemplateIds = [];
     room.recentCategories = [];
+    room.recentTopicFamilies = [];
+    room.categoryMatchCounts = {};
     room.lastTemplateId = null;
     room.lastCategory = null;
+    room.lastTopicFamily = null;
     room.lastReveal = null;
     room.finalLeaderboard = null;
     room.submissions.clear();
@@ -931,6 +946,15 @@ export class RarisimoServer {
       room.phaseTimer = null;
     }
 
+    const combinedCrossKeys = new Set<string>([
+      ...this.recentCrossMatchConfigKeys,
+      ...room.roomCrossMatchKeys,
+    ]);
+    const combinedCrossSem = new Set<string>([
+      ...this.recentCrossMatchSemanticGroups,
+      ...room.roomCrossMatchSemanticGroups,
+    ]);
+
     const nextQuestion = pickNextRarisimoQuestion({
       categories: room.config.categories,
       familyFriendlyOnly: room.config.familyFriendlyOnly,
@@ -938,10 +962,13 @@ export class RarisimoServer {
       usedSemanticGroups: room.usedSemanticGroups,
       lastTemplateId: room.lastTemplateId,
       lastCategory: room.lastCategory,
+      lastTopicFamily: room.lastTopicFamily,
       recentTemplateIds: room.recentTemplateIds,
       recentCategories: room.recentCategories,
-      crossMatchRecentConfigKeys: new Set(this.recentCrossMatchConfigKeys),
-      crossMatchRecentSemanticGroups: new Set(this.recentCrossMatchSemanticGroups),
+      recentTopicFamilies: room.recentTopicFamilies,
+      categoryMatchCounts: room.categoryMatchCounts,
+      crossMatchRecentConfigKeys: combinedCrossKeys,
+      crossMatchRecentSemanticGroups: combinedCrossSem,
     });
 
     if (!nextQuestion) {
@@ -955,11 +982,26 @@ export class RarisimoServer {
     if (nextQuestion.semanticGroup) {
       room.usedSemanticGroups.add(nextQuestion.semanticGroup);
     }
+    room.roomCrossMatchKeys = [
+      ...room.roomCrossMatchKeys.filter((k) => k !== nextQuestion.configKey),
+      nextQuestion.configKey,
+    ].slice(-RarisimoServer.MAX_ROOM_HISTORY_KEYS);
+    if (nextQuestion.semanticGroup) {
+      room.roomCrossMatchSemanticGroups = [
+        ...room.roomCrossMatchSemanticGroups.filter((g) => g !== nextQuestion.semanticGroup),
+        nextQuestion.semanticGroup,
+      ].slice(-RarisimoServer.MAX_ROOM_HISTORY_SEMANTIC);
+    }
     this.recordCrossMatchQuestion(nextQuestion);
+    const topicFamily = nextQuestion.topicFamily ?? `cat:${nextQuestion.category}`;
     room.lastTemplateId = nextQuestion.templateId;
     room.lastCategory = nextQuestion.category;
-    room.recentTemplateIds = [...room.recentTemplateIds.slice(-3), nextQuestion.templateId];
-    room.recentCategories = [...room.recentCategories.slice(-3), nextQuestion.category];
+    room.lastTopicFamily = topicFamily;
+    room.recentTemplateIds = [...room.recentTemplateIds.slice(-5), nextQuestion.templateId];
+    room.recentCategories = [...room.recentCategories.slice(-5), nextQuestion.category];
+    room.recentTopicFamilies = [...room.recentTopicFamilies.slice(-5), topicFamily];
+    room.categoryMatchCounts[nextQuestion.category] =
+      (room.categoryMatchCounts[nextQuestion.category] ?? 0) + 1;
     room.submissions.clear();
     room.provisionalSubmissions.clear();
     room.pendingClarifications.clear();
@@ -1713,7 +1755,8 @@ export class RarisimoServer {
       return (a.submittedAt ?? Infinity) - (b.submittedAt ?? Infinity);
     });
 
-    const rarisimoOpt = question.answers.find((a) => a.tier === 'RARISIMO') ?? question.answers[question.answers.length - 1];
+    const rarisimoOptions = question.answers.filter((a) => a.tier === 'RARISIMO');
+    const rarisimoOpt = rarisimoOptions[0] ?? question.answers[question.answers.length - 1];
     const extraordinarySamples = question.answers
       .filter((a) => a.tier === 'EXTRAORDINARIA')
       .slice(0, 3)
@@ -1747,6 +1790,12 @@ export class RarisimoServer {
         points: rarisimoOpt.points,
         note: rarisimoOpt.note,
       },
+      rarisimoAnswers: rarisimoOptions.map((o) => ({
+        label: o.label,
+        points: o.points,
+        note: o.note,
+      })),
+      rareAnswerCount: rarisimoOptions.length,
       extraordinarySamples,
       commonSamples,
       totalValidAnswersInCatalog: question.answers.length,

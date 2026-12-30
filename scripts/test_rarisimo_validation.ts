@@ -411,23 +411,31 @@ async function runSuite(): Promise<void> {
   const cSpain = deriveQuestionConstraints(getQuestion(byKey, spainAll));
   assert.equal(cSpain.acceptsOpenEntities, false);
 
-  // Calibrated rarity invariants (rarisimo-scoring-v2)
+  // Calibrated rarity invariants (rarisimo-scoring-v3)
   assert.equal(DEFAULT_UNMEASURED_TIER, 'CURIOSA');
-  assert.equal(RARISIMO_TIERS[DEFAULT_UNMEASURED_TIER].points, 35);
+  assert.equal(RARISIMO_TIERS[DEFAULT_UNMEASURED_TIER].points, 45);
   assert.equal(calibrateTierFromSitelinks(150), 'EVIDENTE');
   assert.equal(calibrateTierFromSitelinks(60), 'CONOCIDA');
   assert.equal(calibrateTierFromSitelinks(30), 'CURIOSA');
   assert.equal(calibrateTierFromSitelinks(15), 'INUSUAL');
-  assert.equal(calibrateTierFromSitelinks(2), 'EXTRAORDINARIA'); // never 100 m!
-  assert.equal(calibrateTierFromFamiliarityBucket('RARE_SPECIALIZED'), 'EXTRAORDINARIA'); // never 100 m!
+  assert.equal(calibrateTierFromSitelinks(2), 'EXTRAORDINARIA'); // never auto-100 m!
+  assert.equal(calibrateTierFromFamiliarityBucket('RARE_SPECIALIZED'), 'EXTRAORDINARIA'); // never auto-100 m!
   assert.equal(calibrateTierFromFamiliarityBucket('UNKNOWN'), 'CURIOSA');
 
   const dynUnmeasured = calibrateDynamicRarity({});
-  assert.equal(dynUnmeasured.points, 35);
-  assert.equal(dynUnmeasured.scoringVersion, 'rarisimo-scoring-v2');
+  assert.equal(dynUnmeasured.points, 45);
+  assert.equal(dynUnmeasured.scoringVersion, 'rarisimo-scoring-v3');
 
   const dynRare = calibrateDynamicRarity({ familiarityBucket: 'RARE_SPECIALIZED' });
-  assert.ok(dynRare.points <= 80 && dynRare.tier !== 'RARISIMO', 'Dynamic rarity must NEVER auto-award 100 m');
+  assert.ok(dynRare.points <= 85 && dynRare.tier !== 'RARISIMO', 'Dynamic rarity must NEVER auto-award 100 m without positive dual evidence');
+
+  const dynDualEvidenceRare = calibrateDynamicRarity({
+    sitelinksCount: 6,
+    familiarityBucket: 'RARE_SPECIALIZED',
+    allowMaxRarityWithEvidence: true,
+  });
+  assert.equal(dynDualEvidenceRare.tier, 'RARISIMO');
+  assert.equal(dynDualEvidenceRare.points, 100);
 
   // Everyday object conservative blend: common appliance with low sitelinks stays COMMON/CONOCIDA
   const dynAirFryer = calibrateDynamicRarity({
@@ -436,9 +444,9 @@ async function runSuite(): Promise<void> {
     isEverydayObject: true,
   });
   assert.equal(dynAirFryer.tier, 'CONOCIDA');
-  assert.equal(dynAirFryer.points, 20);
+  assert.equal(dynAirFryer.points, 25);
 
-  console.log('✓ Fase 2: Invariantes de puntuación calibrada (rarisimo-scoring-v2), agrupación de sinónimos y restricciones PASARON');
+  console.log('✓ Fase 2: Invariantes de puntuación calibrada (rarisimo-scoring-v3), agrupación de sinónimos y restricciones PASARON');
 
   // ------------------------------------------------------------------
   // 3. EXTERNAL FAILURE FALLBACK + PROMPT-INJECTION PROTECTION
@@ -536,17 +544,17 @@ async function runSuite(): Promise<void> {
     expected: ExpectedStatus;
     maxPts?: number;
   }> = [
-    { name: 'Driving: the crew motorfest', q: qDriving, input: 'the crew motorfest', expected: 'VALID', maxPts: 80 },
-    { name: 'Driving: Forza Horizon 5', q: qDriving, input: 'Forza Horizon 5', expected: 'VALID', maxPts: 80 },
-    { name: 'Driving: Gran Turismo 7', q: qDriving, input: 'Gran Turismo 7', expected: 'VALID', maxPts: 80 },
-    { name: 'Driving: Need for Speed Heat', q: qDriving, input: 'Need for Speed Heat', expected: 'VALID', maxPts: 80 },
-    { name: 'Driving: Assetto Corsa', q: qDriving, input: 'Assetto Corsa', expected: 'VALID', maxPts: 80 },
-    { name: 'Driving: Euro Truck Simulator 2', q: qDriving, input: 'Euro Truck Simulator 2', expected: 'VALID', maxPts: 80 },
-    { name: 'Driving: American Truck Simulator', q: qDriving, input: 'American Truck Simulator', expected: 'VALID', maxPts: 80 },
-    { name: 'Driving: Mario Kart 8 Deluxe', q: qDriving, input: 'Mario Kart 8 Deluxe', expected: 'VALID', maxPts: 80 },
-    { name: 'Driving: F1 24', q: qDriving, input: 'F1 24', expected: 'VALID', maxPts: 80 },
-    { name: 'Driving: Burnout Paradise', q: qDriving, input: 'Burnout Paradise', expected: 'VALID', maxPts: 80 },
-    { name: 'Driving: SnowRunner (obscure)', q: qDriving, input: 'SnowRunner', expected: 'VALID', maxPts: 80 },
+    { name: 'Driving: the crew motorfest', q: qDriving, input: 'the crew motorfest', expected: 'VALID', maxPts: 85 },
+    { name: 'Driving: Forza Horizon 5', q: qDriving, input: 'Forza Horizon 5', expected: 'VALID', maxPts: 85 },
+    { name: 'Driving: Gran Turismo 7', q: qDriving, input: 'Gran Turismo 7', expected: 'VALID', maxPts: 85 },
+    { name: 'Driving: Need for Speed Heat', q: qDriving, input: 'Need for Speed Heat', expected: 'VALID', maxPts: 85 },
+    { name: 'Driving: Assetto Corsa', q: qDriving, input: 'Assetto Corsa', expected: 'VALID', maxPts: 85 },
+    { name: 'Driving: Euro Truck Simulator 2', q: qDriving, input: 'Euro Truck Simulator 2', expected: 'VALID', maxPts: 85 },
+    { name: 'Driving: American Truck Simulator', q: qDriving, input: 'American Truck Simulator', expected: 'VALID', maxPts: 85 },
+    { name: 'Driving: Mario Kart 8 Deluxe', q: qDriving, input: 'Mario Kart 8 Deluxe', expected: 'VALID', maxPts: 85 },
+    { name: 'Driving: F1 24', q: qDriving, input: 'F1 24', expected: 'VALID', maxPts: 85 },
+    { name: 'Driving: Burnout Paradise', q: qDriving, input: 'Burnout Paradise', expected: 'VALID', maxPts: 85 },
+    { name: 'Driving: SnowRunner (obscure)', q: qDriving, input: 'SnowRunner', expected: 'VALID', maxPts: 85 },
     { name: 'Driving: Minecraft (non-driving REJECT)', q: qDriving, input: 'Minecraft', expected: 'INVALID' },
     { name: 'Driving: Tetris (non-driving REJECT)', q: qDriving, input: 'Tetris', expected: 'INVALID' },
     { name: 'Explorer: Ibn Battuta', q: qExplorer, input: 'Ibn Battuta', expected: 'VALID' },
@@ -659,7 +667,7 @@ async function runSuite(): Promise<void> {
       'Non-host must NOT be able to approve answers!',
     );
 
-    // Host approves provisional answer as INUSUAL (55 m) -> score, rank, audit log & broadcast update!
+    // Host approves provisional answer as INUSUAL (65 m) -> score, rank, audit log & broadcast update!
     targetH.send({ type: 'HOST_REVIEW_ANSWER', round: rev.round, targetPlayerId: 'g1', decision: 'APPROVE', tier: 'INUSUAL' });
     const afterApprove = await targetG.waitForState(
       (s) => s.lastReveal?.entries.find((e) => e.playerId === 'g1')?.status === 'VALID',
@@ -667,12 +675,12 @@ async function runSuite(): Promise<void> {
       'host approved broadcast to guest',
     );
     const updatedGuest = afterApprove.lastReveal!.entries.find((e) => e.playerId === 'g1')!;
-    assert.equal(updatedGuest.points, 55);
+    assert.equal(updatedGuest.points, 65);
     assert.equal(updatedGuest.tier, 'INUSUAL');
     assert.equal(updatedGuest.reviewedByHost, true);
     assert.equal(afterApprove.lastReveal!.pendingReviewCount, 0);
     assert.ok((afterApprove.lastReveal!.corrections?.length ?? 0) >= 1, 'Correction audit log must record host approval');
-    assert.equal(afterApprove.players.find((p) => p.id === 'g1')?.score, 55);
+    assert.equal(afterApprove.players.find((p) => p.id === 'g1')?.score, 65);
 
     // Host can also change verdict to REJECT -> transitions to HOST_REJECTED with 0 m
     targetH.send({ type: 'HOST_REVIEW_ANSWER', round: rev.round, targetPlayerId: 'g1', decision: 'REJECT', note: 'No cumple la consigna' });

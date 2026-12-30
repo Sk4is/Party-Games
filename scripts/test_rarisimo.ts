@@ -119,7 +119,7 @@ async function runTests() {
     assert.ok(!seenPrompts.has(pKey), `Duplicate exact prompt found: ${q.configKey} :: ${q.prompt}`);
     seenPrompts.add(pKey);
     const rare = q.answers.filter((a) => a.tier === 'RARISIMO' && a.points === 100);
-    assert.equal(rare.length, 1, `Question ${q.configKey} must have EXACTLY 1 100-pt answer (got ${rare.length})`);
+    assert.ok(rare.length >= 1 && rare.length <= 3, `Question ${q.configKey} must have 1..3 100-pt answers (got ${rare.length})`);
     const seen = new Set<string>();
     for (const a of q.answers) {
       assert.equal(a.points, RARISIMO_TIERS[a.tier].points);
@@ -128,7 +128,7 @@ async function runTests() {
       seen.add(k);
     }
   }
-  console.log(`✓ Test 1: Catálogo procedural (>=400 configs: ${all.length}, ${RARISIMO_CATEGORIES.length} categorías, 0 prompts duplicados, 1x 100 m por pregunta)`);
+  console.log(`✓ Test 1: Catálogo procedural (>=600 configs: ${all.length}, ${RARISIMO_CATEGORIES.length} categorías, 0 prompts duplicados, 1..3x 100 m por pregunta)`);
 
   // 2. Non-repetition, cross-match soft avoidance & consecutive template diversity
   const used = new Set<string>();
@@ -731,7 +731,7 @@ async function runTests() {
 
     // 12. RARÍSIMO 4.0: 15 categories, 55+ templates, open videogames, stable 10-lane geometry, adaptive tower scale, meters & AI graceful fallback
     assert.equal(RARISIMO_UNIT, 'm');
-    assert.equal(formatMeters(80), '80 m');
+    assert.equal(formatMeters(85), '85 m');
     assert.equal(RARISIMO_CATEGORIES.length, 15, `Expected 15 categories, got ${RARISIMO_CATEGORIES.length}`);
     assert.ok(QUESTION_TEMPLATES.length >= 50, `Expected >=50 templates, got ${QUESTION_TEMPLATES.length}`);
     assert.ok(all.length >= 220, `Expected >=220 validated configs, got ${all.length}`);
@@ -976,14 +976,14 @@ async function runTests() {
     assert.equal(spinoRes.status, 'VALID', `Expected Espinosaurio VALID, got ${spinoRes.status}`);
     assert.equal(spinoRes.answer?.label, 'Espinosaurio');
 
-    // Every generated config keeps exactly 1 RARÍSIMO (100 m) answer
+    // Every generated config provides 1..3 achievable RARÍSIMO (100 m) answers depending on pool richness
     for (const q of all) {
       const rares = q.answers.filter((a) => a.points === 100);
-      assert.equal(rares.length, 1, `Expected 1x100m answer on ${q.configKey}, got ${rares.length}`);
+      assert.ok(rares.length >= 1 && rares.length <= 3, `Expected 1..3x100m answers on ${q.configKey}, got ${rares.length}`);
     }
 
     console.log(
-      `✓ Test 15: RARÍSIMO 7.0 (${QUESTION_TEMPLATES.length} plantillas, ${all.length} configs, 12 nuevos datasets, dulce de leche/Caribe/Espinosaurio corregidos, constelaciones abiertas, invariante 1x100m)`,
+      `✓ Test 15: RARÍSIMO 9.0 (${QUESTION_TEMPLATES.length} plantillas, ${all.length} configs, dulce de leche/Caribe/Espinosaurio corregidos, constelaciones abiertas, invariante 1..3x100m)`,
     );
   } finally {
     rarisimoServer.destroy();

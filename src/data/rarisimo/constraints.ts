@@ -3,7 +3,7 @@ import type {
   RarisimoValidationConstraints,
 } from '../../types/rarisimo';
 
-export const RARISIMO_SCORING_VERSION = 'rarisimo-scoring-v2';
+export const RARISIMO_SCORING_VERSION = 'rarisimo-scoring-v3';
 
 const ROOM_LABELS: Record<string, string> = {
   cocina: 'suele encontrarse o usarse en una cocina doméstica (utensilio, electrodoméstico, menaje o accesorio de cocina)',
@@ -611,6 +611,17 @@ export function deriveQuestionConstraints(
 
   if (tpl.startsWith('place_') || tpl.startsWith('prop_') || tpl.startsWith('gen_')) {
     base.entityType = 'objeto, elemento o concepto cotidiano';
+    base.requiredAttributes.push(question.constraintHint);
+    return base;
+  }
+
+  if (tpl.startsWith('tv_')) {
+    base.entityType =
+      tpl === 'tv_anime_series'
+        ? 'serie de anime japonesa'
+        : tpl === 'tv_competition_shows'
+          ? 'programa o concurso de televisión'
+          : 'serie de televisión real';
     base.requiredAttributes.push(question.constraintHint);
     return base;
   }
