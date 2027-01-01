@@ -2,21 +2,15 @@ import {
   ALTO_BASE_LETTERS,
   ALTO_CATEGORIES_PER_MATCH,
   type AltoCategoryDef,
-  type AltoThemeGroup,
 } from '../../types/altoElLapiz';
 import { ALTO_CATEGORIES } from './categories';
 import { getAltoLexiconMap } from './lexicon';
 
-const CORE_THEME_GROUPS: AltoThemeGroup[] = [
-  'names',
-  'places',
-  'nature',
-  'food',
-  'objects',
-  'entertainment',
-];
+/** Order index for familiar classic reading order across the 16 categories */
+const CATEGORY_ORDER_INDEX = new Map(ALTO_CATEGORIES.map((c, i) => [c.id, i]));
 
-const MAX_PER_THEME_GROUP = 2;
+/** Letters known to be unusually difficult in Spanish STOP / BASTA across general categories */
+const HARD_SPANISH_LETTERS = new Set(['K', 'Q', 'U', 'Y', 'Z']);
 
 function shuffle<T>(arr: T[], rng: () => number): T[] {
   const copy = [...arr];
@@ -35,9 +29,9 @@ export function buildCategoriesSignature(categories: AltoCategoryDef[]): string 
 }
 
 /**
- * Counts how many distinct local valid answers exist for a given letter across
- * the selected categories. Ensures every round letter is reasonably playable
- * with multiple valid answers across most categories.
+ * Counts how many distinct local example answers exist for a given letter across
+ * the selected categories. Used strictly to choose practical, fun round letters
+ * (never to validate or reject player answers).
  */
 export function evaluateLetterFeasibility(
   letter: string,
@@ -63,14 +57,14 @@ export function evaluateLetterFeasibility(
     if (count >= 2) categoriesWithRichAnswers += 1;
   }
 
-  // Require at least 9 out of 10 categories with valid answers, at least 6 with
-  // multiple options, and strong overall variety so no round feels frustrating.
+  // Require at least 9/10 categories with example answers, at least 6 with
+  // multiple options, and strong overall variety so every round feels fair.
   const minCategories = Math.min(categories.length, 9);
   const minRichCategories = Math.min(categories.length, 6);
   const isFeasible =
     categoriesWithAnswers >= minCategories &&
     categoriesWithRichAnswers >= minRichCategories &&
-    totalEntries >= Math.max(18, categories.length * 2.2);
+    totalEntries >= Math.max(20, categories.length * 2.5);
 
   return {
     letter: upper,
@@ -82,15 +76,22 @@ export function evaluateLetterFeasibility(
 }
 
 /**
- * Returns the playable letters for a specific 10-category set.
- * Excludes W, X, Ñ (already excluded from ALTO_BASE_LETTERS) and any letter
- * that makes most categories too difficult or lacks multiple valid answers.
+ * Returns the practical, playable letters for a specific 10-category match.
+ * Excludes W, X, Ñ (already excluded from ALTO_BASE_LETTERS) and filters out
+ * letters that leave too many categories with almost no common answers.
  */
 export function getFeasibleLettersForCategories(categories: AltoCategoryDef[]): string[] {
   const scored = ALTO_BASE_LETTERS.map((l) => evaluateLetterFeasibility(l, categories));
-  const strictFeasible = scored.filter((s) => s.isFeasible).map((s) => s.letter);
+  // Prefer practical Spanish letters that pass strict feasibility
+  const strictFeasible = scored
+    .filter((s) => s.isFeasible && !HARD_SPANISH_LETTERS.has(s.letter))
+    .map((s) => s.letter);
 
   if (strictFeasible.length >= 12) return strictFeasible;
+
+  // Include any strictly feasible letter (even rarer ones if they truly score well)
+  const allStrict = scored.filter((s) => s.isFeasible).map((s) => s.letter);
+  if (allStrict.length >= 12) return allStrict;
 
   // Fallback tier: relax slightly to >= 8/10 categories with answers & >= 18 entries
   const relaxed = scored
@@ -150,13 +151,14 @@ export function pickNextRoundLetter(
 }
 
 /**
- * Selects exactly 10 unique, classic, family-friendly categories for a match:
- * - Zero duplicate categories
- * - Zero conflicting near-identical categories (same `conflictGroup`)
- * - Balanced mix across names, places, nature/animals, food, objects, and entertainment
- *   (at least 1 from every pillar, at most 2 from any single pillar)
- * - Avoids matching recently used category combinations
- * - Guarantees ample playable letters (>= 12)
+ * Uniformly selects 10 distinct categories from the 16-category pool.
+ * - Zero duplicate categories in the same match.
+ * - No unnecessary pillar quotas or conflict restrictions since all 16
+ *   categories are clearly distinct and family-friendly.
+ * - Avoids repeating recent match combinations and favors fresh variety
+ *   between consecutive matches.
+ * - Keeps classic paper-and-pencil reading order.
+ * - Guarantees ample playable letters (>= 12).
  */
 export function selectMatchCategories(
   recentSignatures: string[] = [],
@@ -165,79 +167,39 @@ export function selectMatchCategories(
   const recentSet = new Set(recentSignatures);
   const lexicons = getAltoLexiconMap();
 
-  // Only include categories with solid overall local coverage
   const healthyPool = ALTO_CATEGORIES.filter((cat) => {
     const lex = lexicons.get(cat.id);
     return (lex?.entries.length || 0) >= 35;
   });
-
   const pool = healthyPool.length >= ALTO_CATEGORIES_PER_MATCH ? healthyPool : ALTO_CATEGORIES;
+
+  const previousIds = new Set(
+    recentSignatures.slice(-1).flatMap((sig) => sig.split(',').filter(Boolean))
+  );
 
   let bestCandidate: AltoCategoryDef[] = [];
   let bestOverlap = Infinity;
 
-  const recentIds = new Set(
-    recentSignatures.slice(-1).flatMap((sig) => sig.split(',').filter(Boolean))
-  );
-
   for (let attempt = 0; attempt < 60; attempt++) {
-    const chosen: AltoCategoryDef[] = [];
-    const usedGroups = new Set<string>();
-    const usedIds = new Set<string>();
-    const groupCounts = new Map<AltoThemeGroup, number>();
-
-    const canPick = (cat: AltoCategoryDef): boolean => {
-      if (usedIds.has(cat.id)) return false;
-      if (cat.conflictGroup && usedGroups.has(cat.conflictGroup)) return false;
-      if (cat.themeGroup && (groupCounts.get(cat.themeGroup) || 0) >= MAX_PER_THEME_GROUP) {
-        return false;
-      }
-      return true;
-    };
-
-    const addCat = (cat: AltoCategoryDef) => {
-      chosen.push(cat);
-      usedIds.add(cat.id);
-      if (cat.conflictGroup) usedGroups.add(cat.conflictGroup);
-      if (cat.themeGroup) {
-        groupCounts.set(cat.themeGroup, (groupCounts.get(cat.themeGroup) || 0) + 1);
-      }
-    };
-
-    // Pass 1: Guarantee 1 classic category from each of the 6 core pillars
-    for (const pillar of shuffle(CORE_THEME_GROUPS, rng)) {
-      const candidates = shuffle(
-        pool.filter((cat) => cat.themeGroup === pillar && canPick(cat)),
-        rng
-      );
-      if (candidates.length > 0) addCat(candidates[0]);
-    }
-
-    // Pass 2: Fill remaining slots up to 10 while keeping max 2 per pillar & no conflicts
-    for (const cat of shuffle(pool, rng)) {
-      if (chosen.length >= ALTO_CATEGORIES_PER_MATCH) break;
-      if (!canPick(cat)) continue;
-      addCat(cat);
-    }
-
-    // Keep natural classic reading order by shuffling slightly or sorting by pillar order
+    const chosen = shuffle(pool, rng).slice(0, ALTO_CATEGORIES_PER_MATCH);
     if (chosen.length !== ALTO_CATEGORIES_PER_MATCH) continue;
 
-    // Order chosen categories by familiar paper-and-pencil pillar flow
-    const pillarOrder = new Map(CORE_THEME_GROUPS.map((g, i) => [g, i]));
-    chosen.sort((a, b) => {
-      const pa = a.themeGroup ? (pillarOrder.get(a.themeGroup) ?? 99) : 99;
-      const pb = b.themeGroup ? (pillarOrder.get(b.themeGroup) ?? 99) : 99;
-      return pa - pb;
-    });
+    // Preserve classic reading order (Nombre -> Apellido -> ... -> Deporte)
+    chosen.sort(
+      (a, b) => (CATEGORY_ORDER_INDEX.get(a.id) ?? 99) - (CATEGORY_ORDER_INDEX.get(b.id) ?? 99)
+    );
 
-    const sig = buildCategoriesSignature(chosen);
     const feasibleCount = getFeasibleLettersForCategories(chosen).length;
     if (feasibleCount < 12) continue;
 
+    const sig = buildCategoriesSignature(chosen);
+    const overlap = previousIds.size > 0
+      ? chosen.filter((c) => previousIds.has(c.id)).length
+      : 0;
+
     if (!recentSet.has(sig)) {
-      const overlap = chosen.filter((c) => recentIds.has(c.id)).length;
-      if (overlap <= 5 || attempt >= 30) {
+      // Expected random overlap of 10-of-16 is 6.25; favor <= 7 on early attempts for fresh feel
+      if (overlap <= 7 || attempt >= 30) {
         return chosen;
       }
       if (overlap < bestOverlap) {

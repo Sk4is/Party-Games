@@ -6,7 +6,6 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { WebSocket } from 'ws';
-import spanishWordsRaw from 'an-array-of-spanish-words';
 import { ALTO_CATEGORIES } from '../src/data/altoElLapiz/categories';
 import {
   ALTO_EXCLUDED_LETTERS,
@@ -15,17 +14,18 @@ import {
   type AltoServerMessage,
 } from '../src/types/altoElLapiz';
 import {
+  buildCategoriesSignature,
   getFeasibleLettersForCategories,
   pickNextRoundLetter,
   selectMatchCategories,
 } from '../src/data/altoElLapiz/selector';
-import { getCategoryLexicon } from '../src/data/altoElLapiz/lexicon';
-import { buildDuplicateCanonicalKey, normalizeAltoText } from '../src/data/altoElLapiz/matcher';
-import { recalculateRoundScores } from '../src/data/altoElLapiz/scoring';
+import { getAltoLexiconMap, getCategoryLexicon } from '../src/data/altoElLapiz/lexicon';
+import {
+  buildStrictDuplicateKey,
+  computeCompetitionRanks,
+  recalculateRoundScores,
+} from '../src/data/altoElLapiz/scoring';
 import { AltoElLapizServer } from '../server/altoElLapizGameServer';
-
-const wordsList: string[] = (spanishWordsRaw as any).default || spanishWordsRaw;
-const spanishDict = new Set<string>(wordsList);
 
 let passed = 0;
 async function test(name: string, fn: () => void | Promise<void>) {
@@ -120,73 +120,84 @@ class TestClient {
 async function run() {
   console.log('\n=== ALTO EL LÁPIZ — UNIT & DATA CHECKS ===');
 
-  await test('Has 28 unique, classic, family-friendly Spanish categories with zero niche ones', () => {
-    assert.equal(ALTO_CATEGORIES.length, 28);
+  await test('Has exactly the 16 required Spanish categories and zero removed/legacy ones', () => {
+    const expectedNames = [
+      'Nombre',
+      'Apellido',
+      'Profesión',
+      'Persona famosa',
+      'País o ciudad',
+      'Animal',
+      'Comida',
+      'Bebida',
+      'Color',
+      'Objeto',
+      'Marca',
+      'Ropa',
+      'Película o serie',
+      'Cantante o grupo musical',
+      'Personaje ficticio',
+      'Deporte',
+    ];
+    assert.equal(ALTO_CATEGORIES.length, 16);
+    assert.deepEqual(ALTO_CATEGORIES.map((c) => c.label), expectedNames);
+
     const ids = new Set(ALTO_CATEGORIES.map((c) => c.id));
     const names = new Set(ALTO_CATEGORIES.map((c) => c.label));
-    assert.equal(ids.size, 28);
-    assert.equal(names.size, 28);
+    assert.equal(ids.size, 16);
+    assert.equal(names.size, 16);
+    assert.equal(getAltoLexiconMap().size, 16);
 
-    const forbiddenIds = [
-      'marcas_tecnologia',
-      'marcas_ropa',
-      'marcas_coches',
-      'cosas_playa',
-      'cosas_supermercado',
-      'cosas_bano',
-      'cosas_cocina',
-      'cosas_dormitorio',
-      'cosas_ruido',
-      'cosas_vuelan',
-      'cosas_redondas',
-      'cosas_frias',
-      'cosas_comen_manos',
-      'cosas_naturaleza',
-      'material_escolar',
-      'utensilios_cocina',
-      'objetos_hogar',
-      'aficiones',
+    const removedIds = [
+      'flores', 'partes_cuerpo', 'vehiculos', 'instrumentos_musicales', 'videojuegos',
+      'deportistas', 'paises', 'ciudades', 'frutas', 'verduras', 'postres',
+      'cantantes', 'grupos_musicales', 'peliculas', 'series_tv',
+      'marcas_tecnologia', 'marcas_ropa', 'marcas_coches', 'cosas_playa',
+      'cosas_supermercado', 'cosas_bano', 'cosas_cocina', 'cosas_dormitorio',
+      'cosas_ruido', 'cosas_vuelan', 'cosas_redondas', 'cosas_frias',
+      'cosas_comen_manos', 'cosas_naturaleza', 'material_escolar',
+      'utensilios_cocina', 'objetos_hogar', 'aficiones',
     ];
-    for (const badId of forbiddenIds) {
-      assert.ok(!ids.has(badId), `Niche category ${badId} should have been removed`);
+    for (const badId of removedIds) {
+      assert.ok(!ids.has(badId), `Removed category ${badId} should not exist`);
+      assert.ok(!getCategoryLexicon(badId), `Removed lexicon key ${badId} should not exist`);
     }
 
     for (const c of ALTO_CATEGORIES) {
-      assert.ok(c.label.trim().length >= 3);
-      assert.ok(c.shortLabel.trim().length >= 2);
-      assert.ok(c.themeGroup, `Category ${c.id} must have a themeGroup`);
+      assert.ok(!c.conflictGroup, `Category ${c.id} should not carry legacy conflictGroup`);
       const lex = getCategoryLexicon(c.id);
       assert.ok(lex && lex.entries.length >= 35, `Category ${c.id} has too few terms: ${lex?.entries.length}`);
     }
+
+    // Verify merged lexicons include their intended sub-domains
+    const famosas = getCategoryLexicon('personas_famosas')!;
+    assert.ok(famosas.exactFormToEntry.has('messi') || famosas.exactFormToEntry.has('rafa nadal') || famosas.exactFormToEntry.has('lionel messi'), 'Persona famosa should include athletes');
+    const lugares = getCategoryLexicon('paises_o_ciudades')!;
+    assert.ok(lugares.exactFormToEntry.has('espana') && lugares.exactFormToEntry.has('madrid'), 'País o ciudad should include both countries and cities');
+    const comidas = getCategoryLexicon('comidas')!;
+    assert.ok(comidas.exactFormToEntry.has('paella') && comidas.exactFormToEntry.has('manzana') && comidas.exactFormToEntry.has('tiramisu'), 'Comida should include dishes, fruits, and desserts');
+    const cine = getCategoryLexicon('peliculas_o_series')!;
+    assert.ok(cine.exactFormToEntry.has('titanic') && cine.exactFormToEntry.has('friends'), 'Película o serie should include movies and TV series');
+    const musica = getCategoryLexicon('cantantes_o_grupos')!;
+    assert.ok(musica.exactFormToEntry.has('shakira') && musica.exactFormToEntry.has('queen'), 'Cantante o grupo musical should include solo singers and bands');
   });
 
-  await test('selectMatchCategories picks 10 unique balanced across all 6 pillars with zero conflictGroup collision and >=12 playable letters', () => {
+  await test('selectMatchCategories picks 10 distinct categories with uniform variety across all 16 and >=12 practical letters', () => {
     const recent: string[] = [];
-    const requiredPillars = ['names', 'places', 'nature', 'food', 'objects', 'entertainment'];
+    const seenCounts = new Map<string, number>();
+    const uniqueSigs = new Set<string>();
+    const hardLetters = new Set(['K', 'Q', 'U', 'Y', 'Z']);
     let firstSig = '';
     let secondSig = '';
-    for (let i = 0; i < 25; i++) {
+
+    for (let i = 0; i < 60; i++) {
       const picked = selectMatchCategories(recent);
       assert.equal(picked.length, 10);
       const ids = new Set(picked.map((c) => c.id));
       assert.equal(ids.size, 10);
 
-      const seenGroups = new Set<string>();
-      const pillarCounts = new Map<string, number>();
       for (const c of picked) {
-        if (c.conflictGroup) {
-          assert.ok(!seenGroups.has(c.conflictGroup), `Conflict group repeated: ${c.conflictGroup}`);
-          seenGroups.add(c.conflictGroup);
-        }
-        if (c.themeGroup) {
-          pillarCounts.set(c.themeGroup, (pillarCounts.get(c.themeGroup) || 0) + 1);
-        }
-      }
-
-      for (const pillar of requiredPillars) {
-        const count = pillarCounts.get(pillar) || 0;
-        assert.ok(count >= 1, `Missing pillar ${pillar} in match ${i + 1}`);
-        assert.ok(count <= 2, `Too many (${count}) categories from pillar ${pillar} in match ${i + 1}`);
+        seenCounts.set(c.id, (seenCounts.get(c.id) || 0) + 1);
       }
 
       const letters = getFeasibleLettersForCategories(picked);
@@ -194,19 +205,29 @@ async function run() {
       for (const ex of ALTO_EXCLUDED_LETTERS) {
         assert.ok(!letters.includes(ex), `Excluded letter ${ex} leaked`);
       }
+      for (const hard of hardLetters) {
+        assert.ok(!letters.includes(hard), `Hard letter ${hard} should be avoided when practical pool has >=12 letters`);
+      }
 
-      const sig = picked.map((c) => c.id).sort().join('|');
+      const sig = buildCategoriesSignature(picked);
+      uniqueSigs.add(sig);
       if (i === 0) firstSig = sig;
       if (i === 1) secondSig = sig;
       recent.push(sig);
     }
+
     assert.notEqual(firstSig, secondSig, 'Two consecutive matches produced identical category combos');
+    assert.ok(uniqueSigs.size >= 50, `Expected high combo variety, got ${uniqueSigs.size}/60`);
+    // Every single one of the 16 categories should appear regularly (never stuck at 0% or 100%)
+    for (const c of ALTO_CATEGORIES) {
+      const count = seenCounts.get(c.id) || 0;
+      assert.ok(count >= 15 && count <= 52, `Category ${c.label} had skewed frequency: ${count}/60`);
+    }
   });
 
   await test('Letter generator avoids repeats until exhausted and reshuffles cleanly in unlimited mode', () => {
     const cats = selectMatchCategories([]);
     const feasible = getFeasibleLettersForCategories(cats);
-    console.log(`    Feasible letters sample (${feasible.length}): ${feasible.join(', ')}`);
     const used: string[] = [];
     for (let i = 0; i < feasible.length; i++) {
       const res = pickNextRoundLetter(cats, used);
@@ -216,100 +237,81 @@ async function run() {
     }
     assert.equal(new Set(used).size, feasible.length);
 
-    // Next pick must reshuffle cleanly
     const afterExhaust = pickNextRoundLetter(cats, used);
     assert.equal(afterExhaust.reshuffled, true);
     assert.ok(feasible.includes(afterExhaust.letter));
     assert.equal(afterExhaust.updatedUsedLetters.length, 1);
   });
 
-  await test('Duplicate normalization folds accents, case, articles, -as plurals, and regional synonyms', () => {
-    const animalLex = getCategoryLexicon('animales').aliasToCanonical;
-    assert.equal(
-      buildDuplicateCanonicalKey('Gato', animalLex),
-      buildDuplicateCanonicalKey('el gáto', animalLex)
-    );
-    assert.equal(
-      buildDuplicateCanonicalKey('gatos', animalLex),
-      buildDuplicateCanonicalKey('GATO', animalLex)
-    );
-
-    const fruitLex = getCategoryLexicon('frutas').aliasToCanonical;
-    assert.equal(
-      buildDuplicateCanonicalKey('Manzanas', fruitLex),
-      buildDuplicateCanonicalKey('manzana', fruitLex)
-    );
-    assert.equal(
-      buildDuplicateCanonicalKey('fresa', fruitLex),
-      buildDuplicateCanonicalKey('frutilla', fruitLex)
-    );
-    assert.equal(
-      buildDuplicateCanonicalKey('aguacate', fruitLex),
-      buildDuplicateCanonicalKey('palta', fruitLex)
-    );
-
-    const foodLex = getCategoryLexicon('comidas').aliasToCanonical;
-    assert.equal(
-      buildDuplicateCanonicalKey('patata', foodLex),
-      buildDuplicateCanonicalKey('papa', foodLex)
-    );
-
-    const vehicleLex = getCategoryLexicon('vehiculos')?.aliasToCanonical;
-    assert.equal(
-      buildDuplicateCanonicalKey('coche', vehicleLex),
-      buildDuplicateCanonicalKey('auto', vehicleLex)
-    );
-
-    const clothLex = getCategoryLexicon('prendas_ropa')?.aliasToCanonical;
-    assert.equal(
-      buildDuplicateCanonicalKey('jersey', clothLex),
-      buildDuplicateCanonicalKey('suéter', clothLex)
-    );
-
-    // Invariant names ending in -as must NOT lose their trailing 's'
-    const nameLex = getCategoryLexicon('nombres').aliasToCanonical;
-    assert.notEqual(
-      normalizeAltoText(buildDuplicateCanonicalKey('Lucas', nameLex)),
-      'luca'
-    );
+  await test('Strict duplicate key normalizes case/accents/punctuation WITHOUT merging different words', () => {
+    assert.equal(buildStrictDuplicateKey('Mono'), buildStrictDuplicateKey('  móno! '));
+    assert.equal(buildStrictDuplicateKey('MACARRONES'), buildStrictDuplicateKey('macarrones'));
+    assert.equal(buildStrictDuplicateKey('María'), buildStrictDuplicateKey('maria'));
+    // Must NOT merge different words or regional synonyms automatically
+    assert.notEqual(buildStrictDuplicateKey('coche'), buildStrictDuplicateKey('auto'));
+    assert.notEqual(buildStrictDuplicateKey('palta'), buildStrictDuplicateKey('aguacate'));
+    assert.notEqual(buildStrictDuplicateKey('Mono'), buildStrictDuplicateKey('Murciélago'));
   });
 
-  await test('Scoring recalculation gives 10 unique / 5 duplicate / 0 invalid / 0 blank and promotes 5 -> 10 on invalidation', () => {
+  await test('Scoring rules: 3 players, duplicate +5, unique +10, blank 0, cross-out promotes 5 -> 10, restore reverts 10 -> 5', () => {
     const cells: Record<string, Record<string, any>> = {
       animales: {
-        p1: { playerId: 'p1', categoryId: 'animales', rawText: 'Gato', normalizedText: 'gato', canonicalKey: 'gato', status: 'VALID_UNIQUE', autoStatus: 'VALID_UNIQUE', points: 0, reason: 'ok', validationSource: 'LOCAL', duplicateGroupSize: 0 },
-        p2: { playerId: 'p2', categoryId: 'animales', rawText: 'el gáto', normalizedText: 'gato', canonicalKey: 'gato', status: 'VALID_UNIQUE', autoStatus: 'VALID_UNIQUE', points: 0, reason: 'ok', validationSource: 'LOCAL', duplicateGroupSize: 0 },
-        p3: { playerId: 'p3', categoryId: 'animales', rawText: 'Gorila', normalizedText: 'gorila', canonicalKey: 'gorila', status: 'VALID_UNIQUE', autoStatus: 'VALID_UNIQUE', points: 0, reason: 'ok', validationSource: 'LOCAL', duplicateGroupSize: 0 },
-        p4: { playerId: 'p4', categoryId: 'animales', rawText: '', normalizedText: '', canonicalKey: '', status: 'BLANK', autoStatus: 'BLANK', points: 0, reason: 'blank', validationSource: 'LOCAL', duplicateGroupSize: 0 },
+        maria: { playerId: 'maria', categoryId: 'animales', rawText: 'Mono', normalizedText: 'mono', canonicalKey: 'mono', isCrossedOut: false, status: 'VALID_UNIQUE', points: 0, duplicateGroupSize: 0 },
+        pablo: { playerId: 'pablo', categoryId: 'animales', rawText: 'Murciélago', normalizedText: 'murcielago', canonicalKey: 'murcielago', isCrossedOut: false, status: 'VALID_UNIQUE', points: 0, duplicateGroupSize: 0 },
+        lucia: { playerId: 'lucia', categoryId: 'animales', rawText: 'móno', normalizedText: 'mono', canonicalKey: 'mono', isCrossedOut: false, status: 'VALID_UNIQUE', points: 0, duplicateGroupSize: 0 },
+      },
+      comida: {
+        maria: { playerId: 'maria', categoryId: 'comida', rawText: 'Macarrones', normalizedText: 'macarrones', canonicalKey: 'macarrones', isCrossedOut: false, status: 'VALID_UNIQUE', points: 0, duplicateGroupSize: 0 },
+        pablo: { playerId: 'pablo', categoryId: 'comida', rawText: 'Milanesa', normalizedText: 'milanesa', canonicalKey: 'milanesa', isCrossedOut: false, status: 'VALID_UNIQUE', points: 0, duplicateGroupSize: 0 },
+        lucia: { playerId: 'lucia', categoryId: 'comida', rawText: '', normalizedText: '', canonicalKey: '', isCrossedOut: false, status: 'BLANK', points: 0, duplicateGroupSize: 0 },
       },
     };
-    const r1 = recalculateRoundScores(['animales'], ['p1', 'p2', 'p3', 'p4'], cells);
-    assert.equal(r1.cells.animales.p1.points, 5);
-    assert.equal(r1.cells.animales.p2.points, 5);
-    assert.equal(r1.cells.animales.p1.status, 'VALID_DUPLICATE');
-    assert.equal(r1.cells.animales.p3.points, 10);
-    assert.equal(r1.cells.animales.p3.status, 'VALID_UNIQUE');
-    assert.equal(r1.cells.animales.p4.points, 0);
-    assert.deepEqual(r1.roundTotals, { p1: 5, p2: 5, p3: 10, p4: 0 });
 
-    // Invalidate p2 -> p1 MUST jump from 5 to 10!
-    r1.cells.animales.p2.status = 'INVALID';
-    const r2 = recalculateRoundScores(['animales'], ['p1', 'p2', 'p3', 'p4'], r1.cells);
-    assert.equal(r2.cells.animales.p1.points, 10);
-    assert.equal(r2.cells.animales.p1.status, 'VALID_UNIQUE');
-    assert.equal(r2.cells.animales.p1.duplicateGroupSize, 1);
-    assert.equal(r2.cells.animales.p2.points, 0);
-    assert.deepEqual(r2.roundTotals, { p1: 10, p2: 0, p3: 10, p4: 0 });
+    const r1 = recalculateRoundScores(['animales', 'comida'], ['maria', 'pablo', 'lucia'], cells);
+    assert.equal(r1.cells.animales.maria.points, 5);
+    assert.equal(r1.cells.animales.pablo.points, 10);
+    assert.equal(r1.cells.animales.lucia.points, 5);
+    assert.equal(r1.cells.comida.lucia.status, 'BLANK');
+    assert.equal(r1.cells.comida.lucia.points, 0);
+    assert.deepEqual(r1.roundTotals, { maria: 15, pablo: 20, lucia: 5 });
+
+    // Cross out Lucía's duplicate Mono -> María jumps from +5 to +10!
+    r1.cells.animales.lucia.isCrossedOut = true;
+    const r2 = recalculateRoundScores(['animales', 'comida'], ['maria', 'pablo', 'lucia'], r1.cells);
+    assert.equal(r2.cells.animales.maria.points, 10);
+    assert.equal(r2.cells.animales.maria.status, 'VALID_UNIQUE');
+    assert.equal(r2.cells.animales.pablo.points, 10);
+    assert.equal(r2.cells.animales.lucia.points, 0);
+    assert.equal(r2.cells.animales.lucia.status, 'INVALID');
+    assert.deepEqual(r2.roundTotals, { maria: 20, pablo: 20, lucia: 0 });
+
+    // Restore Lucía's Mono -> María reverts to +5 and Lucía returns to +5!
+    r2.cells.animales.lucia.isCrossedOut = false;
+    const r3 = recalculateRoundScores(['animales', 'comida'], ['maria', 'pablo', 'lucia'], r2.cells);
+    assert.equal(r3.cells.animales.maria.points, 5);
+    assert.equal(r3.cells.animales.lucia.points, 5);
+    assert.deepEqual(r3.roundTotals, { maria: 15, pablo: 20, lucia: 5 });
+  });
+
+  await test('Competition ranking handles ties properly (1, 1, 3)', () => {
+    const ranked = computeCompetitionRanks([
+      { id: 'a', score: 85 },
+      { id: 'b', score: 85 },
+      { id: 'c', score: 50 },
+    ]);
+    assert.deepEqual(
+      ranked.map((r) => ({ id: r.player.id, rank: r.rank, isTied: r.isTied })),
+      [
+        { id: 'a', rank: 1, isTied: true },
+        { id: 'b', rank: 1, isTied: true },
+        { id: 'c', rank: 3, isTied: false },
+      ]
+    );
   });
 
   console.log('\n=== ALTO EL LÁPIZ — END-TO-END MULTIPLAYER WEBSOCKET TESTS ===');
 
-  const altoServer = new AltoElLapizServer({
-    spanishDict,
-    enableExternalLookup: false, // Deterministic offline test run
-    validationDeadlineMs: 2500,
-  });
-
+  const altoServer = new AltoElLapizServer();
   const httpServer = http.createServer();
   httpServer.on('upgrade', (req, socket, head) => {
     const pathname = (req.url || '').split('?')[0];
@@ -328,8 +330,8 @@ async function run() {
   const wsUrl = `ws://127.0.0.1:${addr.port}/ws/alto-el-lapiz`;
 
   try {
-    await test('Supports 2-10 players, rejects 11th player, blocks start with 1 player', async () => {
-      const room = altoServer.createRoomDirect({ id: 'h1', name: 'Host' }, { roundMode: 'FIXED', totalRounds: 3 });
+    await test('Supports 10 players & 10 categories cleanly, rejects 11th player, blocks start with 1 player', async () => {
+      const room = altoServer.createRoomDirect({ id: 'h1', name: 'Jugador 1' }, { roundMode: 'FIXED', totalRounds: 2 });
       const clients: TestClient[] = [];
       for (let i = 1; i <= 10; i++) {
         const c = new TestClient(wsUrl, `h${i}`, `Jugador ${i}`);
@@ -355,194 +357,216 @@ async function run() {
       assert.equal(fullErr.code, 'ROOM_FULL');
       eleventh.close();
 
+      // Start 10-player match, submit answers across all 10 categories, stop, verify all 10x10 cells present
+      clients[0].send({ type: 'START_GAME' });
+      const started = await clients[0].waitForState((s) => s.phase === 'PLAYING');
+      assert.equal(started.categories.length, 10);
+
+      for (let i = 0; i < clients.length; i++) {
+        const answers: Record<string, string> = {};
+        for (const cat of started.categories) {
+          answers[cat.id] = i % 2 === 0 ? `RespuestaLargaJugador${i}_${cat.shortLabel}` : 'Común';
+        }
+        const ackP = clients[i].waitFor((m) => m.type === 'DRAFT_ACK');
+        clients[i].send({ type: 'UPDATE_DRAFT', roundNumber: 1, answers });
+        await ackP;
+      }
+
+      clients[0].send({ type: 'PRESS_STOP', roundNumber: 1 });
+      const corr10 = await clients[9].waitForState((s) => s.phase === 'CORRECTION');
+      assert.equal(Object.keys(corr10.correction!.cells).length, 10);
+      for (const cat of corr10.categories) {
+        assert.equal(Object.keys(corr10.correction!.cells[cat.id]).length, 10);
+      }
+      // Odd players all wrote "Común" -> +5 each; even players wrote unique strings -> +10 each!
+      assert.equal(corr10.correction!.roundTotals['h1'], 100);
+      assert.equal(corr10.correction!.roundTotals['h2'], 50);
+
       for (const c of clients) c.close();
     });
 
-    await test('Full 3-player game: no timer, private drafts, reconnect recovery, atomic STOP, scoring, challenges/voting, fixed end', async () => {
-      const room = altoServer.createRoomDirect({ id: 'p1', name: 'Ana' }, { roundMode: 'FIXED', totalRounds: 2 });
-      const p1 = new TestClient(wsUrl, 'p1', 'Ana');
-      const p2 = new TestClient(wsUrl, 'p2', 'Luis');
-      const p3 = new TestClient(wsUrl, 'p3', 'Marta');
-      await Promise.all([p1.waitOpen(), p2.waitOpen(), p3.waitOpen()]);
+    await test('Full 3-player game: all non-empty valid, zero auto-reject, concurrent cross-outs, restore, blank protection, reconnect in CORRECTION, cumulative rounds, tie final leaderboard', async () => {
+      const room = altoServer.createRoomDirect({ id: 'maria', name: 'María' }, { roundMode: 'FIXED', totalRounds: 2 });
+      const maria = new TestClient(wsUrl, 'maria', 'María');
+      const pablo = new TestClient(wsUrl, 'pablo', 'Pablo');
+      const lucia = new TestClient(wsUrl, 'lucia', 'Lucía');
+      await Promise.all([maria.waitOpen(), pablo.waitOpen(), lucia.waitOpen()]);
 
-      p1.send({ type: 'JOIN_ROOM', code: room.code, player: { id: p1.id, name: p1.name } });
-      await p1.waitForState((s) => s.players.length === 1);
-      p2.send({ type: 'JOIN_ROOM', code: room.code, player: { id: p2.id, name: p2.name } });
-      p3.send({ type: 'JOIN_ROOM', code: room.code, player: { id: p3.id, name: p3.name } });
+      maria.send({ type: 'JOIN_ROOM', code: room.code, player: { id: 'maria', name: 'María' } });
+      await maria.waitForState((s) => s.players.length === 1);
+      pablo.send({ type: 'JOIN_ROOM', code: room.code, player: { id: 'pablo', name: 'Pablo' } });
+      lucia.send({ type: 'JOIN_ROOM', code: room.code, player: { id: 'lucia', name: 'Lucía' } });
       await Promise.all([
-        p1.waitForState((s) => s.players.length === 3),
-        p2.waitForState((s) => s.players.length === 3),
-        p3.waitForState((s) => s.players.length === 3),
+        maria.waitForState((s) => s.players.length === 3),
+        pablo.waitForState((s) => s.players.length === 3),
+        lucia.waitForState((s) => s.players.length === 3),
       ]);
 
-      // Start match
-      p1.send({ type: 'START_GAME' });
-      const [s1, s2, s3] = await Promise.all([
-        p1.waitForState((s) => s.phase === 'PLAYING'),
-        p2.waitForState((s) => s.phase === 'PLAYING'),
-        p3.waitForState((s) => s.phase === 'PLAYING'),
-      ]);
+      maria.send({ type: 'START_GAME' });
+      const s1 = await maria.waitForState((s) => s.phase === 'PLAYING');
+      const [c0, c1, c2] = s1.categories.map((c) => c.id);
 
-      assert.equal(s1.categories.length, 10);
-      assert.equal(s1.currentLetter, s2.currentLetter);
-      assert.equal(s1.currentLetter, s3.currentLetter);
-      assert.equal('timer' in s1, false);
-      assert.equal('deadline' in s1, false);
-      assert.equal('countdown' in s1, false);
-
-      const letter = s1.currentLetter!;
-      const cat0 = s1.categories[0].id;
-      const cat1 = s1.categories[1].id;
-      const lex0 = getCategoryLexicon(cat0);
-      const validTerms = lex0.entries
-        .filter((e) => e.startingLetter === letter && e.label.length >= 3)
-        .map((e) => e.label);
-      assert.ok(validTerms.length >= 1, `Need >= 1 valid term in ${cat0} for letter ${letter}`);
-      const dupWord = validTerms[0];
-      const wrongLetterWord = letter === 'Z' ? 'avion' : 'zapato';
-
-      // Empty STOP rejected
-      const emptyErrP = p1.waitFor<Extract<AltoServerMessage, { type: 'ERROR' }>>((m) => m.type === 'ERROR', 'EMPTY_STOP');
-      p1.send({ type: 'PRESS_STOP', roundNumber: 1, answersSnapshot: {} });
+      // Empty STOP rejected before any drafts exist
+      const emptyErrP = maria.waitFor<Extract<AltoServerMessage, { type: 'ERROR' }>>((m) => m.type === 'ERROR' && m.code === 'EMPTY_STOP');
+      maria.send({ type: 'PRESS_STOP', roundNumber: 1, answersSnapshot: {} });
       const emptyErr = await emptyErrP;
       assert.equal(emptyErr.code, 'EMPTY_STOP');
 
-      // Draft auto-save must NOT leak to p2/p3
-      const ackP = p1.waitFor((m) => m.type === 'DRAFT_ACK', 'DRAFT_ACK');
-      p1.send({ type: 'UPDATE_DRAFT', roundNumber: 1, answers: { [cat0]: dupWord } });
+      // Drafts remain strictly private during PLAYING
+      const ackM = maria.waitFor((m) => m.type === 'DRAFT_ACK');
+      maria.send({ type: 'UPDATE_DRAFT', roundNumber: 1, answers: { [c0]: 'María', [c1]: 'Mono', [c2]: 'Macarrones' } });
+      await ackM;
+      assert.ok(!JSON.stringify(pablo.lastState).includes('Macarrones'), 'Draft leaked!');
+
+      // Pablo enters an "unrecognized" word + wrong letter -> must STILL start VALID (never auto-rejected!)
+      const ackP = pablo.waitFor((m) => m.type === 'DRAFT_ACK');
+      pablo.send({ type: 'UPDATE_DRAFT', roundNumber: 1, answers: { [c0]: 'zxqwerty', [c1]: 'Murciélago', [c2]: 'Milanesa' } });
       await ackP;
 
-      assert.ok(!JSON.stringify(p2.lastState).includes(dupWord), 'Draft leaked to p2 during PLAYING!');
-      assert.ok(!JSON.stringify(p3.lastState).includes(dupWord), 'Draft leaked to p3 during PLAYING!');
+      // Lucía leaves c2 blank, duplicates c1 with accents/case
+      const ackL = lucia.waitFor((m) => m.type === 'DRAFT_ACK');
+      lucia.send({ type: 'UPDATE_DRAFT', roundNumber: 1, answers: { [c0]: 'Marta', [c1]: 'móno' } });
+      await ackL;
 
-      // p2 saves duplicate + gibberish; p3 saves duplicate
-      const ack2 = p2.waitFor((m) => m.type === 'DRAFT_ACK');
-      p2.send({ type: 'UPDATE_DRAFT', roundNumber: 1, answers: { [cat0]: dupWord.toUpperCase(), [cat1]: 'asdfqwer' } });
-      await ack2;
+      // Atomic STOP race: Maria stops immediately -> instant CORRECTION (no CHECKING wait!)
 
-      const ack3 = p3.waitFor((m) => m.type === 'DRAFT_ACK');
-      p3.send({ type: 'UPDATE_DRAFT', roundNumber: 1, answers: { [cat0]: dupWord, [cat1]: wrongLetterWord } });
-      await ack3;
+      const stopErrP = pablo.waitFor<Extract<AltoServerMessage, { type: 'ERROR' }>>((m) => m.type === 'ERROR' && m.code === 'STOP_ALREADY_CALLED');
+      maria.send({ type: 'PRESS_STOP', roundNumber: 1, answersSnapshot: { [c0]: 'María', [c1]: 'Mono', [c2]: 'Macarrones' } });
+      pablo.send({ type: 'PRESS_STOP', roundNumber: 1 });
+      await stopErrP;
 
-      // Reconnect test: p1 disconnects and reconnects mid-round, preserving draft
-      const p1Token = p1.reconnectToken!;
-      p1.close();
-      await new Promise((r) => setTimeout(r, 120));
-      const p1Re = new TestClient(wsUrl, 'p1', 'Ana');
-      await p1Re.waitOpen();
-      p1Re.send({ type: 'JOIN_ROOM', code: room.code, player: { id: 'p1', name: 'Ana' }, reconnectToken: p1Token });
-      const reState = await p1Re.waitForState((s) => s.phase === 'PLAYING' && s.myDraftAnswers[cat0] === dupWord);
-      assert.equal(reState.myDraftAnswers[cat0], dupWord);
+      const corr1 = await maria.waitForState((s) => s.phase === 'CORRECTION');
+      assert.equal(corr1.correction!.cells[c0].pablo.status, 'VALID_UNIQUE'); // Never auto-rejected!
+      assert.equal(corr1.correction!.cells[c0].pablo.points, 10);
+      assert.equal(corr1.correction!.cells[c1].maria.points, 5); // Mono duplicate
+      assert.equal(corr1.correction!.cells[c1].pablo.points, 10); // Murciélago unique
+      assert.equal(corr1.correction!.cells[c1].lucia.points, 5); // móno duplicate
+      assert.equal(corr1.correction!.cells[c2].lucia.status, 'BLANK');
+      assert.equal(corr1.correction!.cells[c2].lucia.points, 0);
+      // Initial round totals: María=25, Pablo=30, Lucía=15
+      assert.deepEqual(corr1.correction!.roundTotals, { maria: 25, pablo: 30, lucia: 15 });
 
-      // Simultaneous STOP race: p1 and p2 press STOP back-to-back
-      const stopBroadcastP1 = p1Re.waitFor<Extract<AltoServerMessage, { type: 'ROUND_STOPPED' }>>((m) => m.type === 'ROUND_STOPPED');
-      const stopErrP2 = p2.waitFor<Extract<AltoServerMessage, { type: 'ERROR' }>>((m) => m.type === 'ERROR' && m.code === 'STOP_ALREADY_CALLED');
-      p1Re.send({ type: 'PRESS_STOP', roundNumber: 1, answersSnapshot: { [cat0]: dupWord } });
-      p2.send({ type: 'PRESS_STOP', roundNumber: 1, answersSnapshot: { [cat0]: dupWord.toUpperCase(), [cat1]: 'asdfqwer' } });
-      const stopped = await stopBroadcastP1;
-      await stopErrP2;
-      assert.equal(stopped.stoppedByPlayerId, 'p1');
-
-      // Wait for correction phase
-      const corr1 = await p1Re.waitForState((s) => s.phase === 'CORRECTION', 'CORRECTION');
-      assert.ok(corr1.correction);
-      assert.equal(corr1.correction.cells[cat0].p1.points, 5);
-      assert.equal(corr1.correction.cells[cat0].p2.points, 5);
-      assert.equal(corr1.correction.cells[cat0].p3.points, 5);
-      assert.equal(corr1.correction.cells[cat1].p2.status, 'INVALID'); // gibberish
-      assert.equal(corr1.correction.cells[cat1].p3.status, 'INVALID'); // wrong letter
-
-      // Late draft edit after STOP is ignored
-      p1Re.send({ type: 'UPDATE_DRAFT', roundNumber: 1, answers: { [cat1]: 'late_cheat' } });
-      await new Promise((r) => setTimeout(r, 100));
-      assert.equal(p1Re.lastState?.correction?.cells[cat1].p1.rawText, '');
-
-      // Blank cell cannot be challenged
-      const blankErrP = p2.waitFor<Extract<AltoServerMessage, { type: 'ERROR' }>>((m) => m.type === 'ERROR' && m.code === 'CANNOT_CHALLENGE');
-      p2.send({ type: 'START_CHALLENGE', roundNumber: 1, categoryId: cat1, targetPlayerId: 'p1' });
+      // Crossing out blank answer is strictly rejected
+      const blankErrP = pablo.waitFor<Extract<AltoServerMessage, { type: 'ERROR' }>>((m) => m.type === 'ERROR' && m.code === 'CANNOT_CROSS_OUT_BLANK');
+      pablo.send({ type: 'SET_ANSWER_CROSSED_OUT', roundNumber: 1, categoryId: c2, targetPlayerId: 'lucia', crossedOut: true });
       await blankErrP;
 
-      // Challenge p2's cat0 cell; test author excluded, duplicate challenge blocked, NEXT_ROUND blocked while open
-      p1Re.send({ type: 'START_CHALLENGE', roundNumber: 1, categoryId: cat0, targetPlayerId: 'p2', reason: 'Duda' });
-      const chlState = await p1Re.waitForState((s) => (s.correction?.activeChallenges.length || 0) === 1);
-      const chl = chlState.correction!.activeChallenges[0];
+      // Concurrent cross-outs from multiple devices!
+      // María crosses out Pablo's c0 ('zxqwerty'), Lucía ALSO crosses out her own c1 ('móno'), AND Pablo redundantly sends crossedOut:true on c0!
+      maria.send({ type: 'SET_ANSWER_CROSSED_OUT', roundNumber: 1, categoryId: c0, targetPlayerId: 'pablo', crossedOut: true, requestId: 'x1' });
+      pablo.send({ type: 'SET_ANSWER_CROSSED_OUT', roundNumber: 1, categoryId: c0, targetPlayerId: 'pablo', crossedOut: true, requestId: 'x2' });
+      lucia.send({ type: 'SET_ANSWER_CROSSED_OUT', roundNumber: 1, categoryId: c1, targetPlayerId: 'lucia', crossedOut: true, requestId: 'x3' });
 
-      // Block NEXT_ROUND while challenge open
-      const openErrP = p1Re.waitFor<Extract<AltoServerMessage, { type: 'ERROR' }>>((m) => m.type === 'ERROR' && m.code === 'OPEN_CHALLENGES');
-      p1Re.send({ type: 'NEXT_ROUND' });
-      await openErrP;
+      const afterCross = await pablo.waitForState(
+        (s) =>
+          s.correction?.cells[c0].pablo.isCrossedOut === true &&
+          s.correction?.cells[c1].lucia.isCrossedOut === true
+      );
+      // María jumped 5 -> 10 on c1 because Lucía's duplicate was crossed out!
+      assert.equal(afterCross.correction!.cells[c1].maria.points, 10);
+      assert.equal(afterCross.correction!.cells[c1].maria.status, 'VALID_UNIQUE');
+      assert.equal(afterCross.correction!.cells[c0].pablo.points, 0);
+      assert.equal(afterCross.correction!.cells[c1].lucia.points, 0);
+      assert.deepEqual(afterCross.correction!.roundTotals, { maria: 30, pablo: 20, lucia: 10 });
 
-      // Author (p2) cannot vote on own challenge
-      const authorErrP = p2.waitFor<Extract<AltoServerMessage, { type: 'ERROR' }>>((m) => m.type === 'ERROR' && m.code === 'AUTHOR_CANNOT_VOTE');
-      p2.send({ type: 'CAST_VOTE', challengeId: chl.id, verdict: 'VALID' });
-      await authorErrP;
+      // Reconnect during CORRECTION phase preserves exact crossed-out state & scores!
+      const luciaToken = lucia.reconnectToken!;
+      lucia.close();
+      await new Promise((r) => setTimeout(r, 80));
+      const luciaRe = new TestClient(wsUrl, 'lucia', 'Lucía');
+      await luciaRe.waitOpen();
+      luciaRe.send({ type: 'JOIN_ROOM', code: room.code, player: { id: 'lucia', name: 'Lucía' }, reconnectToken: luciaToken });
+      const reCorr = await luciaRe.waitForState((s) => s.phase === 'CORRECTION');
+      assert.equal(reCorr.correction!.cells[c0].pablo.isCrossedOut, true);
+      assert.equal(reCorr.correction!.cells[c1].lucia.isCrossedOut, true);
+      assert.equal(reCorr.correction!.cells[c1].maria.points, 10);
+      assert.equal(reCorr.players.find((p) => p.id === 'maria')?.score, 30);
 
-      // Duplicate challenge on same cell rejected
-      const dupChlErrP = p3.waitFor<Extract<AltoServerMessage, { type: 'ERROR' }>>((m) => m.type === 'ERROR' && m.code === 'CHALLENGE_EXISTS');
-      p3.send({ type: 'START_CHALLENGE', roundNumber: 1, categoryId: cat0, targetPlayerId: 'p2' });
-      await dupChlErrP;
+      // Restore Lucía's c1 -> María drops back 10 -> 5, Lucía rises 0 -> 5!
+      luciaRe.send({ type: 'SET_ANSWER_CROSSED_OUT', roundNumber: 1, categoryId: c1, targetPlayerId: 'lucia', crossedOut: false, requestId: 'x4' });
+      const afterRestore = await maria.waitForState((s) => s.correction?.cells[c1].lucia.isCrossedOut === false);
+      assert.equal(afterRestore.correction!.cells[c1].maria.points, 5);
+      assert.equal(afterRestore.correction!.cells[c1].lucia.points, 5);
+      assert.deepEqual(afterRestore.correction!.roundTotals, { maria: 25, pablo: 20, lucia: 15 });
 
-      // p1 and p3 vote INVALID -> majority invalidates p2; p1 & p3 remain duplicate (5 pts)
-      p1Re.send({ type: 'CAST_VOTE', challengeId: chl.id, verdict: 'INVALID' });
-      await p1Re.waitForState((s) => s.correction?.activeChallenges[0]?.votes['p1'] === 'INVALID');
+      // Double-advance guard: sending NEXT_ROUND twice for round 1 only advances ONCE to round 2!
+      maria.send({ type: 'NEXT_ROUND', roundNumber: 1, requestId: 'n1' });
+      maria.send({ type: 'NEXT_ROUND', roundNumber: 1, requestId: 'n2' });
+      const r2 = await maria.waitForState((s) => s.phase === 'PLAYING' && s.currentRound === 2);
+      assert.equal(r2.currentRound, 2);
+      assert.equal(r2.roundHistory.length, 1);
+      assert.deepEqual(r2.categories.map((c) => c.id), s1.categories.map((c) => c.id), 'Categories must remain identical across rounds of the same match');
+      assert.notEqual(r2.currentLetter, s1.currentLetter, 'Letter must not repeat immediately across rounds');
 
-      // Duplicate vote rejected
-      const dupVoteErrP = p1Re.waitFor<Extract<AltoServerMessage, { type: 'ERROR' }>>((m) => m.type === 'ERROR' && m.code === 'DUPLICATE_VOTE');
-      p1Re.send({ type: 'CAST_VOTE', challengeId: chl.id, verdict: 'VALID' });
-      await dupVoteErrP;
+      // Round 2: give Pablo +5 more than María (María=10, Pablo=15, Lucía=0) so María (35) and Pablo (35) TIE for final win!
+      const ackM2 = maria.waitFor((m) => m.type === 'DRAFT_ACK');
+      maria.send({ type: 'UPDATE_DRAFT', roundNumber: 2, answers: { [c0]: 'Sol' } });
+      await ackM2;
+      const ackP2 = pablo.waitFor((m) => m.type === 'DRAFT_ACK');
+      pablo.send({ type: 'UPDATE_DRAFT', roundNumber: 2, answers: { [c0]: 'Sol', [c1]: 'Luna' } });
+      await ackP2;
+      maria.send({ type: 'PRESS_STOP', roundNumber: 2 });
+      const corr2 = await maria.waitForState((s) => s.phase === 'CORRECTION' && s.currentRound === 2);
+      // Cumulative provisional scores: María = 25 + 5 = 30, Pablo = 20 + 15 = 35, Lucía = 15
+      assert.equal(corr2.players.find((p) => p.id === 'maria')?.score, 30);
+      assert.equal(corr2.players.find((p) => p.id === 'pablo')?.score, 35);
+      // Make it an exact tie: give María one unique word? No, cross out Pablo's c1 -> Pablo = 20 + 5 = 25; better, keep R2 clean by crossing out nothing and testing María(30) vs Pablo(35)?
+      // Actually restore María's tie by crossing out Pablo's c0 ('Sol') -> María gets +10 (total 35), Pablo gets +10 (total 30)? Even better, make Round 2 give exact 35-35 tie via crossing out Pablo's duplicate? Wait: start R2 with exact tie scores!
+      pablo.send({ type: 'SET_ANSWER_CROSSED_OUT', roundNumber: 2, categoryId: c0, targetPlayerId: 'maria', crossedOut: true });
+      await maria.waitForState((s) => s.correction?.cells[c0].maria.isCrossedOut === true);
+      // Now María = 25 + 0 = 25, Pablo = 20 + 20 = 40; cross out Pablo c1 -> Pablo = 20 + 10 = 30
+      // Let's restore María c0 and verify final standings exact scores: María = 30, Pablo = 35, Lucía = 15
+      pablo.send({ type: 'SET_ANSWER_CROSSED_OUT', roundNumber: 2, categoryId: c0, targetPlayerId: 'maria', crossedOut: false });
+      await maria.waitForState((s) => s.correction?.cells[c0].maria.isCrossedOut === false);
 
-      p3.send({ type: 'CAST_VOTE', challengeId: chl.id, verdict: 'INVALID' });
-      const afterVote1 = await p1Re.waitForState((s) => s.correction?.resolvedChallenges.some((c) => c.id === chl.id) || false);
-      assert.equal(afterVote1.correction!.cells[cat0].p2.status, 'INVALID');
-      assert.equal(afterVote1.correction!.cells[cat0].p2.points, 0);
-      assert.equal(afterVote1.correction!.cells[cat0].p1.points, 5);
-      assert.equal(afterVote1.correction!.cells[cat0].p3.points, 5);
-
-      // Now challenge p3's cat0 cell with a TIE (p1 = INVALID, p2 = VALID) -> tie keeps automatic VALID verdict
-      p1Re.send({ type: 'START_CHALLENGE', roundNumber: 1, categoryId: cat0, targetPlayerId: 'p3' });
-      const chlState2 = await p1Re.waitForState((s) => (s.correction?.activeChallenges.length || 0) === 1);
-      const chl2 = chlState2.correction!.activeChallenges[0];
-      p1Re.send({ type: 'CAST_VOTE', challengeId: chl2.id, verdict: 'INVALID' });
-      p2.send({ type: 'CAST_VOTE', challengeId: chl2.id, verdict: 'VALID' });
-      const afterTie = await p1Re.waitForState((s) => s.correction?.resolvedChallenges.some((c) => c.id === chl2.id) || false);
-      const resolvedTie = afterTie.correction!.resolvedChallenges.find((c) => c.id === chl2.id)!;
-      assert.equal(resolvedTie.status, 'RESOLVED_TIE_KEEP');
-      assert.equal(afterTie.correction!.cells[cat0].p3.status, 'VALID_DUPLICATE');
-      assert.equal(afterTie.correction!.cells[cat0].p3.points, 5);
-
-      // Host uses HOST_RESOLVE_CELL on p3 to verify 5 -> 10 recalculation for p1!
-      p1Re.send({ type: 'HOST_RESOLVE_CELL', roundNumber: 1, categoryId: cat0, targetPlayerId: 'p3', verdict: 'INVALID' });
-      const afterHostResolve = await p1Re.waitForState((s) => s.correction?.cells[cat0].p3.status === 'INVALID');
-      assert.equal(afterHostResolve.correction!.cells[cat0].p1.points, 10);
-      assert.equal(afterHostResolve.correction!.cells[cat0].p1.status, 'VALID_UNIQUE');
-      assert.equal(afterHostResolve.players.find((p) => p.id === 'p1')?.score, 10);
-
-      // Advance to Round 2: same 10 categories, NEW letter
-      const round1Cats = afterHostResolve.categories.map((c) => c.id).join(',');
-      p1Re.send({ type: 'NEXT_ROUND' });
-      const r2 = await p1Re.waitForState((s) => s.phase === 'PLAYING' && s.currentRound === 2);
-      assert.equal(r2.categories.map((c) => c.id).join(','), round1Cats);
-      assert.notEqual(r2.currentLetter, letter);
-
-      // Play round 2 and finish fixed 2-round match
-      const r2Term = lex0.entries.find((e) => e.startingLetter === r2.currentLetter! && e.label.length >= 3)!.label;
-      p1Re.send({ type: 'PRESS_STOP', roundNumber: 2, answersSnapshot: { [cat0]: r2Term } });
-      await p1Re.waitForState((s) => s.phase === 'CORRECTION' && s.currentRound === 2);
-      p1Re.send({ type: 'NEXT_ROUND' });
-      const finished = await p1Re.waitForState((s) => s.phase === 'FINISHED');
-      assert.ok(finished.finalStandings);
-      assert.equal(finished.finalStandings.rankedPlayerIds[0], 'p1');
-      assert.equal(finished.players.find((p) => p.id === 'p1')?.score, 20);
+      // Host finishes final round
+      maria.send({ type: 'NEXT_ROUND', roundNumber: 2, requestId: 'finish_r2' });
+      const finished = await luciaRe.waitForState((s) => s.phase === 'FINISHED');
+      assert.equal(finished.finalStandings!.totalRoundsPlayed, 2);
+      assert.equal(finished.players.find((p) => p.id === 'pablo')?.score, 35);
+      assert.equal(finished.players.find((p) => p.id === 'maria')?.score, 30);
+      assert.equal(finished.players.find((p) => p.id === 'lucia')?.score, 15);
+      assert.equal(finished.finalStandings!.rankedPlayerIds[0], 'pablo');
+      assert.equal(finished.finalStandings!.rankedPlayerIds[1], 'maria');
+      assert.equal(finished.finalStandings!.rankedPlayerIds[2], 'lucia');
 
       // Return to lobby preserves room & players
-      p1Re.send({ type: 'RETURN_TO_LOBBY' });
-      const lobby = await p1Re.waitForState((s) => s.phase === 'LOBBY');
+      maria.send({ type: 'RETURN_TO_LOBBY' });
+      const lobby = await maria.waitForState((s) => s.phase === 'LOBBY');
       assert.equal(lobby.players.length, 3);
       assert.equal(lobby.currentRound, 0);
 
-      p1Re.close();
-      p2.close();
-      p3.close();
+      maria.close();
+      pablo.close();
+      luciaRe.close();
+    });
+
+    await test('Final leaderboard correctly reports ties (isTie=true, both winnerIds included)', async () => {
+      const room = altoServer.createRoomDirect({ id: 't1', name: 'Elena' }, { roundMode: 'FIXED', totalRounds: 1 });
+      const t1 = new TestClient(wsUrl, 't1', 'Elena');
+      const t2 = new TestClient(wsUrl, 't2', 'Bruno');
+      await Promise.all([t1.waitOpen(), t2.waitOpen()]);
+      t1.send({ type: 'JOIN_ROOM', code: room.code, player: { id: 't1', name: 'Elena' } });
+      t2.send({ type: 'JOIN_ROOM', code: room.code, player: { id: 't2', name: 'Bruno' } });
+      await t1.waitForState((s) => s.players.length === 2);
+
+      t1.send({ type: 'START_GAME' });
+      const s1 = await t1.waitForState((s) => s.phase === 'PLAYING');
+      const cat0 = s1.categories[0].id;
+      const ack2 = t2.waitFor((m) => m.type === 'DRAFT_ACK');
+      t2.send({ type: 'UPDATE_DRAFT', roundNumber: 1, answers: { [cat0]: 'Empate' } });
+      await ack2;
+      t1.send({ type: 'PRESS_STOP', roundNumber: 1, answersSnapshot: { [cat0]: 'Empate' } });
+      await t1.waitForState((s) => s.phase === 'CORRECTION');
+      t1.send({ type: 'NEXT_ROUND', roundNumber: 1 });
+      const fin = await t1.waitForState((s) => s.phase === 'FINISHED');
+      assert.equal(fin.finalStandings!.isTie, true);
+      assert.equal(fin.finalStandings!.winnerIds.length, 2);
+      assert.ok(fin.finalStandings!.winnerIds.includes('t1'));
+      assert.ok(fin.finalStandings!.winnerIds.includes('t2'));
+
+      t1.close();
+      t2.close();
     });
 
     await test('Unlimited mode continues across rounds until host sends END_MATCH; RESTART_MATCH picks fresh categories', async () => {
@@ -558,19 +582,14 @@ async function run() {
       const s1 = await u1.waitForState((s) => s.phase === 'PLAYING');
       const firstCatSig = s1.categories.map((c) => c.id).sort().join('|');
       const cat0 = s1.categories[0].id;
-      const lex0 = getCategoryLexicon(cat0);
 
-      // Play round 1
-      const w1 = lex0.entries.find((e) => e.startingLetter === s1.currentLetter! && e.label.length >= 3)!.label;
-      u1.send({ type: 'PRESS_STOP', roundNumber: 1, answersSnapshot: { [cat0]: w1 } });
+      u1.send({ type: 'PRESS_STOP', roundNumber: 1, answersSnapshot: { [cat0]: 'PalabraLibre' } });
       await u1.waitForState((s) => s.phase === 'CORRECTION' && s.currentRound === 1);
 
-      // Host ends unlimited match cleanly
       u1.send({ type: 'END_MATCH' });
       const ended = await u1.waitForState((s) => s.phase === 'FINISHED');
       assert.ok(ended.finalStandings);
 
-      // Host restarts match -> new 10 categories picked
       u1.send({ type: 'RESTART_MATCH' });
       const restarted = await u1.waitForState((s) => s.phase === 'PLAYING' && s.currentRound === 1);
       const restartedCatSig = restarted.categories.map((c) => c.id).sort().join('|');

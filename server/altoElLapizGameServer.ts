@@ -10,7 +10,6 @@ import {
   ALTO_MIN_PLAYERS,
   type AltoAnswerEvaluation,
   type AltoCategoryDef,
-  type AltoChallenge,
   type AltoClientMessage,
   type AltoConfig,
   type AltoFinalStandings,
@@ -27,8 +26,10 @@ import {
   pickNextRoundLetter,
   selectMatchCategories,
 } from '../src/data/altoElLapiz/selector';
-import { recalculateRoundScores } from '../src/data/altoElLapiz/scoring';
-import { validateRoundBatch } from './altoElLapizValidator';
+import {
+  buildStrictDuplicateKey,
+  recalculateRoundScores,
+} from '../src/data/altoElLapiz/scoring';
 import { roomRegistry } from './roomRegistry';
 import { SESSION_STABILITY_POLICY, roomSessionStore } from './roomSessionStore';
 
@@ -46,12 +47,9 @@ interface InternalRoundCorrection {
   stoppedByPlayerId: string;
   stoppedByName: string;
   stoppedAt: number;
-  checkingTimedOut: boolean;
   cells: Record<string, Record<string, AltoAnswerEvaluation>>;
   roundTotals: Record<string, number>;
   roundWinnerIds: string[];
-  challenges: AltoChallenge[];
-  pendingReviewCount: number;
 }
 
 interface InternalRoom {
@@ -88,6 +86,7 @@ interface ClientConn {
 }
 
 export interface AltoServerOptions {
+  /** Legacy options kept optional for backward compatibility; no automatic validation runs */
   spanishDict?: Set<string> | null;
   enableExternalLookup?: boolean;
   validationDeadlineMs?: number;
@@ -101,22 +100,16 @@ export class AltoElLapizServer {
   private rooms = new Map<string, InternalRoom>();
   private connections = new Map<WebSocket, ClientConn>();
   private recentCategorySignatures: string[] = [];
-  private spanishDict: Set<string> | null;
-  private enableExternalLookup: boolean;
-  private validationDeadlineMs: number;
   private seq = 0;
 
-  constructor(options: AltoServerOptions = {}) {
+  constructor(_options: AltoServerOptions = {}) {
     this.wss = new WebSocketServer({ noServer: true });
     this.wss.on('connection', (ws) => this.handleConnection(ws));
-    this.spanishDict = options.spanishDict ?? null;
-    this.enableExternalLookup = options.enableExternalLookup ?? true;
-    this.validationDeadlineMs = options.validationDeadlineMs ?? 4800;
     this.loadRecentCombos();
   }
 
-  public setSpanishDictionary(dict: Set<string> | null): void {
-    this.spanishDict = dict;
+  public setSpanishDictionary(_dict: Set<string> | null): void {
+    // No-op: automatic dictionary validation has been removed by design.
   }
 
   private secureRng(): number {
@@ -343,22 +336,15 @@ export class AltoElLapizServer {
   private serializeCorrection(room: InternalRoom): AltoRoundCorrectionPublic | null {
     const corr = room.correction;
     if (!corr) return null;
-    const activeChallenges = corr.challenges.filter((c) => c.status === 'OPEN');
-    const resolvedChallenges = corr.challenges.filter((c) => c.status !== 'OPEN');
     return {
       roundNumber: corr.roundNumber,
       letter: corr.letter,
       stoppedByPlayerId: corr.stoppedByPlayerId,
       stoppedByName: corr.stoppedByName,
       stoppedAt: corr.stoppedAt,
-      checkingTimedOut: corr.checkingTimedOut,
       cells: corr.cells,
       roundTotals: corr.roundTotals,
       roundWinnerIds: corr.roundWinnerIds,
-      activeChallenges,
-      resolvedChallenges,
-      pendingReviewCount: corr.pendingReviewCount,
-      openChallengesCount: activeChallenges.length,
     };
   }
 
@@ -580,17 +566,13 @@ export class AltoElLapizServer {
     if (!stillConnected) {
       player.isConnected = false;
       room.stateVersion += 1;
-      // Preserve player membership, drafts, and scores so reconnection is seamless
+      // Preserve player membership, drafts, review states, and scores so reconnection is seamless
       if (player.isHost) {
         this.scheduleHostTransfer(room);
       }
       const anyConnected = Array.from(room.players.values()).some((p) => p.isConnected);
       if (!anyConnected) {
         this.scheduleEmptyRoomCleanup(room);
-      }
-      // If there are open challenges, check if disconnection allows remaining voters to clinch
-      if (room.phase === 'CORRECTION' && room.correction) {
-        this.checkAutoResolveOpenChallenges(room);
       }
       this.broadcastState(room);
     }
@@ -634,16 +616,10 @@ export class AltoElLapizServer {
         this.handleUpdateDraft(ws, room, player, msg);
         break;
       case 'PRESS_STOP':
-        await this.handlePressStop(ws, room, player, msg);
+        this.handlePressStop(ws, room, player, msg);
         break;
-      case 'START_CHALLENGE':
-        this.handleStartChallenge(ws, room, player, msg);
-        break;
-      case 'CAST_VOTE':
-        this.handleCastVote(ws, room, player, msg);
-        break;
-      case 'HOST_RESOLVE_CELL':
-        this.handleHostResolveCell(ws, room, player, msg);
+      case 'SET_ANSWER_CROSSED_OUT':
+        this.handleSetAnswerCrossedOut(ws, room, player, msg);
         break;
       case 'NEXT_ROUND':
         this.handleNextRound(ws, room, player, msg);
@@ -837,12 +813,12 @@ export class AltoElLapizServer {
     });
   }
 
-  private async handlePressStop(
+  private handlePressStop(
     ws: WebSocket,
     room: InternalRoom,
     player: AltoPlayer,
     msg: Extract<AltoClientMessage, { type: 'PRESS_STOP' }>
-  ): Promise<void> {
+  ): void {
     // Atomic server-authoritative guard: first valid stop strictly wins!
     if (room.phase !== 'PLAYING' || room.stoppedByPlayerId || msg.roundNumber !== room.currentRound) {
       this.send(ws, {
@@ -874,21 +850,22 @@ export class AltoElLapizServer {
       return;
     }
 
-    // Lock synchronously BEFORE any async validation call!
+    // Lock answers synchronously and immediately mark ALL non-empty answers as valid
+    // (no automatic dictionary, AI, or correctness rejection).
     room.drafts.set(player.id, stopperDraft);
     player.filledCount = stopperFilled;
     player.hasDraftAnswer = true;
     player.stopsTriggered += 1;
 
-    room.phase = 'CHECKING';
     room.stoppedByPlayerId = player.id;
     room.stoppedByName = player.name;
     const stoppedAt = Date.now();
     const roundNumber = room.currentRound;
     const letter = room.currentLetter || 'A';
 
+    const playerIds = Array.from(room.players.keys());
     const snapshot: Record<string, Record<string, string>> = {};
-    for (const pid of room.players.keys()) {
+    for (const pid of playerIds) {
       const pDraft = room.drafts.get(pid) || {};
       snapshot[pid] = {};
       for (const cat of room.categories) {
@@ -896,77 +873,41 @@ export class AltoElLapizServer {
       }
     }
     room.lockedAnswers = snapshot;
-    room.stateVersion += 1;
-
-    this.broadcastRaw(room, {
-      type: 'ROUND_STOPPED',
-      roundNumber,
-      stoppedByPlayerId: player.id,
-      stoppedByName: player.name,
-      serverTime: stoppedAt,
-    });
-    this.broadcastState(room);
-
-    // Run bounded hybrid validation (local lexicon + optional Spanish dict + bounded Wikidata)
-    const playerIds = Array.from(room.players.keys());
-    const { results, timedOut } = await validateRoundBatch(
-      room.categories,
-      playerIds,
-      snapshot,
-      letter,
-      {
-        spanishDict: this.spanishDict,
-        enableExternalLookup: this.enableExternalLookup,
-        globalDeadlineMs: this.validationDeadlineMs,
-      }
-    );
-
-    // Guard against room being restarted/returned to lobby while validation ran
-    if (room.phase !== 'CHECKING' || room.currentRound !== roundNumber) return;
 
     const rawCells: Record<string, Record<string, AltoAnswerEvaluation>> = {};
     for (const cat of room.categories) {
       rawCells[cat.id] = {};
       for (const pid of playerIds) {
-        const rawText = snapshot[pid]?.[cat.id] || '';
-        if (!rawText.trim()) {
+        const rawText = (snapshot[pid]?.[cat.id] || '').trim();
+        if (!rawText) {
           rawCells[cat.id][pid] = {
             playerId: pid,
             categoryId: cat.id,
             rawText: '',
             normalizedText: '',
             canonicalKey: '',
+            isCrossedOut: false,
+            crossedOutByPlayerId: null,
+            crossedOutByName: null,
             status: 'BLANK',
-            autoStatus: 'BLANK',
             points: 0,
-            reason: 'En blanco',
-            validationSource: 'LOCAL',
             duplicateGroupSize: 0,
-            overriddenBy: null,
           };
           continue;
         }
-        const v = results[cat.id]?.[pid];
-        const initialStatus =
-          v?.isValid === true
-            ? 'VALID_UNIQUE'
-            : v?.isValid === false
-            ? 'INVALID'
-            : 'NEEDS_REVIEW';
-
+        const key = buildStrictDuplicateKey(rawText);
         rawCells[cat.id][pid] = {
           playerId: pid,
           categoryId: cat.id,
           rawText,
-          normalizedText: v?.normalizedText || rawText.toLowerCase(),
-          canonicalKey: v?.canonicalKey || rawText.toLowerCase(),
-          status: initialStatus,
-          autoStatus: initialStatus,
+          normalizedText: key,
+          canonicalKey: key,
+          isCrossedOut: false,
+          crossedOutByPlayerId: null,
+          crossedOutByName: null,
+          status: 'VALID_UNIQUE',
           points: 0,
-          reason: v?.reason || 'Por revisar entre todos',
-          validationSource: v?.validationSource || 'LOCAL',
           duplicateGroupSize: 0,
-          overriddenBy: null,
         };
       }
     }
@@ -983,247 +924,55 @@ export class AltoElLapizServer {
       stoppedByPlayerId: player.id,
       stoppedByName: player.name,
       stoppedAt,
-      checkingTimedOut: timedOut,
       cells: recalc.cells,
       roundTotals: recalc.roundTotals,
       roundWinnerIds: recalc.roundWinnerIds,
-      challenges: [],
-      pendingReviewCount: recalc.pendingReviewCount,
     };
 
     room.phase = 'CORRECTION';
     room.stateVersion += 1;
     this.syncCumulativePlayerStats(room);
-    this.broadcastState(room);
-  }
 
-  private handleStartChallenge(
-    ws: WebSocket,
-    room: InternalRoom,
-    challenger: AltoPlayer,
-    msg: Extract<AltoClientMessage, { type: 'START_CHALLENGE' }>
-  ): void {
-    if (room.phase !== 'CORRECTION' || !room.correction) return;
-    if (msg.roundNumber !== room.correction.roundNumber) return;
-    if (!this.recordRequestId(room, msg.requestId)) return;
-
-    const corr = room.correction;
-    const cell = corr.cells[msg.categoryId]?.[msg.targetPlayerId];
-    if (!cell || !cell.rawText.trim()) {
-      this.send(ws, { type: 'ERROR', code: 'CANNOT_CHALLENGE', message: 'No se puede impugnar una respuesta en blanco.' });
-      return;
-    }
-
-    // One active challenge per answer cell
-    const alreadyOpen = corr.challenges.some(
-      (c) =>
-        c.status === 'OPEN' &&
-        c.categoryId === msg.categoryId &&
-        c.targetPlayerId === msg.targetPlayerId
-    );
-    if (alreadyOpen) {
-      this.send(ws, { type: 'ERROR', code: 'CHALLENGE_EXISTS', message: 'Ya hay una votación abierta para esa respuesta.' });
-      return;
-    }
-
-    const targetPlayer = room.players.get(msg.targetPlayerId);
-    const category = room.categories.find((c) => c.id === msg.categoryId);
-    if (!targetPlayer || !category) return;
-
-    // Exclude answer author from voting
-    const eligibleVoterIds = Array.from(room.players.values())
-      .filter((p) => p.id !== msg.targetPlayerId && p.isConnected)
-      .map((p) => p.id);
-
-    // Edge case: 2-player game where author is the only connected player? Fallback to any non-author in room
-    const finalEligible =
-      eligibleVoterIds.length > 0
-        ? eligibleVoterIds
-        : Array.from(room.players.keys()).filter((id) => id !== msg.targetPlayerId);
-
-    if (finalEligible.length === 0) {
-      this.send(ws, { type: 'ERROR', code: 'NO_VOTERS', message: 'No hay suficientes jugadores para votar.' });
-      return;
-    }
-
-    const challenge: AltoChallenge = {
-      id: this.nextId('chl'),
-      roundNumber: corr.roundNumber,
-      categoryId: msg.categoryId,
-      targetPlayerId: msg.targetPlayerId,
-      challengerPlayerId: challenger.id,
-      challengerName: challenger.name,
-      targetPlayerName: targetPlayer.name,
-      categoryLabel: category.label,
-      answerText: cell.rawText,
-      reason: this.sanitizeAnswer(msg.reason),
-      eligibleVoterIds: finalEligible,
-      votes: {},
-      status: 'OPEN',
-      createdAt: Date.now(),
-    };
-
-    corr.challenges.push(challenge);
-    room.stateVersion += 1;
-    this.broadcastRaw(room, { type: 'CHALLENGE_UPDATED', challenge, serverTime: Date.now() });
-    this.broadcastNotification(
-      room,
-      `${challenger.name} pide votar «${cell.rawText}» (${category.label}) de ${targetPlayer.name}.`,
-      'warning'
-    );
-    this.broadcastState(room);
-  }
-
-  private handleCastVote(
-    ws: WebSocket,
-    room: InternalRoom,
-    voter: AltoPlayer,
-    msg: Extract<AltoClientMessage, { type: 'CAST_VOTE' }>
-  ): void {
-    if (room.phase !== 'CORRECTION' || !room.correction) return;
-    if (!this.recordRequestId(room, msg.requestId)) return;
-
-    const challenge = room.correction.challenges.find((c) => c.id === msg.challengeId);
-    if (!challenge || challenge.status !== 'OPEN') return;
-
-    if (voter.id === challenge.targetPlayerId) {
-      this.send(ws, { type: 'ERROR', code: 'AUTHOR_CANNOT_VOTE', message: 'El autor de la respuesta no puede votar.' });
-      return;
-    }
-    if (!challenge.eligibleVoterIds.includes(voter.id)) {
-      this.send(ws, { type: 'ERROR', code: 'NOT_ELIGIBLE', message: 'No puedes votar en esta impugnación.' });
-      return;
-    }
-    if (challenge.votes[voter.id]) {
-      this.send(ws, { type: 'ERROR', code: 'DUPLICATE_VOTE', message: 'Ya has emitido tu voto.' });
-      return;
-    }
-    if (msg.verdict !== 'VALID' && msg.verdict !== 'INVALID') return;
-
-    challenge.votes[voter.id] = msg.verdict;
-    this.tryResolveChallenge(room, challenge);
-    room.stateVersion += 1;
-    this.broadcastRaw(room, { type: 'CHALLENGE_UPDATED', challenge, serverTime: Date.now() });
-    this.broadcastState(room);
-  }
-
-  private checkAutoResolveOpenChallenges(room: InternalRoom): void {
-    if (!room.correction) return;
-    for (const c of room.correction.challenges) {
-      if (c.status === 'OPEN') {
-        this.tryResolveChallenge(room, c);
-      }
-    }
-  }
-
-  private tryResolveChallenge(room: InternalRoom, challenge: AltoChallenge): void {
-    const corr = room.correction;
-    if (!corr || challenge.status !== 'OPEN') return;
-
-    const activeEligible = challenge.eligibleVoterIds.filter((id) => {
-      const p = room.players.get(id);
-      return Boolean(p && (p.isConnected || challenge.votes[id]));
+    this.broadcastRaw(room, {
+      type: 'ROUND_STOPPED',
+      roundNumber,
+      stoppedByPlayerId: player.id,
+      stoppedByName: player.name,
+      serverTime: stoppedAt,
     });
-
-    const totalEligible = Math.max(1, activeEligible.length);
-    let validVotes = 0;
-    let invalidVotes = 0;
-    for (const id of activeEligible) {
-      const v = challenge.votes[id];
-      if (v === 'VALID') validVotes += 1;
-      else if (v === 'INVALID') invalidVotes += 1;
-    }
-
-    const castCount = validVotes + invalidVotes;
-    const remaining = totalEligible - castCount;
-
-    let finalDecision: 'VALID' | 'INVALID' | 'TIE' | null = null;
-    if (validVotes > invalidVotes + remaining) finalDecision = 'VALID';
-    else if (invalidVotes > validVotes + remaining) finalDecision = 'INVALID';
-    else if (castCount >= totalEligible) {
-      if (validVotes > invalidVotes) finalDecision = 'VALID';
-      else if (invalidVotes > validVotes) finalDecision = 'INVALID';
-      else finalDecision = 'TIE';
-    }
-
-    if (!finalDecision) return;
-
-    const cell = corr.cells[challenge.categoryId]?.[challenge.targetPlayerId];
-    if (!cell) return;
-
-    if (finalDecision === 'VALID') {
-      cell.status = 'VALID_UNIQUE';
-      cell.reason = `Aprobada por votación (${validVotes}-${invalidVotes})`;
-      cell.validationSource = 'CHALLENGE';
-      cell.overriddenBy = 'CHALLENGE';
-      challenge.status = 'RESOLVED_VALID';
-      challenge.resolutionNote = `Aprobada (${validVotes}–${invalidVotes}).`;
-    } else if (finalDecision === 'INVALID') {
-      cell.status = 'INVALID';
-      cell.reason = `Invalidada por votación (${invalidVotes}-${validVotes})`;
-      cell.validationSource = 'CHALLENGE';
-      cell.overriddenBy = 'CHALLENGE';
-      challenge.status = 'RESOLVED_INVALID';
-      challenge.resolutionNote = `Invalidada (${invalidVotes}–${validVotes}).`;
-    } else {
-      // Tie preserves original automatic validation verdict!
-      if (cell.autoStatus === 'NEEDS_REVIEW') {
-        // Leave cell marked NEEDS_REVIEW so host can make the final tie-break
-        challenge.status = 'RESOLVED_TIE_KEEP';
-        challenge.resolutionNote = `Empate (${validVotes}–${invalidVotes}). El anfitrión decide.`;
-      } else {
-        cell.status = cell.autoStatus;
-        cell.reason = `Empate (${validVotes}-${invalidVotes}): se mantiene resultado automático`;
-        challenge.status = 'RESOLVED_TIE_KEEP';
-        challenge.resolutionNote = `Empate (${validVotes}–${invalidVotes}): se mantiene veredicto automático.`;
-      }
-    }
-
-    challenge.resolvedAt = Date.now();
-    this.recomputeCorrectionState(room);
-    this.broadcastNotification(
-      room,
-      `«${challenge.answerText}»: ${challenge.resolutionNote}`,
-      finalDecision === 'INVALID' ? 'warning' : 'success'
-    );
+    this.broadcastState(room);
   }
 
-  private handleHostResolveCell(
+  private handleSetAnswerCrossedOut(
     ws: WebSocket,
     room: InternalRoom,
     player: AltoPlayer,
-    msg: Extract<AltoClientMessage, { type: 'HOST_RESOLVE_CELL' }>
+    msg: Extract<AltoClientMessage, { type: 'SET_ANSWER_CROSSED_OUT' }>
   ): void {
-    if (!player.isHost) {
-      this.send(ws, { type: 'ERROR', code: 'FORBIDDEN', message: 'Solo el anfitrión puede resolver empates o dudas.' });
-      return;
-    }
     if (room.phase !== 'CORRECTION' || !room.correction) return;
     if (msg.roundNumber !== room.correction.roundNumber) return;
     if (!this.recordRequestId(room, msg.requestId)) return;
 
     const corr = room.correction;
     const cell = corr.cells[msg.categoryId]?.[msg.targetPlayerId];
-    if (!cell || !cell.rawText.trim()) return;
+    if (!cell) return;
 
-    cell.status = msg.verdict === 'VALID' ? 'VALID_UNIQUE' : 'INVALID';
-    cell.reason = msg.verdict === 'VALID' ? 'Validada por anfitrión' : 'Invalidada por anfitrión';
-    cell.validationSource = 'HOST';
-    cell.overriddenBy = 'HOST';
-
-    // Close any matching open challenge cleanly
-    for (const c of corr.challenges) {
-      if (
-        c.status === 'OPEN' &&
-        c.categoryId === msg.categoryId &&
-        c.targetPlayerId === msg.targetPlayerId
-      ) {
-        c.status = 'RESOLVED_HOST';
-        c.resolutionNote =
-          msg.verdict === 'VALID' ? 'Aprobada por el anfitrión.' : 'Invalidada por el anfitrión.';
-        c.resolvedAt = Date.now();
-      }
+    if (!cell.rawText.trim()) {
+      this.send(ws, {
+        type: 'ERROR',
+        code: 'CANNOT_CROSS_OUT_BLANK',
+        message: 'Una respuesta vacía siempre vale 0 puntos.',
+      });
+      return;
     }
+
+    const nextCrossed = Boolean(msg.crossedOut);
+    // Idempotent guard: skip duplicate broadcast if state already matches
+    if (cell.isCrossedOut === nextCrossed) return;
+
+    cell.isCrossedOut = nextCrossed;
+    cell.crossedOutByPlayerId = nextCrossed ? player.id : null;
+    cell.crossedOutByName = nextCrossed ? player.name : null;
 
     this.recomputeCorrectionState(room);
     room.stateVersion += 1;
@@ -1241,7 +990,6 @@ export class AltoElLapizServer {
     corr.cells = recalc.cells;
     corr.roundTotals = recalc.roundTotals;
     corr.roundWinnerIds = recalc.roundWinnerIds;
-    corr.pendingReviewCount = recalc.pendingReviewCount;
     this.syncCumulativePlayerStats(room);
   }
 
@@ -1256,17 +1004,8 @@ export class AltoElLapizServer {
       return;
     }
     if (room.phase !== 'CORRECTION' || !room.correction) return;
+    if (typeof msg.roundNumber === 'number' && msg.roundNumber !== room.currentRound) return;
     if (!this.recordRequestId(room, msg.requestId)) return;
-
-    const openChallenges = room.correction.challenges.filter((c) => c.status === 'OPEN');
-    if (openChallenges.length > 0) {
-      this.send(ws, {
-        type: 'ERROR',
-        code: 'OPEN_CHALLENGES',
-        message: 'Termina todas las votaciones pendientes antes de continuar.',
-      });
-      return;
-    }
 
     this.commitCurrentRoundToHistory(room);
 
@@ -1419,7 +1158,6 @@ export class AltoElLapizServer {
       // Mid-match leave marks player disconnected without destroying the match
       player.isConnected = false;
       if (player.isHost) this.scheduleHostTransfer(room);
-      if (room.phase === 'CORRECTION') this.checkAutoResolveOpenChallenges(room);
     }
 
     room.stateVersion += 1;

@@ -18,13 +18,13 @@ export const AltoElLapizGame: React.FC<AltoElLapizGameProps> = ({
   initialRoomCode,
 }) => {
   const {
-    playerId,
     isHost,
     roomState,
     errorMsg,
     clearError,
     notification,
     isSubmitting,
+    isAdvancing,
     localDrafts,
     draftSyncState,
     stopNotice,
@@ -174,11 +174,9 @@ export const AltoElLapizGame: React.FC<AltoElLapizGameProps> = ({
         {roomState.phase === 'CORRECTION' && (
           <AltoElLapizCorrectionView
             roomState={roomState}
-            playerId={playerId}
             isHost={isHost}
-            onStartChallenge={actions.startChallenge}
-            onCastVote={actions.castVote}
-            onHostResolveCell={actions.hostResolveCell}
+            isAdvancing={isAdvancing}
+            onSetAnswerCrossedOut={actions.setAnswerCrossedOut}
             onNextRound={actions.nextRound}
             onRequestEndMatch={() => setConfirmMode('END_MATCH')}
             onRequestRestart={() => setConfirmMode('RESTART')}

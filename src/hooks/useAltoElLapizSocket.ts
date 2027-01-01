@@ -18,6 +18,7 @@ import {
   safeCloseWebSocket,
   safeSendWebSocket,
 } from '../utils/safeWebSocket';
+import { recalculateRoundScores } from '../data/altoElLapiz/scoring';
 import { reportConnectionStatus } from '../utils/connectionResilience';
 
 const PLAYER_ID_KEY = 'fam2play_alto_player_id';
@@ -104,6 +105,7 @@ export function useAltoElLapizSocket(initialRoomCode?: string | null) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [notification, setNotification] = useState<AltoNotification | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isAdvancing, setIsAdvancing] = useState(false);
   const [localDrafts, setLocalDrafts] = useState<Record<string, string>>({});
   const [draftSyncState, setDraftSyncState] = useState<'IDLE' | 'SAVING' | 'SAVED'>('IDLE');
   const [stopNotice, setStopNotice] = useState<{ name: string; roundNumber: number } | null>(null);
@@ -238,7 +240,24 @@ export function useAltoElLapizSocket(initialRoomCode?: string | null) {
               activeRoundRef.current = msg.state.currentRound;
             }
 
-            setRoomState(msg.state);
+            setRoomState((prev) => {
+              // Ignore stale out-of-order state packets for the same room
+              if (
+                prev &&
+                prev.code === msg.state.code &&
+                msg.state.stateVersion < prev.stateVersion
+              ) {
+                return prev;
+              }
+              if (
+                !prev ||
+                prev.phase !== msg.state.phase ||
+                prev.currentRound !== msg.state.currentRound
+              ) {
+                setIsAdvancing(false);
+              }
+              return msg.state;
+            });
           } else if (msg.type === 'DRAFT_ACK') {
             setDraftSyncState('SAVED');
           } else if (msg.type === 'ROUND_STOPPED') {
@@ -247,6 +266,7 @@ export function useAltoElLapizSocket(initialRoomCode?: string | null) {
             showNotification({ id: msg.id, text: msg.text, variant: msg.variant });
           } else if (msg.type === 'ERROR') {
             setIsSubmitting(false);
+            setIsAdvancing(false);
             setErrorMsg(msg.message);
           }
         },
@@ -416,32 +436,71 @@ export function useAltoElLapizSocket(initialRoomCode?: string | null) {
         sendMessage({ type: 'UPDATE_CONFIG', config, requestId: makeReqId('cfg') }),
       startGame: () =>
         sendMessage({ type: 'START_GAME', requestId: makeReqId('start') }),
-      startChallenge: (categoryId: string, targetPlayerId: string, reason?: string) => {
-        if (!roomState) return;
+      setAnswerCrossedOut: (
+        categoryId: string,
+        targetPlayerId: string,
+        crossedOut: boolean
+      ) => {
+        setRoomState((prev) => {
+          if (!prev || prev.phase !== 'CORRECTION' || !prev.correction) return prev;
+          const prevCell = prev.correction.cells[categoryId]?.[targetPlayerId];
+          if (!prevCell || !prevCell.rawText.trim() || prevCell.isCrossedOut === crossedOut) {
+            return prev;
+          }
+          const nextCells = {
+            ...prev.correction.cells,
+            [categoryId]: {
+              ...prev.correction.cells[categoryId],
+              [targetPlayerId]: {
+                ...prevCell,
+                isCrossedOut: crossedOut,
+                crossedOutByPlayerId: crossedOut ? playerId : null,
+              },
+            },
+          };
+          const recalc = recalculateRoundScores(
+            prev.categories.map((c) => c.id),
+            prev.players.map((p) => p.id),
+            nextCells
+          );
+          const nextPlayers = prev.players.map((p) => {
+            const delta =
+              (recalc.roundTotals[p.id] ?? 0) - (prev.correction!.roundTotals[p.id] ?? 0);
+            return delta === 0 ? p : { ...p, score: p.score + delta };
+          });
+          // Keep stateVersion unchanged so the authoritative server packet always reconciles cleanly
+          return {
+            ...prev,
+            players: nextPlayers,
+            correction: {
+              ...prev.correction,
+              cells: recalc.cells,
+              roundTotals: recalc.roundTotals,
+              roundWinnerIds: recalc.roundWinnerIds,
+            },
+          };
+        });
+
+        if (!roomState || roomState.phase !== 'CORRECTION' || !roomState.correction) return;
         sendMessage({
-          type: 'START_CHALLENGE',
-          roundNumber: roomState.currentRound,
+          type: 'SET_ANSWER_CROSSED_OUT',
+          roundNumber: roomState.correction.roundNumber,
           categoryId,
           targetPlayerId,
-          reason,
-          requestId: makeReqId('chl'),
+          crossedOut,
+          requestId: makeReqId('cross'),
         });
       },
-      castVote: (challengeId: string, verdict: 'VALID' | 'INVALID') =>
-        sendMessage({ type: 'CAST_VOTE', challengeId, verdict, requestId: makeReqId('vote') }),
-      hostResolveCell: (categoryId: string, targetPlayerId: string, verdict: 'VALID' | 'INVALID') => {
-        if (!roomState) return;
-        sendMessage({
-          type: 'HOST_RESOLVE_CELL',
+      nextRound: () => {
+        if (!roomState || roomState.phase !== 'CORRECTION') return;
+        setIsAdvancing(true);
+        const sent = sendMessage({
+          type: 'NEXT_ROUND',
           roundNumber: roomState.currentRound,
-          categoryId,
-          targetPlayerId,
-          verdict,
-          requestId: makeReqId('hres'),
+          requestId: makeReqId('next'),
         });
+        if (!sent) setIsAdvancing(false);
       },
-      nextRound: () =>
-        sendMessage({ type: 'NEXT_ROUND', requestId: makeReqId('next') }),
       endMatch: () =>
         sendMessage({ type: 'END_MATCH', requestId: makeReqId('end') }),
       restartMatch: () =>
@@ -449,7 +508,7 @@ export function useAltoElLapizSocket(initialRoomCode?: string | null) {
       returnToLobby: () =>
         sendMessage({ type: 'RETURN_TO_LOBBY', requestId: makeReqId('lobby') }),
     }),
-    [makeReqId, roomState, sendMessage]
+    [makeReqId, playerId, roomState, sendMessage]
   );
 
   const isHost = Boolean(roomState && roomState.hostId === playerId);
@@ -462,6 +521,7 @@ export function useAltoElLapizSocket(initialRoomCode?: string | null) {
     clearError: () => setErrorMsg(null),
     notification,
     isSubmitting,
+    isAdvancing,
     localDrafts,
     draftSyncState,
     stopNotice,

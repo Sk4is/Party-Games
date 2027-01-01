@@ -142,7 +142,7 @@ export const AltoElLapizPlayView: React.FC<AltoElLapizPlayViewProps> = ({
               {isChecking ? (
                 <>
                   <Loader2 className="w-6 h-6 animate-spin" />
-                  Corrigiendo respuestas...
+                  Cerrando la ronda...
                 </>
               ) : (
                 <>
@@ -172,7 +172,7 @@ export const AltoElLapizPlayView: React.FC<AltoElLapizPlayViewProps> = ({
               </p>
               <div className="flex items-center justify-center gap-2 text-xs font-semibold text-[#5b5043]">
                 <Loader2 className="w-4 h-4 animate-spin" />
-                Revisando y detectando repetidas...
+                Mostrando respuestas...
               </div>
             </div>
           </div>

@@ -40,16 +40,7 @@ export type AltoAnswerStatus =
   | 'VALID_UNIQUE'
   | 'VALID_DUPLICATE'
   | 'INVALID'
-  | 'BLANK'
-  | 'NEEDS_REVIEW';
-
-export type AltoValidationSource =
-  | 'LOCAL'
-  | 'SPANISH_DICT'
-  | 'WIKIDATA'
-  | 'HEURISTIC'
-  | 'CHALLENGE'
-  | 'HOST';
+  | 'BLANK';
 
 export type AltoEntityMode = 'dictionary' | 'named_entity' | 'descriptive';
 
@@ -114,32 +105,12 @@ export interface AltoAnswerEvaluation {
   rawText: string;
   normalizedText: string;
   canonicalKey: string;
+  isCrossedOut: boolean;
+  crossedOutByPlayerId?: string | null;
+  crossedOutByName?: string | null;
   status: AltoAnswerStatus;
-  autoStatus: AltoAnswerStatus; // Original automatic verdict preserved for tie-breaks
   points: number;
-  reason: string;
-  validationSource: AltoValidationSource;
   duplicateGroupSize: number;
-  overriddenBy?: 'CHALLENGE' | 'HOST' | null;
-}
-
-export interface AltoChallenge {
-  id: string;
-  roundNumber: number;
-  categoryId: string;
-  targetPlayerId: string;
-  challengerPlayerId: string;
-  challengerName: string;
-  targetPlayerName: string;
-  categoryLabel: string;
-  answerText: string;
-  reason?: string;
-  eligibleVoterIds: string[];
-  votes: Record<string, 'VALID' | 'INVALID'>; // voterId -> verdict
-  status: 'OPEN' | 'RESOLVED_VALID' | 'RESOLVED_INVALID' | 'RESOLVED_TIE_KEEP' | 'RESOLVED_HOST';
-  resolutionNote?: string;
-  createdAt: number;
-  resolvedAt?: number;
 }
 
 export interface AltoRoundCorrectionPublic {
@@ -148,16 +119,11 @@ export interface AltoRoundCorrectionPublic {
   stoppedByPlayerId: string;
   stoppedByName: string;
   stoppedAt: number;
-  checkingTimedOut?: boolean;
   /** categoryId -> playerId -> evaluation */
   cells: Record<string, Record<string, AltoAnswerEvaluation>>;
   /** playerId -> round total */
   roundTotals: Record<string, number>;
   roundWinnerIds: string[];
-  activeChallenges: AltoChallenge[];
-  resolvedChallenges: AltoChallenge[];
-  pendingReviewCount: number;
-  openChallengesCount: number;
 }
 
 export interface AltoRoundHistorySummary {
@@ -234,29 +200,16 @@ export type AltoClientMessage =
       requestId?: string;
     }
   | {
-      type: 'START_CHALLENGE';
+      type: 'SET_ANSWER_CROSSED_OUT';
       roundNumber: number;
       categoryId: string;
       targetPlayerId: string;
-      reason?: string;
-      requestId?: string;
-    }
-  | {
-      type: 'CAST_VOTE';
-      challengeId: string;
-      verdict: 'VALID' | 'INVALID';
-      requestId?: string;
-    }
-  | {
-      type: 'HOST_RESOLVE_CELL';
-      roundNumber: number;
-      categoryId: string;
-      targetPlayerId: string;
-      verdict: 'VALID' | 'INVALID';
+      crossedOut: boolean;
       requestId?: string;
     }
   | {
       type: 'NEXT_ROUND';
+      roundNumber?: number;
       requestId?: string;
     }
   | {
@@ -296,11 +249,6 @@ export type AltoServerMessage =
       roundNumber: number;
       stoppedByPlayerId: string;
       stoppedByName: string;
-      serverTime: number;
-    }
-  | {
-      type: 'CHALLENGE_UPDATED';
-      challenge: AltoChallenge;
       serverTime: number;
     }
   | {

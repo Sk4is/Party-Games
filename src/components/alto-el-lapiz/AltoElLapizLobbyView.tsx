@@ -189,8 +189,8 @@ export const AltoElLapizLobbyView: React.FC<AltoElLapizLobbyViewProps> = ({
               </div>
 
               <div className="pt-2 border-t border-dashed border-[#cbbda2] text-xs text-[#5b5043] space-y-1">
-                <p><strong>10 categorías al azar</strong> distintas por partida (sin repetir categorías muy parecidas).</p>
-                <p><strong>Letras excluidas:</strong> W, X y Ñ, además de letras con pocas respuestas válidas.</p>
+                <p><strong>10 categorías al azar</strong> distintas por partida (de {ALTO_TOTAL_CATEGORIES} disponibles).</p>
+                <p><strong>Letras excluidas:</strong> W, X y Ñ, además de letras difíciles con pocas respuestas comunes.</p>
                 <p><strong>Puntuación:</strong> 10 pts única · 5 pts repetida · 0 pts inválida o en blanco.</p>
               </div>
             </div>

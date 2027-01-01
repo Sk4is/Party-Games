@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Home, RotateCcw, Trophy, Users } from 'lucide-react';
 import type { AltoRoomState } from '../../types/altoElLapiz';
+import { computeCompetitionRanks } from '../../data/altoElLapiz/scoring';
 import { AltoBinderRings } from './AltoNotebookDecor';
 
 interface AltoElLapizFinishViewProps {
@@ -19,70 +20,91 @@ export const AltoElLapizFinishView: React.FC<AltoElLapizFinishViewProps> = ({
   onBackToMenu,
 }) => {
   const standings = roomState.finalStandings;
-  const rankedPlayers = (standings?.rankedPlayerIds || [])
-    .map((id) => roomState.players.find((p) => p.id === id))
-    .filter((p): p is NonNullable<typeof p> => Boolean(p));
 
-  const winners = rankedPlayers.filter((p) => standings?.winnerIds.includes(p.id));
+  const rankedEntries = useMemo(() => {
+    const baseOrder = standings?.rankedPlayerIds?.length
+      ? standings.rankedPlayerIds
+          .map((id) => roomState.players.find((p) => p.id === id))
+          .filter((p): p is NonNullable<typeof p> => Boolean(p))
+      : roomState.players;
+    return computeCompetitionRanks(baseOrder);
+  }, [roomState.players, standings]);
+
+  const winners = rankedEntries.filter((e) => e.rank === 1).map((e) => e.player);
+  const isTie = winners.length > 1;
+  const topScore = winners[0]?.score ?? 0;
 
   return (
-    <div className="max-w-4xl mx-auto w-full px-4 py-6 sm:py-8 pb-16">
+    <div className="max-w-4xl mx-auto w-full px-3 sm:px-5 py-5 sm:py-8 pb-16 overflow-x-hidden">
       <div className="alto-paper-sheet rounded-xl border-2 border-[#2d261e] shadow-[8px_8px_0_rgba(45,38,30,0.85)] flex overflow-hidden">
         <AltoBinderRings count={9} />
 
-        <div className="flex-1 p-6 sm:p-8 sm:border-l-2 sm:border-[#e57373]/70 space-y-6">
+        <div className="flex-1 min-w-0 p-5 sm:p-8 sm:border-l-2 sm:border-[#e57373]/70 space-y-6">
           <div className="text-center pb-5 border-b-2 border-dashed border-[#cbbda2]">
-            <div className="inline-flex items-center gap-2 text-sm font-bold text-[#ca8a04] mb-1">
-              <Trophy className="w-5 h-5" />
-              {standings?.isTie ? 'Empate en lo alto' : 'Resultado final'}
+            <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-black tracking-wide text-[#b45309] mb-1">
+              <Trophy className="w-4 h-4 shrink-0" aria-hidden="true" />
+              CLASIFICACIÓN FINAL
             </div>
-            <h2 className="font-['Caveat',cursive] text-5xl sm:text-6xl font-bold text-[#1e1a15] leading-none">
-              {winners.map((w) => w.name).join(' y ')}
+            <h2 className="font-['Caveat',cursive] text-5xl sm:text-6xl font-bold text-[#1e1a15] leading-tight break-words">
+              {winners.length > 0
+                ? isTie
+                  ? `Empate: ${winners.map((w) => w.name).join(' y ')}`
+                  : winners[0].name
+                : 'Partida finalizada'}
             </h2>
-            <p className="mt-2 text-sm text-[#5b5043]">
-              {standings?.totalRoundsPlayed ?? roomState.roundHistory.length} rondas jugadas ·{' '}
-              {winners[0]?.score ?? 0} puntos totales
+            <p className="mt-2 text-sm text-[#5b5043] tabular-nums">
+              {standings?.totalRoundsPlayed ?? roomState.roundHistory.length}{' '}
+              {(standings?.totalRoundsPlayed ?? roomState.roundHistory.length) === 1
+                ? 'ronda jugada'
+                : 'rondas jugadas'}
+              {' · '}
+              {topScore} {topScore === 1 ? 'punto' : 'puntos'}
+              {isTie ? ' (empate)' : ''}
             </p>
           </div>
 
-          {/* Final Ranking Table */}
-          <div className="overflow-x-auto border-2 border-[#cbbda2] rounded-lg bg-[#fffdf7]">
-            <table className="w-full text-sm border-collapse">
-              <thead>
-                <tr className="bg-[#f4ede0] border-b border-[#cbbda2] text-left text-xs font-black text-[#231f1a]">
-                  <th className="px-4 py-3">#</th>
-                  <th className="px-4 py-3">Jugador</th>
-                  <th className="px-3 py-3 text-right">Puntos</th>
-                  <th className="px-3 py-3 text-right hidden sm:table-cell">Rondas</th>
-                  <th className="px-3 py-3 text-right hidden sm:table-cell">Paradas</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#e9dec9]">
-                {rankedPlayers.map((p, idx) => (
-                  <tr
-                    key={p.id}
-                    className={idx === 0 ? 'bg-[#fef9c3]/70 font-bold' : ''}
-                  >
-                    <td className="px-4 py-3 font-mono tabular-nums text-[#b91c1c] font-bold">
-                      {idx + 1}
-                    </td>
-                    <td className="px-4 py-3 text-[#1e1a15]">
-                      {p.avatar} {p.name}
-                    </td>
-                    <td className="px-3 py-3 text-right font-mono tabular-nums font-black text-[#1e1a15]">
-                      {p.score}
-                    </td>
-                    <td className="px-3 py-3 text-right font-mono tabular-nums text-[#4a4238] hidden sm:table-cell">
-                      {p.roundsWon}
-                    </td>
-                    <td className="px-3 py-3 text-right font-mono tabular-nums text-[#4a4238] hidden sm:table-cell">
-                      {p.stopsTriggered}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {/* Final Ranking List */}
+          <ol className="border-2 border-[#cbbda2] rounded-lg bg-[#fffdf7] divide-y divide-[#e9dec9] overflow-hidden">
+            {rankedEntries.map(({ player, rank, isTied }) => {
+              const isWinner = rank === 1;
+              return (
+                <li
+                  key={player.id}
+                  className={`px-4 py-3.5 flex items-center justify-between gap-3 ${
+                    isWinner ? 'bg-[#fef9c3]/80' : ''
+                  }`}
+                >
+                  <div className="min-w-0 flex items-center gap-2.5">
+                    <span className="font-mono tabular-nums text-base font-black text-[#b91c1c] w-7 shrink-0">
+                      {rank}.
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-base font-bold text-[#1e1a15] flex items-center gap-1.5 flex-wrap">
+                        <span className="break-words">{player.name}</span>
+                        {isWinner && (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-[#a16207]">
+                            <Trophy className="w-3.5 h-3.5" aria-hidden="true" />
+                            {isTied ? 'Empate' : 'Ganador'}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-xs text-[#6e604f] tabular-nums">
+                        {player.roundsWon}{' '}
+                        {player.roundsWon === 1 ? 'ronda ganada' : 'rondas ganadas'}
+                        {player.stopsTriggered > 0
+                          ? ` · ${player.stopsTriggered} alto`
+                          : ''}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="font-mono tabular-nums text-base sm:text-lg font-black text-[#1e1a15] whitespace-nowrap shrink-0">
+                    {player.score} {player.score === 1 ? 'punto' : 'puntos'}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
 
           {/* Round-by-round history */}
           {roomState.roundHistory.length > 0 && (
@@ -116,17 +138,17 @@ export const AltoElLapizFinishView: React.FC<AltoElLapizFinishViewProps> = ({
                 <button
                   type="button"
                   onClick={onRestartMatch}
-                  className="min-h-[48px] px-6 rounded-lg border-2 border-[#1e1a15] bg-[#16a34a] hover:bg-[#15803d] text-white font-bold text-sm inline-flex items-center gap-2 shadow-[3px_3px_0_#1e1a15] cursor-pointer"
+                  className="min-h-[48px] px-6 rounded-lg border-2 border-[#1e1a15] bg-[#16a34a] hover:bg-[#15803d] text-white font-bold text-sm inline-flex items-center gap-2 shadow-[3px_3px_0_#1e1a15] cursor-pointer whitespace-nowrap"
                 >
-                  <RotateCcw className="w-4 h-4" />
-                  Nueva partida (10 categorías)
+                  <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                  Nueva partida
                 </button>
                 <button
                   type="button"
                   onClick={onReturnToLobby}
-                  className="min-h-[48px] px-5 rounded-lg border-2 border-[#3b3328] bg-[#fffdf7] hover:bg-[#f4ecdc] text-[#231f1a] font-bold text-sm inline-flex items-center gap-2 cursor-pointer"
+                  className="min-h-[48px] px-5 rounded-lg border-2 border-[#3b3328] bg-[#fffdf7] hover:bg-[#f4ecdc] text-[#231f1a] font-bold text-sm inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
                 >
-                  <Users className="w-4 h-4" />
+                  <Users className="w-4 h-4" aria-hidden="true" />
                   Volver a la sala
                 </button>
               </>
@@ -134,9 +156,9 @@ export const AltoElLapizFinishView: React.FC<AltoElLapizFinishViewProps> = ({
             <button
               type="button"
               onClick={onBackToMenu}
-              className="min-h-[48px] px-5 rounded-lg border-2 border-[#3b3328] bg-[#f4ede0] hover:bg-[#e9dec9] text-[#231f1a] font-bold text-sm inline-flex items-center gap-2 cursor-pointer"
+              className="min-h-[48px] px-5 rounded-lg border-2 border-[#3b3328] bg-[#f4ede0] hover:bg-[#e9dec9] text-[#231f1a] font-bold text-sm inline-flex items-center gap-2 cursor-pointer whitespace-nowrap"
             >
-              <Home className="w-4 h-4" />
+              <Home className="w-4 h-4" aria-hidden="true" />
               Menú principal
             </button>
           </div>
