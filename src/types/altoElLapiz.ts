@@ -53,11 +53,20 @@ export type AltoValidationSource =
 
 export type AltoEntityMode = 'dictionary' | 'named_entity' | 'descriptive';
 
+export type AltoThemeGroup =
+  | 'names'
+  | 'places'
+  | 'nature'
+  | 'food'
+  | 'objects'
+  | 'entertainment';
+
 export interface AltoCategoryDef {
   id: string;
   label: string;
   shortLabel: string;
   hint: string;
+  themeGroup?: AltoThemeGroup;
   conflictGroup?: string;
   entityMode: AltoEntityMode;
   wikidataTypes?: string[];

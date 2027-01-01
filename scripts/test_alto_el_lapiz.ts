@@ -120,36 +120,73 @@ class TestClient {
 async function run() {
   console.log('\n=== ALTO EL LÁPIZ — UNIT & DATA CHECKS ===');
 
-  await test('Has 60 unique Spanish categories', () => {
-    assert.equal(ALTO_CATEGORIES.length, 60);
+  await test('Has 28 unique, classic, family-friendly Spanish categories with zero niche ones', () => {
+    assert.equal(ALTO_CATEGORIES.length, 28);
     const ids = new Set(ALTO_CATEGORIES.map((c) => c.id));
     const names = new Set(ALTO_CATEGORIES.map((c) => c.label));
-    assert.equal(ids.size, 60);
-    assert.equal(names.size, 60);
+    assert.equal(ids.size, 28);
+    assert.equal(names.size, 28);
+
+    const forbiddenIds = [
+      'marcas_tecnologia',
+      'marcas_ropa',
+      'marcas_coches',
+      'cosas_playa',
+      'cosas_supermercado',
+      'cosas_bano',
+      'cosas_cocina',
+      'cosas_dormitorio',
+      'cosas_ruido',
+      'cosas_vuelan',
+      'cosas_redondas',
+      'cosas_frias',
+      'cosas_comen_manos',
+      'cosas_naturaleza',
+      'material_escolar',
+      'utensilios_cocina',
+      'objetos_hogar',
+      'aficiones',
+    ];
+    for (const badId of forbiddenIds) {
+      assert.ok(!ids.has(badId), `Niche category ${badId} should have been removed`);
+    }
+
     for (const c of ALTO_CATEGORIES) {
       assert.ok(c.label.trim().length >= 3);
       assert.ok(c.shortLabel.trim().length >= 2);
+      assert.ok(c.themeGroup, `Category ${c.id} must have a themeGroup`);
       const lex = getCategoryLexicon(c.id);
-      assert.ok(lex.entries.length >= 15, `Category ${c.id} has too few terms: ${lex.entries.length}`);
+      assert.ok(lex && lex.entries.length >= 35, `Category ${c.id} has too few terms: ${lex?.entries.length}`);
     }
   });
 
-  await test('selectMatchCategories picks 10 unique with zero conflictGroup collision and >=12 letters', () => {
+  await test('selectMatchCategories picks 10 unique balanced across all 6 pillars with zero conflictGroup collision and >=12 playable letters', () => {
     const recent: string[] = [];
+    const requiredPillars = ['names', 'places', 'nature', 'food', 'objects', 'entertainment'];
     let firstSig = '';
     let secondSig = '';
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 25; i++) {
       const picked = selectMatchCategories(recent);
       assert.equal(picked.length, 10);
       const ids = new Set(picked.map((c) => c.id));
       assert.equal(ids.size, 10);
 
       const seenGroups = new Set<string>();
+      const pillarCounts = new Map<string, number>();
       for (const c of picked) {
         if (c.conflictGroup) {
           assert.ok(!seenGroups.has(c.conflictGroup), `Conflict group repeated: ${c.conflictGroup}`);
           seenGroups.add(c.conflictGroup);
         }
+        if (c.themeGroup) {
+          pillarCounts.set(c.themeGroup, (pillarCounts.get(c.themeGroup) || 0) + 1);
+        }
+      }
+
+      for (const pillar of requiredPillars) {
+        const count = pillarCounts.get(pillar) || 0;
+        assert.ok(count >= 1, `Missing pillar ${pillar} in match ${i + 1}`);
+        assert.ok(count <= 2, `Too many (${count}) categories from pillar ${pillar} in match ${i + 1}`);
       }
 
       const letters = getFeasibleLettersForCategories(picked);
@@ -217,16 +254,16 @@ async function run() {
       buildDuplicateCanonicalKey('papa', foodLex)
     );
 
-    const transportLex = getCategoryLexicon('medios_transporte').aliasToCanonical;
+    const vehicleLex = getCategoryLexicon('vehiculos')?.aliasToCanonical;
     assert.equal(
-      buildDuplicateCanonicalKey('coche', transportLex),
-      buildDuplicateCanonicalKey('auto', transportLex)
+      buildDuplicateCanonicalKey('coche', vehicleLex),
+      buildDuplicateCanonicalKey('auto', vehicleLex)
     );
 
-    const schoolLex = getCategoryLexicon('material_escolar').aliasToCanonical;
+    const clothLex = getCategoryLexicon('prendas_ropa')?.aliasToCanonical;
     assert.equal(
-      buildDuplicateCanonicalKey('bolígrafo', schoolLex),
-      buildDuplicateCanonicalKey('boli', schoolLex)
+      buildDuplicateCanonicalKey('jersey', clothLex),
+      buildDuplicateCanonicalKey('suéter', clothLex)
     );
 
     // Invariant names ending in -as must NOT lose their trailing 's'

@@ -163,17 +163,17 @@ export function getAltoLexiconMap(): Map<string, AltoCategoryLexicon> {
     ],
     bebidas: [
       ...fromRarisimo(DRINKS),
-      ...parsePipeList(['Agua', 'Batido', 'Café', 'Cerveza', 'Chocolate caliente', 'Cóctel', 'Fanta', 'Gaseosa', 'Granizado', 'Horchata', 'Infusión', 'Jugo|Zumo', 'Kéfir', 'Leche', 'Limonada', 'Mate', 'Naranjada', 'Refresco', 'Sangría', 'Sidra', 'Té', 'Vino', 'Yogur líquido', 'Zumo']),
+      ...parsePipeList(['Agua', 'Agua con gas', 'Agua mineral', 'Batido', 'Café', 'Café con leche', 'Cerveza', 'Chocolate caliente', 'Cóctel', 'Cava', 'Champán', 'Fanta', 'Gaseosa', 'Granizado', 'Horchata', 'Infusión', 'Jugo|Zumo', 'Kéfir', 'Leche', 'Limonada', 'Licor', 'Manzanilla', 'Mate', 'Mosto', 'Naranjada', 'Poleo', 'Refresco', 'Ron', 'Sangría', 'Sidra', 'Smoothie', 'Té', 'Tila', 'Tónica', 'Vermut', 'Vino', 'Vodka', 'Yogur líquido', 'Zumo']),
     ],
     postres: [
       ...fromRarisimo(DESSERTS_AND_SWEETS),
       ...foodsByKind('postre'),
-      ...parsePipeList(['Arroz con leche', 'Bizcocho', 'Brownie', 'Buñuelo', 'Crema catalana', 'Churros', 'Coulant', 'Donut|Rosquilla', 'Ensaimada', 'Flan', 'Galleta', 'Gofre', 'Helado', 'Macedonia', 'Magdalena', 'Mousse', 'Natillas', 'Pastel', 'Profiteroles', 'Pudín', 'Quesada', 'Rosquilla', 'Sorbete', 'Tarta', 'Tiramisú', 'Torrija', 'Turrón', 'Yogur']),
+      ...parsePipeList(['Arroz con leche', 'Bizcocho', 'Brownie', 'Buñuelo', 'Crema catalana', 'Crepe', 'Churros', 'Coulant', 'Cupcake', 'Donut|Rosquilla', 'Ensaimada', 'Flan', 'Filloa', 'Fruta', 'Galleta', 'Gelatina', 'Gofre', 'Helado', 'Hojaldre', 'Leche frita', 'Macedonia', 'Magdalena', 'Mazapán', 'Merengue', 'Mousse', 'Natillas', 'Napolitana', 'Orejuelas', 'Palmera', 'Pastel', 'Pionono', 'Polvorón', 'Profiteroles', 'Pudín', 'Quesada', 'Rosquilla', 'Roscón', 'Sorbete', 'Tarta', 'Tiramisú', 'Torrija', 'Trufa', 'Turrón', 'Yogur']),
     ],
     paises: fromRarisimo(GEO_COUNTRIES),
     ciudades: [
       ...fromRarisimo(GEO_CITIES),
-      ...parsePipeList(['Alicante', 'Almería', 'Bilbao', 'Burgos', 'Cádiz', 'Córdoba', 'Gijón', 'Granada', 'León', 'Lleida', 'Málaga', 'Murcia', 'Oviedo', 'Pamplona', 'Salamanca', 'San Sebastián', 'Santander', 'Sevilla', 'Tarragona', 'Toledo', 'Valencia', 'Valladolid', 'Vigo', 'Vitoria', 'Zaragoza']),
+      ...parsePipeList(['Alicante', 'Almería', 'Ávila', 'Barcelona', 'Bilbao', 'Burgos', 'Cádiz', 'Córdoba', 'Cuenca', 'Florencia', 'Gijón', 'Ginebra', 'Granada', 'Huelva', 'Huesca', 'Ibiza', 'Jerusalén', 'León', 'Lleida', 'Logroño', 'Madrid', 'Málaga', 'Murcia', 'Nápoles', 'Oviedo', 'Pamplona', 'Salamanca', 'San Sebastián', 'Santander', 'Segovia', 'Sevilla', 'Tarragona', 'Toledo', 'Valencia', 'Valladolid', 'Venecia', 'Vigo', 'Vitoria', 'Zaragoza']),
     ],
     lugares_famosos: [
       ...fromRarisimo(LANDMARKS),
@@ -198,7 +198,7 @@ export function getAltoLexiconMap(): Map<string, AltoCategoryLexicon> {
     ],
     series_tv: [
       ...cinemaByFormat('serie'),
-      ...parsePipeList(['Aquí no hay quien viva', 'Black Mirror', 'Breaking Bad', 'Cuéntame', 'Dark', 'Dexter', 'El Juego del Calamar', 'El Ministerio del Tiempo', 'Friends', 'Juego de Tronos|Game of Thrones', 'La Casa de Papel', 'La Que Se Avecina', 'Lost|Perdidos', 'Los Serrano', 'Los Simpson', 'Narcos', 'Peaky Blinders', 'Prison Break', 'Sherlock', 'Stranger Things', 'The Boys', 'The Crown', 'The Last of Us', 'The Mandalorian', 'The Office', 'The Walking Dead', 'Vikingos', 'You']),
+      ...parsePipeList(['Aquí no hay quien viva', 'Águila Roja', 'Black Mirror', 'Breaking Bad', 'Cómo conocí a vuestra madre', 'Cuéntame', 'Dark', 'Dexter', 'Doctor Who', 'El Juego del Calamar', 'El Ministerio del Tiempo', 'Élite', 'Física o Química', 'Friends', 'Futurama', 'Glee', 'Gossip Girl', 'House', 'Juego de Tronos|Game of Thrones', 'La Casa de Papel', 'La Que Se Avecina', 'Lost|Perdidos', 'Los Serrano', 'Los Simpson', 'Merlí', 'Modern Family', 'Narcos', 'Naruto', 'One Piece', 'Paquita Salas', 'Peaky Blinders', 'Prison Break', 'Rick y Morty', 'Sherlock', 'Smallville', 'Soprano', 'Stranger Things', 'Suits', 'The Big Bang Theory', 'The Boys', 'The Crown', 'The Last of Us', 'The Mandalorian', 'The Office', 'The Walking Dead', 'True Detective', 'Velvet', 'Vikingos', 'You']),
     ],
     dibujos_animados: parsePipeList(ALTO_RAW_LISTS_A.dibujos_animados),
     personajes_ficcion: [
@@ -225,7 +225,7 @@ export function getAltoLexiconMap(): Map<string, AltoCategoryLexicon> {
     equipos_futbol: parsePipeList(ALTO_RAW_LISTS_B.equipos_futbol),
     profesiones: [
       ...fromRarisimo(PROFESSIONS),
-      ...parsePipeList(['Abogado', 'Actor', 'Arquitecto', 'Bombero', 'Camarero', 'Carpintero', 'Cocinero|Chef', 'Dentista', 'Electricista', 'Enfermero', 'Fontanero', 'Ingeniero', 'Juez', 'Médico|Doctor', 'Panadero', 'Peluquero', 'Periodista', 'Piloto', 'Pintor', 'Policía', 'Profesor|Maestro', 'Psicólogo', 'Taxista', 'Veterinario', 'Zapatero']),
+      ...parsePipeList(['Abogado', 'Actor', 'Actriz', 'Agricultor', 'Albañil', 'Arquitecto', 'Astronauta', 'Barbero', 'Biólogo', 'Bombero', 'Camarero', 'Cantante', 'Carnicero', 'Carpintero', 'Cartero', 'Científico', 'Cocinero|Chef', 'Conductor', 'Dentista', 'Diseñador', 'Economista', 'Electricista', 'Enfermero', 'Entrenador', 'Escritor', 'Farmacéutico', 'Fontanero', 'Fotógrafo', 'Futbolista', 'Geólogo', 'Guía', 'Heladero', 'Herrero', 'Historiador', 'Ingeniero', 'Informático', 'Inspector', 'Jardinero', 'Juez', 'Joyero', 'Locutor', 'Maestro', 'Mecánico', 'Médico|Doctor', 'Músico', 'Notario', 'Obrero', 'Odontólogo', 'Panadero', 'Peluquero', 'Periodista', 'Pescador', 'Piloto', 'Pintor', 'Policía', 'Profesor', 'Programador', 'Psicólogo', 'Químico', 'Recepcionista', 'Reportero', 'Sastre', 'Secretario', 'Soldador', 'Taxista', 'Técnico', 'Traductor', 'Veterinario', 'Vigilante', 'Zapatero']),
     ],
     objetos: [
       ...fromRarisimo(EVERYDAY_OBJECTS),
@@ -243,13 +243,13 @@ export function getAltoLexiconMap(): Map<string, AltoCategoryLexicon> {
     ],
     prendas_ropa: [
       ...fromRarisimo(CLOTHING_ITEMS),
-      ...parsePipeList(['Abrigo', 'Bañador', 'Blusa', 'Bufanda', 'Calcetín', 'Camisa', 'Camiseta', 'Chaqueta', 'Falda', 'Gorro', 'Guante', 'Jersey|Suéter', 'Pantalón', 'Pijama', 'Sudadera', 'Vaquero', 'Vestido', 'Zapatilla', 'Zapato']),
+      ...parsePipeList(['Abrigo', 'Albornoz', 'Americana', 'Anorak', 'Bañador', 'Bata', 'Bermudas', 'Bikini', 'Blusa', 'Boina', 'Bota', 'Braga', 'Bufanda', 'Cazadora', 'Calcetín', 'Camisa', 'Camiseta', 'Chaleco', 'Chándal', 'Chaqueta', 'Cinturón', 'Corbata', 'Delantal', 'Falda', 'Gabardina', 'Gorra', 'Gorro', 'Guante', 'Jersey|Suéter', 'Leggins', 'Malla', 'Medias', 'Minifalda', 'Mono', 'Pajarita', 'Pantalón', 'Pañuelo', 'Parka', 'Pijama', 'Polo', 'Poncho', 'Saco', 'Sandalia', 'Sombrero', 'Sudadera', 'Sujetador', 'Traje', 'Túnica', 'Uniforme', 'Vaquero', 'Vestido', 'Zapatilla', 'Zapato']),
     ],
     accesorios: parsePipeList(ALTO_RAW_LISTS_B.accesorios),
     colores: parsePipeList(ALTO_RAW_LISTS_B.colores),
     flores: [
       ...fromRarisimo(FLOWERS),
-      ...parsePipeList(['Amapola', 'Azalea', 'Azucena', 'Begonia', 'Camelia', 'Clavel', 'Dalia', 'Gardenia', 'Geranio', 'Girasol', 'Hibisco', 'Hortensia', 'Iris', 'Jazmín', 'Lavanda', 'Lila', 'Lirio', 'Loto', 'Magnolia', 'Margarita', 'Narciso', 'Orquídea', 'Pensamiento', 'Petunia', 'Rosa', 'Tulipán', 'Violeta']),
+      ...parsePipeList(['Amapola', 'Azalea', 'Azucena', 'Begonia', 'Buganvilla', 'Caléndula', 'Camelia', 'Clavel', 'Crisantemo', 'Dalia', 'Edelweiss', 'Flor de lis', 'Freesia', 'Gardenia', 'Geranio', 'Girasol', 'Gladiolo', 'Hibisco', 'Hortensia', 'Iris', 'Jacinto', 'Jazmín', 'Lavanda', 'Lila', 'Lirio', 'Loto', 'Madreselva', 'Magnolia', 'Margarita', 'Mimosa', 'Narciso', 'Nardo', 'Orquídea', 'Pensamiento', 'Peonía', 'Petunia', 'Prímula', 'Rosa', 'Tulipán', 'Verbena', 'Violeta', 'Zinnia']),
     ],
     arboles: [
       ...fromRarisimo(TREES),
@@ -263,12 +263,15 @@ export function getAltoLexiconMap(): Map<string, AltoCategoryLexicon> {
     ],
     partes_cuerpo: [
       ...fromRarisimo(BODY_PARTS),
-      ...parsePipeList(['Boca', 'Brazo', 'Cabeza', 'Cadera', 'Cejas', 'Cintura', 'Codo', 'Corazón', 'Cuello', 'Dedo', 'Diente', 'Espalda', 'Estómago', 'Frente', 'Garganta', 'Hombro', 'Hueso', 'Lengua', 'Mano', 'Mejilla', 'Muñeca', 'Nariz', 'Oído', 'Ojo', 'Oreja', 'Pecho', 'Pie', 'Pierna', 'Pulmón', 'Rodilla', 'Tobillo', 'Uña']),
+      ...parsePipeList(['Abdomen', 'Antebrazo', 'Axila', 'Barbilla', 'Boca', 'Brazo', 'Cabeza', 'Cadera', 'Cejas', 'Cerebro', 'Cintura', 'Clavícula', 'Codo', 'Corazón', 'Costilla', 'Cráneo', 'Cuello', 'Dedo', 'Diente', 'Espalda', 'Estómago', 'Frente', 'Garganta', 'Hígado', 'Hombro', 'Hueso', 'Labio', 'Lengua', 'Mano', 'Mejilla', 'Mentón', 'Muñeca', 'Músculo', 'Nariz', 'Nuca', 'Oído', 'Ojo', 'Ombligo', 'Oreja', 'Párpado', 'Pecho', 'Pestaña', 'Pie', 'Pierna', 'Pulmón', 'Puño', 'Riñón', 'Rodilla', 'Talón', 'Tobillo', 'Torso', 'Uña']),
     ],
-    instrumentos_musicales: fromRarisimo(MUSIC_INSTRUMENTS),
+    instrumentos_musicales: [
+      ...fromRarisimo(MUSIC_INSTRUMENTS),
+      ...parsePipeList(['Acordeón', 'Arpa', 'Bajo', 'Batería', 'Bombo', 'Castañuelas', 'Clarinete', 'Contrabajo', 'Flauta', 'Gaita', 'Guitarra', 'Harmónica|Armónica', 'Laúd', 'Mandolina', 'Maracas', 'Oboe', 'Órgano', 'Pandereta', 'Piano', 'Saxofón', 'Tambor', 'Timbal', 'Triángulo', 'Trombón', 'Trompeta', 'Tuba', 'Ukelele', 'Violín', 'Violonchelo', 'Xilófono', 'Zambomba']),
+    ],
     vehiculos: [
       ...fromRarisimo(VEHICLES),
-      ...parsePipeList(['Ambulancia', 'Autobús', 'Avión', 'Barco', 'Bicicleta', 'Camión', 'Coche|Auto', 'Furgoneta', 'Globo', 'Helicóptero', 'Lancha', 'Metro', 'Moto|Motocicleta', 'Patinete', 'Submarino', 'Taxi', 'Tractor', 'Tranvía', 'Tren', 'Triciclo', 'Velero', 'Yate']),
+      ...parsePipeList(['Ambulancia', 'Autobús', 'Autocar', 'Avión', 'Avioneta', 'Barca', 'Barco', 'Bicicleta|Bici', 'Buggy', 'Camión', 'Camioneta', 'Canoa', 'Caravana', 'Carro', 'Coche|Auto', 'Crucero', 'Dirigible', 'Escúter', 'Excavadora', 'Ferry', 'Furgoneta', 'Globo', 'Góndola', 'Grúa', 'Helicóptero', 'Jeep', 'Lancha', 'Limusina', 'Locomotora', 'Metro', 'Monopatín|Skate', 'Moto|Motocicleta', 'Nave', 'Patinete', 'Patrulla', 'Quad', 'Remolcador', 'Submarino', 'Taxi', 'Teleférico', 'Todo terreno', 'Tractor', 'Tranvía', 'Tren', 'Triciclo', 'Velero', 'Yate']),
     ],
     medios_transporte: [
       ...fromRarisimo(VEHICLES),
