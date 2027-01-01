@@ -44,6 +44,7 @@ export const TrivialBattleLobbyView: React.FC<TrivialBattleLobbyViewProps> = ({
   const [customTime, setCustomTime] = useState(String(roomState.config.timePerQuestionSec));
 
   const { config, poolInfo, players, canStart, startBlockedReason } = roomState;
+  const isSolo = players.length === 1;
 
   const handleCopyCode = async () => {
     try {
@@ -120,14 +121,19 @@ export const TrivialBattleLobbyView: React.FC<TrivialBattleLobbyViewProps> = ({
             </button>
           </div>
           <p className="mt-1 text-xs text-indigo-200/75">
-            Comparte este código para que se unan desde sus propios dispositivos.
+            {isSolo
+              ? 'Puedes empezar en solitario ahora mismo o compartir este código para que se unan hasta 10 personas.'
+              : 'Comparte este código para que se unan desde sus propios dispositivos.'}
           </p>
         </div>
 
         <div className="flex flex-col items-start sm:items-end gap-2">
           <div className="flex items-center gap-2 text-sm font-bold text-indigo-100 tabular-nums">
             <Users className="h-4 w-4 text-cyan-300" />
-            {players.length} / {TRIVIAL_MAX_PLAYERS} jugadores
+            {players.length} / {TRIVIAL_MAX_PLAYERS} {players.length === 1 ? 'jugador' : 'jugadores'}
+            {isSolo && (
+              <span className="text-xs font-semibold text-cyan-300/90">· Modo solitario</span>
+            )}
           </div>
           {isHost ? (
             <button
@@ -137,7 +143,7 @@ export const TrivialBattleLobbyView: React.FC<TrivialBattleLobbyViewProps> = ({
               className="inline-flex items-center gap-2 rounded-2xl px-6 py-3 text-sm sm:text-base font-extrabold text-white transition-all bg-gradient-to-r from-violet-600 via-fuchsia-500 to-cyan-500 hover:brightness-110 disabled:opacity-45 disabled:cursor-not-allowed shadow-lg shadow-violet-950/60"
             >
               <Play className="h-5 w-5 fill-current" />
-              Empezar partida
+              {isSolo ? 'Empezar en solitario' : 'Empezar partida'}
             </button>
           ) : (
             <span className="text-xs font-semibold text-indigo-200/80">
@@ -172,7 +178,13 @@ export const TrivialBattleLobbyView: React.FC<TrivialBattleLobbyViewProps> = ({
               {players.length} / {TRIVIAL_MAX_PLAYERS}
             </span>
           </div>
-          <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
+          <ul
+            className={
+              isSolo
+                ? 'grid grid-cols-1 gap-2'
+                : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2'
+            }
+          >
             {players.map((p) => (
               <li
                 key={p.id}
@@ -202,6 +214,13 @@ export const TrivialBattleLobbyView: React.FC<TrivialBattleLobbyViewProps> = ({
               </li>
             ))}
           </ul>
+          {isSolo && (
+            <p className="mt-3 text-xs text-indigo-200/70 leading-relaxed">
+              ¿Juegas con más gente? Comparte el código{' '}
+              <strong className="font-mono text-cyan-300">{roomState.code}</strong> antes de
+              empezar.
+            </p>
+          )}
         </section>
 
         {/* Host Config Column */}

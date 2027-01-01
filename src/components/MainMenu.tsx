@@ -1104,7 +1104,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({ onSelectGame }) => {
                 Cuatro respuestas, un mismo reloj y duelo de rapidez. Más de 1.500 preguntas en 13 categorías con revelación en vivo.
               </p>
               <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold text-slate-400">
-                <span className="px-2.5 py-1 rounded-lg bg-[#A855F7]/15 border border-[#A855F7]/40 text-[#E9D5FF] font-bold">2–10 Jugadores</span>
+                <span className="px-2.5 py-1 rounded-lg bg-[#A855F7]/15 border border-[#A855F7]/40 text-[#E9D5FF] font-bold">1–10 Jugadores</span>
                 <span className="px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-400/35 text-cyan-200">13 Categorías</span>
                 <span className="px-2.5 py-1 rounded-lg bg-fuchsia-500/15 border border-fuchsia-400/35 text-fuchsia-200 font-bold">1.560 Preguntas</span>
               </div>

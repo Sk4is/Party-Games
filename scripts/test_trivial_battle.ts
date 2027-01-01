@@ -422,7 +422,146 @@ async function runTests() {
       console.log('PASS Suite 5: Transparent shortage notice propagated in room state');
     }
 
-    console.log('\nALL 5 TRIVIAL BATTLE SUITES PASSED!');
+    // 6. Test 1-player solo mode: immediate start, instant auto-reveal on answer, scoring, timeout, finish, restart, lobby
+    {
+      const room = tbServer.createRoomDirect({ id: 'solo_1', name: 'Lucía', avatar: '🧠', color: '#a855f7' }, {
+        totalQuestions: 3,
+        timePerQuestionSec: 5,
+        difficulty: 'mixed',
+      });
+      const solo = await connectClient(wsUrl, 'solo_1', 'Lucía');
+      solo.send({ type: 'JOIN_ROOM', code: room.code, player: { id: solo.id, name: solo.name } });
+      const lobby = await solo.waitForState((s) => s.phase === 'LOBBY' && s.players.length === 1);
+      assert.equal(lobby.canStart, true, '1-player lobby must allow immediate start');
+      assert.equal(lobby.startBlockedReason, null, '1-player lobby must have no start blocker');
+
+      // Start immediately with 1 player
+      solo.send({ type: 'START_GAME', requestId: 'solo_start' });
+      const q1 = await solo.waitForState((s) => s.phase === 'QUESTION' && s.currentRound === 1);
+      assert.equal(q1.currentQuestion?.options.length, 4);
+      const rawSoloQ = q1.currentQuestion as unknown as Record<string, unknown>;
+      assert.equal('correctIndex' in rawSoloQ, false, 'No pre-reveal leakage in solo mode');
+      assert.equal('explanation' in rawSoloQ, false, 'No explanation leakage in solo mode');
+
+      // Round 1: answer correctly -> MUST reveal immediately without waiting for 5s timer
+      const c1 = findCorrectIndex(miniBank, q1.currentQuestion!.id, q1.currentQuestion!.options);
+      const t0 = Date.now();
+      solo.send({ type: 'SUBMIT_ANSWER', roundNumber: 1, optionIndex: c1 });
+      const rev1 = await solo.waitForState((s) => s.phase === 'REVEAL' && s.reveal?.roundNumber === 1, 1500);
+      const elapsedMs = Date.now() - t0;
+      assert.ok(elapsedMs < 1500, `Solo answer must auto-reveal immediately (took ${elapsedMs}ms)`);
+      assert.ok(rev1.reveal);
+      assert.equal(rev1.reveal.correctIndex, c1);
+      assert.deepEqual(rev1.reveal.optionSelections[c1], ['solo_1'], 'Solo player name must map to chosen option');
+      assert.equal(rev1.reveal.unansweredPlayerIds.length, 0);
+      const soloRes1 = rev1.reveal.playerResults['solo_1'];
+      assert.ok(soloRes1.isCorrect);
+      assert.ok(soloRes1.pointsAwarded >= TRIVIAL_BASE_POINTS && soloRes1.pointsAwarded <= TRIVIAL_BASE_POINTS + TRIVIAL_MAX_SPEED_BONUS);
+
+      // Round 2: answer incorrectly -> immediate reveal, 0 points, chosen square recorded
+      solo.send({ type: 'NEXT_QUESTION', roundNumber: 1 });
+      const q2 = await solo.waitForState((s) => s.phase === 'QUESTION' && s.currentRound === 2);
+      const c2 = findCorrectIndex(miniBank, q2.currentQuestion!.id, q2.currentQuestion!.options);
+      const w2 = (c2 + 1) % 4;
+      solo.send({ type: 'SUBMIT_ANSWER', roundNumber: 2, optionIndex: w2 });
+      const rev2 = await solo.waitForState((s) => s.phase === 'REVEAL' && s.reveal?.roundNumber === 2, 1500);
+      assert.ok(rev2.reveal);
+      assert.equal(rev2.reveal.correctIndex, c2);
+      assert.deepEqual(rev2.reveal.optionSelections[w2], ['solo_1']);
+      assert.equal(rev2.reveal.optionSelections[c2].length, 0);
+      assert.equal(rev2.reveal.playerResults['solo_1'].pointsAwarded, 0);
+
+      // Round 3: do NOT answer -> verify timer expires cleanly with zero infinite waiting
+      solo.send({ type: 'NEXT_QUESTION', roundNumber: 2 });
+      await solo.waitForState((s) => s.phase === 'QUESTION' && s.currentRound === 3);
+      const rev3 = await solo.waitForState((s) => s.phase === 'REVEAL' && s.reveal?.roundNumber === 3, 7500);
+      assert.ok(rev3.reveal);
+      assert.deepEqual(rev3.reveal.unansweredPlayerIds, ['solo_1']);
+      for (let i = 0; i < 4; i++) {
+        assert.equal(rev3.reveal.optionSelections[i].includes('solo_1'), false);
+      }
+      assert.equal(rev3.reveal.isLastQuestion, true);
+
+      // Finish match -> personal stats verified
+      solo.send({ type: 'NEXT_QUESTION', roundNumber: 3 });
+      const fin = await solo.waitForState((s) => s.phase === 'FINISHED' && s.finalStandings !== null);
+      assert.equal(fin.finalStandings?.stats.length, 1);
+      const st1 = fin.finalStandings!.stats[0];
+      assert.equal(st1.correctCount, 1);
+      assert.equal(st1.wrongCount, 1);
+      assert.equal(st1.unansweredCount, 1);
+      assert.equal(st1.totalQuestions, 3);
+      assert.equal(st1.accuracyPercent, 33);
+      assert.equal(st1.score, soloRes1.pointsAwarded);
+      assert.ok(st1.averageResponseTimeMs !== null);
+
+      // Replay solo immediately
+      solo.send({ type: 'RESTART_MATCH' });
+      const reQ = await solo.waitForState((s) => s.phase === 'QUESTION' && s.currentRound === 1);
+      assert.equal(reQ.players[0].score, 0);
+
+      // Return to lobby
+      solo.send({ type: 'RETURN_TO_LOBBY' });
+      const backLobby = await solo.waitForState((s) => s.phase === 'LOBBY');
+      assert.equal(backLobby.canStart, true);
+
+      await solo.close();
+      console.log('PASS Suite 6: 1-player solo mode (start, instant reveal, scoring, timeout, finish, restart, lobby)');
+    }
+
+    // 7. Test 5-player full multiplayer match with wait-for-all, chip mapping, and finish standings
+    {
+      const room = tbServer.createRoomDirect({ id: 'p5_0', name: 'M0' }, {
+        totalQuestions: 2,
+        timePerQuestionSec: 5,
+        difficulty: 'mixed',
+      });
+      const clients: TestClient[] = [];
+      for (let i = 0; i < 5; i++) {
+        const c = await connectClient(wsUrl, `p5_${i}`, `M${i}`);
+        c.send({ type: 'JOIN_ROOM', code: room.code, player: { id: c.id, name: c.name } });
+        clients.push(c);
+      }
+      await clients[0].waitForState((s) => s.players.length === 5);
+
+      clients[0].send({ type: 'START_GAME' });
+      const q1 = await clients[0].waitForState((s) => s.phase === 'QUESTION' && s.currentRound === 1);
+      const cIdx = findCorrectIndex(miniBank, q1.currentQuestion!.id, q1.currentQuestion!.options);
+
+      // First 4 answer -> must stay in QUESTION phase
+      for (let i = 0; i < 4; i++) {
+        const opt = i < 2 ? cIdx : (cIdx + 1) % 4;
+        clients[i].send({ type: 'SUBMIT_ANSWER', roundNumber: 1, optionIndex: opt });
+      }
+      const mid = await clients[0].waitForState((s) => s.submittedCount === 4);
+      assert.equal(mid.phase, 'QUESTION', '5-player round must wait until all 5 answer or timer expires');
+
+      // 5th answers -> immediate reveal
+      clients[4].send({ type: 'SUBMIT_ANSWER', roundNumber: 1, optionIndex: cIdx });
+      const rev = await clients[0].waitForState((s) => s.phase === 'REVEAL' && s.reveal?.roundNumber === 1, 1500);
+      assert.ok(rev.reveal);
+      assert.equal(rev.reveal.optionSelections[cIdx].length, 3);
+      assert.equal(rev.reveal.optionSelections[(cIdx + 1) % 4].length, 2);
+      assert.equal(rev.reveal.unansweredPlayerIds.length, 0);
+
+      // Round 2 & finish
+      clients[0].send({ type: 'NEXT_QUESTION', roundNumber: 1 });
+      const q2 = await clients[0].waitForState((s) => s.phase === 'QUESTION' && s.currentRound === 2);
+      const c2 = findCorrectIndex(miniBank, q2.currentQuestion!.id, q2.currentQuestion!.options);
+      clients.forEach((c, idx) => {
+        c.send({ type: 'SUBMIT_ANSWER', roundNumber: 2, optionIndex: idx === 0 ? c2 : (c2 + 2) % 4 });
+      });
+      await clients[0].waitForState((s) => s.phase === 'REVEAL' && s.reveal?.roundNumber === 2, 1500);
+      clients[0].send({ type: 'NEXT_QUESTION', roundNumber: 2 });
+      const fin = await clients[0].waitForState((s) => s.phase === 'FINISHED' && s.finalStandings !== null);
+      assert.equal(fin.finalStandings?.stats.length, 5);
+      assert.equal(fin.finalStandings?.stats[0].playerId, 'p5_0');
+
+      for (const c of clients) await c.close();
+      console.log('PASS Suite 7: 5-player multiplayer match, wait-for-all, reveal chip mapping & final standings');
+    }
+
+    console.log('\nALL 7 TRIVIAL BATTLE SUITES PASSED!');
   } finally {
     tbServer.shutdown();
     httpServer.close();

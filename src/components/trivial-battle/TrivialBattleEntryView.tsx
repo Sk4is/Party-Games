@@ -49,7 +49,7 @@ export const TrivialBattleEntryView: React.FC<TrivialBattleEntryViewProps> = ({
       <div className="text-center max-w-xl">
         <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.22em] text-cyan-300/90 mb-3">
           <Zap className="h-3.5 w-3.5" />
-          Concurso multijugador · 2 a 10 jugadores
+          En solitario o multijugador · 1 a 10 jugadores
         </div>
         <h1 className="text-4xl sm:text-6xl font-extrabold tracking-tight text-white leading-[1.05]">
           Trivial{' '}
@@ -58,8 +58,8 @@ export const TrivialBattleEntryView: React.FC<TrivialBattleEntryViewProps> = ({
           </span>
         </h1>
         <p className="mt-3 text-sm sm:text-base text-indigo-100/80 leading-relaxed">
-          Cuatro respuestas, un mismo reloj y puro reflejo mental. Acierta rápido, escala el
-          podio y demuestra quién domina cada categoría.
+          Cuatro respuestas, un mismo reloj y puro reflejo mental. Juega solo a tu ritmo o compite
+          con hasta 10 personas en cada categoría.
         </p>
       </div>
 
@@ -199,6 +199,12 @@ export const TrivialBattleEntryView: React.FC<TrivialBattleEntryViewProps> = ({
               </>
             )}
           </button>
+
+          {mode === 'create' && (
+            <p className="text-center text-xs text-indigo-200/70">
+              Puedes empezar al instante en solitario o compartir el código para jugar hasta 10.
+            </p>
+          )}
         </form>
       </div>
     </div>

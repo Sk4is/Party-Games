@@ -520,7 +520,10 @@ export class TrivialBattleServer {
     let startBlockedReason: string | null = null;
     if (room.phase === 'LOBBY') {
       if (players.length < TRIVIAL_MIN_PLAYERS) {
-        startBlockedReason = `Se necesitan al menos ${TRIVIAL_MIN_PLAYERS} jugadores para empezar.`;
+        startBlockedReason =
+          TRIVIAL_MIN_PLAYERS === 1
+            ? 'Se necesita al menos 1 jugador para empezar.'
+            : `Se necesitan al menos ${TRIVIAL_MIN_PLAYERS} jugadores para empezar.`;
       } else if (room.poolInfo.actualCount < 1) {
         startBlockedReason = 'No hay preguntas disponibles con esta configuración.';
       }
@@ -1114,7 +1117,10 @@ export class TrivialBattleServer {
       this.send(conn.ws, {
         type: 'ERROR',
         code: 'NOT_ENOUGH_PLAYERS',
-        message: `Necesitas al menos ${TRIVIAL_MIN_PLAYERS} jugadores para empezar.`,
+        message:
+          TRIVIAL_MIN_PLAYERS === 1
+            ? 'Necesitas al menos 1 jugador para empezar.'
+            : `Necesitas al menos ${TRIVIAL_MIN_PLAYERS} jugadores para empezar.`,
       });
       return;
     }
@@ -1251,7 +1257,10 @@ export class TrivialBattleServer {
       this.send(conn.ws, {
         type: 'ERROR',
         code: 'NOT_ENOUGH_PLAYERS',
-        message: `Necesitas al menos ${TRIVIAL_MIN_PLAYERS} jugadores para repetir.`,
+        message:
+          TRIVIAL_MIN_PLAYERS === 1
+            ? 'Necesitas al menos 1 jugador para repetir.'
+            : `Necesitas al menos ${TRIVIAL_MIN_PLAYERS} jugadores para repetir.`,
       });
       return;
     }

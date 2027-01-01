@@ -63,6 +63,9 @@ export const TrivialBattlePlayView: React.FC<TrivialBattlePlayViewProps> = ({
     return map;
   }, [roomState.players]);
 
+  const isSolo = roomState.players.length === 1;
+  const mePlayer = playerMap.get(playerId) ?? roomState.players[0] ?? null;
+
   // Synchronized QUESTION countdown timer
   useEffect(() => {
     if (roomState.phase !== 'QUESTION' || !roomState.questionDeadlineAt) {
@@ -150,9 +153,15 @@ export const TrivialBattlePlayView: React.FC<TrivialBattlePlayViewProps> = ({
           </div>
 
           <div className="flex items-center gap-4 tabular-nums">
-            <span className="text-indigo-200/85 text-xs sm:text-sm">
-              Respondidas: <strong className="text-cyan-300">{roomState.submittedCount}</strong> / {roomState.players.length}
-            </span>
+            {isSolo ? (
+              <span className="text-indigo-200/85 text-xs sm:text-sm">
+                Puntuación: <strong className="font-mono text-cyan-300">{mePlayer?.score ?? 0} pts</strong>
+              </span>
+            ) : (
+              <span className="text-indigo-200/85 text-xs sm:text-sm">
+                Respondidas: <strong className="text-cyan-300">{roomState.submittedCount}</strong> / {roomState.players.length}
+              </span>
+            )}
             <span
               className={`inline-flex items-center gap-1.5 font-mono text-lg sm:text-xl font-extrabold ${
                 isUrgent ? 'text-rose-400' : 'text-cyan-300'
@@ -191,7 +200,9 @@ export const TrivialBattlePlayView: React.FC<TrivialBattlePlayViewProps> = ({
             className="flex items-center justify-center gap-2 rounded-2xl border border-cyan-400/40 bg-cyan-500/15 px-4 py-2.5 text-sm font-bold text-cyan-100"
           >
             <Lock className="h-4 w-4 text-cyan-300" />
-            Respuesta enviada ({TRIVIAL_OPTION_LETTERS[effectiveSubmittedChoice]}). Esperando al resto de jugadores…
+            {isSolo
+              ? `Respuesta enviada (${TRIVIAL_OPTION_LETTERS[effectiveSubmittedChoice]}). Comprobando resultado…`
+              : `Respuesta enviada (${TRIVIAL_OPTION_LETTERS[effectiveSubmittedChoice]}). Esperando al resto de jugadores…`}
           </div>
         )}
 
@@ -349,15 +360,17 @@ export const TrivialBattlePlayView: React.FC<TrivialBattlePlayViewProps> = ({
                     </div>
                   </div>
 
-                  <span
-                    className={`shrink-0 rounded-lg px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums ${
-                      isCorrect
-                        ? 'bg-emerald-950/70 text-emerald-200'
-                        : 'bg-rose-950/70 text-rose-200'
-                    }`}
-                  >
-                    {selectorIds.length}
-                  </span>
+                  {!isSolo && (
+                    <span
+                      className={`shrink-0 rounded-lg px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums ${
+                        isCorrect
+                          ? 'bg-emerald-950/70 text-emerald-200'
+                          : 'bg-rose-950/70 text-rose-200'
+                      }`}
+                    >
+                      {selectorIds.length}
+                    </span>
+                  )}
                 </div>
 
                 {/* Exact player chips inside the square they chose */}
@@ -402,19 +415,27 @@ export const TrivialBattlePlayView: React.FC<TrivialBattlePlayViewProps> = ({
         {/* Unanswered Players — clearly separated, NEVER placed in an incorrect square */}
         {rev.unansweredPlayerIds.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-500/40 bg-slate-900/75 px-4 py-2.5 text-xs sm:text-sm">
-            <span className="font-bold text-slate-200">Sin responder:</span>
-            {rev.unansweredPlayerIds.map((pid) => {
-              const p = playerMap.get(pid);
-              return (
-                <span
-                  key={pid}
-                  className="inline-flex items-center gap-1 rounded-lg bg-slate-800 border border-slate-500/40 px-2.5 py-0.5 text-xs font-bold text-slate-200"
-                >
-                  {p?.avatar && <span>{p.avatar}</span>}
-                  {p?.name ?? pid}
-                </span>
-              );
-            })}
+            {isSolo ? (
+              <span className="font-bold text-slate-200">
+                Tiempo agotado · No respondiste a esta pregunta
+              </span>
+            ) : (
+              <>
+                <span className="font-bold text-slate-200">Sin responder:</span>
+                {rev.unansweredPlayerIds.map((pid) => {
+                  const p = playerMap.get(pid);
+                  return (
+                    <span
+                      key={pid}
+                      className="inline-flex items-center gap-1 rounded-lg bg-slate-800 border border-slate-500/40 px-2.5 py-0.5 text-xs font-bold text-slate-200"
+                    >
+                      {p?.avatar && <span>{p.avatar}</span>}
+                      {p?.name ?? pid}
+                    </span>
+                  );
+                })}
+              </>
+            )}
           </div>
         )}
 
@@ -431,75 +452,187 @@ export const TrivialBattlePlayView: React.FC<TrivialBattlePlayViewProps> = ({
           </div>
 
           <div className="lg:col-span-7 trivial-glass rounded-2xl p-4">
-            <div className="flex items-center justify-between mb-2.5">
-              <h3 className="text-xs font-extrabold uppercase tracking-wider text-fuchsia-300">
-                Clasificación actualizada
-              </h3>
-              <span className="text-[11px] font-semibold text-indigo-200/70">
-                Puntos de ronda y posición
-              </span>
-            </div>
-            <ul className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
-              {sortedPlayers.map((p) => {
-                const res = rev.playerResults[p.id];
-                const isTopRound = rev.topScorerIds.includes(p.id);
-                const delta = res?.rankDelta ?? 0;
+            {isSolo && mePlayer ? (
+              (() => {
+                const answeredTotal = mePlayer.correctCount + mePlayer.wrongCount + mePlayer.unansweredCount;
+                const accuracyPct =
+                  answeredTotal > 0 ? Math.round((mePlayer.correctCount / answeredTotal) * 100) : 0;
+                const avgSec =
+                  mePlayer.answeredCount > 0
+                    ? `${(mePlayer.totalResponseTimeMs / mePlayer.answeredCount / 1000).toFixed(1)} s`
+                    : '—';
+                const roundSec =
+                  myRes && myRes.responseTimeMs !== null
+                    ? `${(myRes.responseTimeMs / 1000).toFixed(1)} s`
+                    : '—';
+                const progressPct = Math.min(
+                  100,
+                  Math.max(0, Math.round((rev.roundNumber / Math.max(1, roomState.totalRounds)) * 100))
+                );
+
                 return (
-                  <li
-                    key={p.id}
-                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-sm ${
-                      p.id === playerId
-                        ? 'border-cyan-400/60 bg-cyan-500/15'
-                        : isTopRound
-                        ? 'border-amber-400/45 bg-amber-500/10'
-                        : 'border-violet-400/15 bg-indigo-950/60'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-6 font-mono text-xs font-extrabold text-indigo-200 tabular-nums">
-                        #{p.currentRank}
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-fuchsia-300">
+                        Tu progreso
+                      </h3>
+                      <span className="text-[11px] font-semibold text-indigo-200/75 tabular-nums">
+                        {rev.roundNumber} / {roomState.totalRounds} completadas
                       </span>
-                      <span className="text-base">{p.avatar}</span>
-                      <span className="truncate font-bold text-white">{p.name}</span>
-                      {isTopRound && (
-                        <Trophy
-                          className="h-3.5 w-3.5 shrink-0 text-amber-300"
-                          aria-label="Mejor de la ronda"
-                        />
-                      )}
                     </div>
 
-                    <div className="flex items-center gap-2.5 shrink-0 tabular-nums">
-                      <span
-                        className={`text-xs font-bold ${
-                          (res?.pointsAwarded ?? 0) > 0 ? 'text-emerald-300' : 'text-slate-400'
-                        }`}
-                      >
-                        +{res?.pointsAwarded ?? 0}
-                      </span>
-                      <span className="w-9 inline-flex items-center justify-end gap-0.5 text-[11px] font-bold">
-                        {delta > 0 ? (
-                          <span className="text-emerald-400 inline-flex items-center">
-                            <TrendingUp className="h-3 w-3" />
-                            {delta}
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-cyan-400/35 bg-cyan-500/10 px-3.5 py-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-lg"
+                          style={{
+                            backgroundColor: `${mePlayer.color}33`,
+                            border: `1.5px solid ${mePlayer.color}`,
+                          }}
+                        >
+                          {mePlayer.avatar}
+                        </span>
+                        <div className="min-w-0">
+                          <span className="block truncate text-sm font-extrabold text-white">
+                            {mePlayer.name}
                           </span>
-                        ) : delta < 0 ? (
-                          <span className="text-rose-400 inline-flex items-center">
-                            <TrendingDown className="h-3 w-3" />
-                            {Math.abs(delta)}
+                          <span className="block text-[11px] text-cyan-200/80 tabular-nums">
+                            Esta ronda:{' '}
+                            <strong
+                              className={
+                                (myRes?.pointsAwarded ?? 0) > 0 ? 'text-emerald-300' : 'text-slate-300'
+                              }
+                            >
+                              +{myRes?.pointsAwarded ?? 0} pts
+                            </strong>
+                            {myRes?.responseTimeMs !== null && myRes?.responseTimeMs !== undefined && (
+                              <span className="text-indigo-200/75"> · {roundSec}</span>
+                            )}
                           </span>
-                        ) : (
-                          <Minus className="h-3 w-3 text-slate-400" />
-                        )}
-                      </span>
-                      <span className="w-14 text-right font-mono font-extrabold text-white">
-                        {p.score}
+                        </div>
+                      </div>
+                      <span className="font-mono text-2xl font-black text-cyan-300 tabular-nums shrink-0">
+                        {mePlayer.score}
                       </span>
                     </div>
-                  </li>
+
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-indigo-950/90 border border-violet-500/20">
+                      <div
+                        className="h-full bg-gradient-to-r from-violet-500 via-fuchsia-400 to-cyan-400 transition-[width] duration-300"
+                        style={{ width: `${progressPct}%` }}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-2 text-center tabular-nums">
+                      <div className="rounded-xl bg-indigo-950/65 border border-violet-400/15 py-2 px-1">
+                        <span className="block font-mono text-base font-extrabold text-emerald-300">
+                          {mePlayer.correctCount}
+                        </span>
+                        <span className="block text-[10px] font-bold uppercase tracking-wider text-indigo-200/75">
+                          Aciertos
+                        </span>
+                      </div>
+                      <div className="rounded-xl bg-indigo-950/65 border border-violet-400/15 py-2 px-1">
+                        <span className="block font-mono text-base font-extrabold text-rose-300">
+                          {mePlayer.wrongCount}
+                        </span>
+                        <span className="block text-[10px] font-bold uppercase tracking-wider text-indigo-200/75">
+                          Fallos
+                        </span>
+                      </div>
+                      <div className="rounded-xl bg-indigo-950/65 border border-violet-400/15 py-2 px-1">
+                        <span className="block font-mono text-base font-extrabold text-white">
+                          {accuracyPct}%
+                        </span>
+                        <span className="block text-[10px] font-bold uppercase tracking-wider text-indigo-200/75">
+                          Precisión
+                        </span>
+                      </div>
+                      <div className="rounded-xl bg-indigo-950/65 border border-violet-400/15 py-2 px-1">
+                        <span className="block font-mono text-base font-extrabold text-cyan-200">
+                          {avgSec}
+                        </span>
+                        <span className="block text-[10px] font-bold uppercase tracking-wider text-indigo-200/75">
+                          Media
+                        </span>
+                      </div>
+                    </div>
+                  </div>
                 );
-              })}
-            </ul>
+              })()
+            ) : (
+              <>
+                <div className="flex items-center justify-between mb-2.5">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-fuchsia-300">
+                    Clasificación actualizada
+                  </h3>
+                  <span className="text-[11px] font-semibold text-indigo-200/70">
+                    Puntos de ronda y posición
+                  </span>
+                </div>
+                <ul className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
+                  {sortedPlayers.map((p) => {
+                    const res = rev.playerResults[p.id];
+                    const isTopRound = rev.topScorerIds.includes(p.id);
+                    const delta = res?.rankDelta ?? 0;
+                    return (
+                      <li
+                        key={p.id}
+                        className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-sm ${
+                          p.id === playerId
+                            ? 'border-cyan-400/60 bg-cyan-500/15'
+                            : isTopRound
+                            ? 'border-amber-400/45 bg-amber-500/10'
+                            : 'border-violet-400/15 bg-indigo-950/60'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="w-6 font-mono text-xs font-extrabold text-indigo-200 tabular-nums">
+                            #{p.currentRank}
+                          </span>
+                          <span className="text-base">{p.avatar}</span>
+                          <span className="truncate font-bold text-white">{p.name}</span>
+                          {isTopRound && (
+                            <Trophy
+                              className="h-3.5 w-3.5 shrink-0 text-amber-300"
+                              aria-label="Mejor de la ronda"
+                            />
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2.5 shrink-0 tabular-nums">
+                          <span
+                            className={`text-xs font-bold ${
+                              (res?.pointsAwarded ?? 0) > 0 ? 'text-emerald-300' : 'text-slate-400'
+                            }`}
+                          >
+                            +{res?.pointsAwarded ?? 0}
+                          </span>
+                          <span className="w-9 inline-flex items-center justify-end gap-0.5 text-[11px] font-bold">
+                            {delta > 0 ? (
+                              <span className="text-emerald-400 inline-flex items-center">
+                                <TrendingUp className="h-3 w-3" />
+                                {delta}
+                              </span>
+                            ) : delta < 0 ? (
+                              <span className="text-rose-400 inline-flex items-center">
+                                <TrendingDown className="h-3 w-3" />
+                                {Math.abs(delta)}
+                              </span>
+                            ) : (
+                              <Minus className="h-3 w-3 text-slate-400" />
+                            )}
+                          </span>
+                          <span className="w-14 text-right font-mono font-extrabold text-white">
+                            {p.score}
+                          </span>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
           </div>
         </div>
 
@@ -519,7 +652,11 @@ export const TrivialBattlePlayView: React.FC<TrivialBattlePlayViewProps> = ({
               onClick={onNextQuestion}
               className="inline-flex items-center gap-2 rounded-2xl px-6 py-3 text-sm sm:text-base font-extrabold text-white bg-gradient-to-r from-violet-600 via-fuchsia-500 to-cyan-500 hover:brightness-110 transition-all shadow-lg shadow-violet-950/60"
             >
-              {rev.isLastQuestion ? 'Ver podio final' : 'Siguiente pregunta'}
+              {rev.isLastQuestion
+                ? isSolo
+                  ? 'Ver resumen final'
+                  : 'Ver podio final'
+                : 'Siguiente pregunta'}
               <ArrowRight className="h-5 w-5" />
             </button>
           )}

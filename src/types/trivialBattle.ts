@@ -7,7 +7,7 @@
 export const TRIVIAL_GAME_TYPE = 'trivial-battle' as const;
 export const TRIVIAL_WS_PATH = '/ws/trivial-battle' as const;
 
-export const TRIVIAL_MIN_PLAYERS = 2;
+export const TRIVIAL_MIN_PLAYERS = 1;
 export const TRIVIAL_MAX_PLAYERS = 10;
 
 export const TRIVIAL_BASE_POINTS = 100;

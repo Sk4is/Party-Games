@@ -173,7 +173,9 @@ export const TrivialBattleGame: React.FC<TrivialBattleGameProps> = ({
           <div className="w-full max-w-sm trivial-glass rounded-3xl p-6 space-y-4">
             <h2 className="text-lg font-extrabold text-white">¿Salir de la partida?</h2>
             <p className="text-sm text-indigo-100/80">
-              Si abandonas ahora, dejarás de responder en esta ronda. Podrás volver a entrar con el mismo código si la partida sigue abierta.
+              {roomState && roomState.players.length === 1
+                ? 'Si sales ahora, perderás el progreso de tu partida actual.'
+                : 'Si abandonas ahora, dejarás de responder en esta ronda. Podrás volver a entrar con el mismo código si la partida sigue abierta.'}
             </p>
             <div className="flex justify-end gap-2.5 pt-2">
               <button
