@@ -61,12 +61,14 @@ function testBankIntegrity() {
     seenQIds.add(q.id);
     assert.ok(!seenSourceIds.has(q.sourceId), `Duplicate sourceId: ${q.sourceId}`);
     seenSourceIds.add(q.sourceId);
-    assert.ok(q.answers.length >= 6 && q.answers.length <= 9, `Expected 6..9 answers on ${q.id}, got ${q.answers.length}`);
+    assert.equal(q.answers.length, 10, `Expected exactly 10 answers on ${q.id}, got ${q.answers.length}`);
 
     if (q.verificationStatus === 'verified_protoqa') {
       assert.equal(q.license, 'CC BY 4.0', `Missing CC BY 4.0 license on ${q.id}`);
       assert.ok(q.sourceUrl.includes('protoqa-data'), `Bad sourceUrl on ${q.id}`);
-      const sumCount = q.answers.reduce((acc, a) => acc + a.originalCount, 0);
+      const sumCount = q.answers
+        .filter((a) => !a.isEstimatedSupplement)
+        .reduce((acc, a) => acc + a.originalCount, 0);
       assert.equal(sumCount, q.totalResponses, `totalResponses mismatch on ${q.id}`);
     } else {
       assert.equal(q.totalResponses, 0, `Editorial ${q.id} must not fabricate totalResponses`);
@@ -78,26 +80,26 @@ function testBankIntegrity() {
       assert.ok(!seenAIds.has(a.id), `Duplicate answer ID: ${a.id}`);
       seenAIds.add(a.id);
       assert.equal(a.rank, i + 1, `Invalid rank on ${a.id}`);
-      if (q.verificationStatus === 'verified_protoqa') {
+      if (q.verificationStatus === 'verified_protoqa' && !a.isEstimatedSupplement) {
         assert.ok(a.originalCount > 0, `Non-positive count on ${a.id}`);
         const expectedPts = Math.max(1, Math.round((a.originalCount / q.totalResponses) * 100));
         assert.equal(a.points, expectedPts, `Points formula mismatch on ${a.id}`);
-        if (i > 0) {
+        if (i > 0 && !q.answers[i - 1].isEstimatedSupplement) {
           assert.ok(
             q.answers[i - 1].originalCount >= a.originalCount,
             `Answers not sorted descending on ${q.id}`
           );
         }
       } else {
-        assert.equal(a.originalCount, 0, `Editorial ${a.id} must not fabricate originalCount`);
-        assert.equal(a.percentage, 0, `Editorial ${a.id} must not fabricate percentage`);
+        assert.equal(a.originalCount, 0, `Estimated ${a.id} must not fabricate originalCount`);
+        assert.equal(a.percentage, 0, `Estimated ${a.id} must not fabricate percentage`);
         if (i > 0) {
           assert.ok(q.answers[i - 1].points >= a.points, `Points not sorted descending on ${q.id}`);
         }
       }
     }
   }
-  console.log(`✅ [1/6] Bank integrity passed (${T5I_QUESTIONS.length} total: ${verified.length} ProtoQA + ${editorial.length} editorial, all 6–9 answers)`);
+  console.log(`✅ [1/6] Bank integrity passed (${T5I_QUESTIONS.length} total: ${verified.length} ProtoQA + ${editorial.length} editorial, all strictly 10 answers)`);
 }
 
 function testSpanishMatcher() {
@@ -622,7 +624,21 @@ function testFalseDuplicateRegressions() {
   assert.notEqual(subA.outcome, 'DUPLICATE_COLLISION', 'abrigo must not be flagged as duplicate of bufanda');
   assert.notEqual(subB.outcome, 'DUPLICATE_COLLISION', 'bufanda must not be flagged as duplicate of abrigo');
 
-  console.log('✅ [7/7] False-duplicate regressions (bufanda/abrigo, guantes/gorro, chaqueta/sudadera, wifi/whatsapp, rename) passed');
+  // Regressions on p11_032 (ironing) and p11_080 (sunlight)
+  const qIron = T5I_QUESTIONS.find((q) => q.sourceId === 'ed_p11_032');
+  assert.ok(qIron, 'Expected ed_p11_032');
+  assert.equal(matchSpanishAnswer('quemarte', qIron).answer?.label, 'Quemarte');
+  assert.equal(matchSpanishAnswer('quemar la ropa', qIron).answer?.label, 'Quemar la ropa');
+  assert.equal(matchSpanishAnswer('la ropa se arruga más', qIron).answer?.label, 'La ropa se arruga');
+  assert.equal(matchSpanishAnswer('la ropa se rompe', qIron).answer?.label, 'La ropa se rompe');
+
+  const qSun = T5I_QUESTIONS.find((q) => q.sourceId === 'ed_p11_080');
+  assert.ok(qSun, 'Expected ed_p11_080');
+  assert.equal(matchSpanishAnswer('bajar la persiana', qSun).answer?.label, 'Bajar la persiana');
+  assert.equal(matchSpanishAnswer('cerrar las cortinas', qSun).answer?.label, 'Echar las cortinas');
+  assert.equal(matchSpanishAnswer('correr las cortinas', qSun).answer?.label, 'Echar las cortinas');
+
+  console.log('✅ [7/7] False-duplicate regressions (bufanda/abrigo, guantes/gorro, chaqueta/sudadera, wifi/whatsapp, p11_032/p11_080, rename) passed');
 }
 
 async function runAll() {

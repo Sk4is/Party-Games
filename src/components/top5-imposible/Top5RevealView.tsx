@@ -175,8 +175,10 @@ export const Top5RevealView: React.FC<Top5RevealViewProps> = ({
             >
               <Database className="w-3 h-3" />
               {reveal.verificationStatus === 'verified_protoqa' && reveal.totalResponses > 0
-                ? `ProtoQA (${reveal.totalResponses} resp.)`
-                : 'Ranking editorial'}
+                ? reveal.hasEstimatedSupplements
+                  ? `ProtoQA (${reveal.totalResponses} resp.) + est.`
+                  : `ProtoQA (${reveal.totalResponses} resp.)`
+                : 'Popularidad estimada'}
             </button>
           </div>
           <h2 className="font-sans text-lg sm:text-2xl font-semibold sm:font-bold text-white leading-[1.35] tracking-[-0.01em]">
@@ -287,7 +289,11 @@ export const Top5RevealView: React.FC<Top5RevealViewProps> = ({
           <div className="rounded-3xl bg-slate-900 border border-white/10 p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                {reveal.verificationStatus === 'verified_protoqa' ? 'Ranking de la encuesta' : 'Ranking editorial'}
+                {reveal.verificationStatus === 'verified_protoqa'
+                  ? reveal.hasEstimatedSupplements
+                    ? 'Ranking encuesta + est.'
+                    : 'Ranking de la encuesta'
+                  : 'Popularidad estimada'}
               </h3>
               <span className="text-[11px] text-slate-500">
                 {reveal.verificationStatus === 'verified_protoqa' ? 'Puntos derivados' : 'Escala fija'}
@@ -341,9 +347,14 @@ export const Top5RevealView: React.FC<Top5RevealViewProps> = ({
                         )}
                       </div>
                       <div className="text-right shrink-0 flex items-center gap-2">
-                        {reveal.verificationStatus === 'verified_protoqa' && ans.percentage > 0 && (
+                        {reveal.verificationStatus === 'verified_protoqa' && !ans.isEstimatedSupplement && ans.percentage > 0 && (
                           <span className="text-[11px] opacity-75 tabular-nums">
                             {ans.percentage}%
+                          </span>
+                        )}
+                        {ans.isEstimatedSupplement && (
+                          <span className="text-[10px] opacity-60 italic">
+                            est.
                           </span>
                         )}
                         <span className="text-sm font-black tabular-nums min-w-[44px] text-right">

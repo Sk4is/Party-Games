@@ -136,7 +136,7 @@ export function getEligibleT5iQuestions(
   return bank.filter((q) => {
     if (catSet.size > 0 && !catSet.has(q.category)) return false;
     if (config.familyFriendlyOnly && !q.familyFriendly) return false;
-    if (q.answers.length < 6 || q.answers.length > 9) return false;
+    if (q.answers.length !== 10) return false;
     if (q.verificationStatus === 'verified_protoqa' && q.totalResponses <= 0) return false;
     return true;
   });
@@ -548,6 +548,7 @@ export function resolveT5iRound(params: {
       pickedByPlayerIds: [...pickedByPlayerIds],
       status,
       isRoundBest,
+      isEstimatedSupplement: ans.isEstimatedSupplement,
     };
   });
 
@@ -562,6 +563,7 @@ export function resolveT5iRound(params: {
     sourceUrl: question.sourceUrl,
     license: question.license,
     verificationStatus: question.verificationStatus,
+    hasEstimatedSupplements: question.hasEstimatedSupplements,
     totalResponses: question.totalResponses,
     rankedAnswers,
     submissions,

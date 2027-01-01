@@ -834,7 +834,7 @@ const SPECS: EditorialQuestionSpec[] = [
       ['Música', ['bandas', 'cantantes']],
       ['Deportes', ['deportistas', 'atletas']],
       ['Gastronomía', ['cocina', 'comida']],
-      ['Ciencia', ['tecnologia', 'clima']],
+      ['Ciencia', ['clima', 'divulgacion cientifica']],
     ],
   },
   {
@@ -916,7 +916,7 @@ const SPECS: EditorialQuestionSpec[] = [
       ['Músico', ['guitarrista', 'violinista', 'cantante']],
       ['Estatua viviente', ['estatua humana']],
       ['Mimo', []],
-      ['Malabarista', ['acróbata', 'acrobata']],
+      ['Malabarista', ['malabares']],
       ['Caricaturista', ['pintor', 'retratista']],
       ['Mago', ['ilusionista']],
       ['Bailarín', ['bailarines', 'breakdance']],

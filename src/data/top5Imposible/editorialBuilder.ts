@@ -11,7 +11,8 @@ import { T5iCategoryId, T5iQuestion, T5iRankedAnswer } from '../../types/top5Imp
  *   under the unique-answer cancellation rule.
  */
 
-export const T5I_EDITORIAL_POINT_SCALES: Record<6 | 7 | 8 | 9, number[]> = {
+export const T5I_EDITORIAL_POINT_SCALES: Record<6 | 7 | 8 | 9 | 10, number[]> = {
+  10: [100, 86, 74, 62, 52, 42, 33, 25, 18, 12],
   9: [100, 85, 70, 60, 50, 40, 30, 20, 10],
   8: [100, 85, 70, 55, 45, 35, 25, 15],
   7: [100, 85, 70, 55, 40, 25, 15],
@@ -31,12 +32,12 @@ export interface EditorialQuestionSpec {
 export function buildEditorialQuestions(specs: readonly EditorialQuestionSpec[]): T5iQuestion[] {
   return specs.map((spec) => {
     const count = spec.answers.length;
-    if (count < 6 || count > 9) {
+    if (count < 6 || count > 10) {
       throw new Error(
-        `Editorial question "${spec.id}" must have between 6 and 9 scoring answers (got ${count})`
+        `Editorial question "${spec.id}" must have between 6 and 10 scoring answers (got ${count})`
       );
     }
-    const scale = T5I_EDITORIAL_POINT_SCALES[count as 6 | 7 | 8 | 9];
+    const scale = T5I_EDITORIAL_POINT_SCALES[count as 6 | 7 | 8 | 9 | 10];
     const answers: T5iRankedAnswer[] = spec.answers.map(([label, rawAliases], idx) => {
       const rank = idx + 1;
       const seen = new Set<string>();

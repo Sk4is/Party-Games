@@ -21,6 +21,15 @@ import { T5I_EDITORIAL_TECH_DIGITAL } from './editorialTechDigital';
 import { T5I_EDITORIAL_SCIENCE_NATURE_GEO } from './editorialScienceNatureGeo';
 import { T5I_EDITORIAL_LIFE_SOCIETY_WORK } from './editorialLifeSocietyWork';
 import { T5I_EXPANSION_PACKS } from './packs';
+import { applyTenAnswerSupplements } from './supplements/applySupplements';
+import { PROTOQA_SUPPLEMENTS } from './supplements/protoqaSupplements';
+import { EDITORIAL_SUPPLEMENTS_A } from './supplements/editorialSupplementsA';
+import { EDITORIAL_SUPPLEMENTS_B } from './supplements/editorialSupplementsB';
+import { EDITORIAL_SUPPLEMENTS_C } from './supplements/editorialSupplementsC';
+import { PACK_SUPPLEMENTS_01_04 } from './supplements/packSupplements01_04';
+import { PACK_SUPPLEMENTS_05_08 } from './supplements/packSupplements05_08';
+import { PACK_SUPPLEMENTS_09_12 } from './supplements/packSupplements09_12';
+import { PACK_SUPPLEMENTS_13_16 } from './supplements/packSupplements13_16';
 
 export const T5I_DATASET_ATTRIBUTION = {
   name: "ProtoQA (iesl/protoqa-data — Family Feud / Boratko et al., 2020)",
@@ -28,11 +37,11 @@ export const T5I_DATASET_ATTRIBUTION = {
   license: "CC BY 4.0",
   citation: 'Boratko, M., Li, X., O’Gorman, T., Das, R., Le, D., & McCallum, A. (2020). ProtoQA: A Question Answering Dataset for Prototypical Common-Sense Reasoning. EMNLP 2020.',
   scoringFormula: 'puntos = Math.max(1, Math.round((respuestas_originales / total_respuestas_incluidas) * 100))',
-  languageDisclaimer: 'Las 113 preguntas originales de ProtoQA conservan sus frecuencias de encuesta en inglés (no fueron encuestadas en España ni Latinoamérica). Las preguntas editoriales adicionales de FAM2PLAY usan clasificaciones editoriales fijas (sin porcentajes ni encuestas inventadas).',
-  editorialNote: 'Las preguntas marcadas como Ranking editorial FAM2PLAY utilizan escalas fijas descendentes (por ejemplo 100/85/70/60/50/40/30/20/10 para 9 respuestas) diseñadas editorialmente, nunca porcentajes de encuestas inventadas.',
+  languageDisclaimer: 'Las 113 preguntas originales de ProtoQA conservan sus frecuencias de encuesta en inglés (no fueron encuestadas en España ni Latinoamérica); las posiciones añadidas para completar 10 respuestas se marcan como estimadas (est.) sin porcentajes inventados. Las preguntas editoriales de FAM2PLAY usan popularidad estimada.',
+  editorialNote: 'Cada pregunta jugable tiene exactamente 10 respuestas distintas ordenadas de mayor a menor. Las preguntas marcadas como Ranking editorial FAM2PLAY usan la escala fija descendente 100/86/74/62/52/42/33/25/18/12 (popularidad estimada, sin encuestas inventadas).',
 } as const;
 
-export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
+const RAW_T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
   {
     id: "t5i_train_q635",
     prompt: "Nombra algo que podría arruinarse si se moja.",
@@ -75,7 +84,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q764_a2", label: "Arena", originalLabelEn: "sand", originalCount: 33, percentage: 35.9, points: 36, rank: 2, synonyms: ["Arena", "playa", "duna", "dunas", "arenal"] },
       { id: "train_q764_a3", label: "Agua", originalLabelEn: "water", originalCount: 6, percentage: 6.5, points: 7, rank: 3, synonyms: ["Agua", "mar", "oceano", "laguna", "agua salada"] },
       { id: "train_q764_a4", label: "Tierra", originalLabelEn: "dirt", originalCount: 4, percentage: 4.3, points: 4, rank: 4, synonyms: ["Tierra", "suelo", "barro", "lodo", "polvo"] },
-      { id: "train_q764_a5", label: "Tierra firme", originalLabelEn: "land", originalCount: 2, percentage: 2.2, points: 2, rank: 5, synonyms: ["Tierra firme", "rocas", "piedras", "montana", "isla", "terreno"] },
+      { id: "train_q764_a5", label: "Tierra firme", originalLabelEn: "land", originalCount: 2, percentage: 2.2, points: 2, rank: 5, synonyms: ["Tierra firme", "montana", "isla", "terreno"] },
       { id: "train_q764_a6", label: "Animales salvajes", originalLabelEn: "wild animals", originalCount: 2, percentage: 2.2, points: 2, rank: 6, synonyms: ["Animales salvajes", "animales", "fauna", "cangrejos", "cangrejo", "serpiente", "pajaros", "aves", "monos"] },
       { id: "train_q764_a7", label: "Fruta", originalLabelEn: "fruit", originalCount: 2, percentage: 2.2, points: 2, rank: 7, synonyms: ["Fruta", "frutas", "frutos", "platano", "banana", "mango", "pina"] },
       { id: "train_q764_a8", label: "Cactus", originalLabelEn: "cactus", originalCount: 2, percentage: 2.2, points: 2, rank: 8, synonyms: ["Cactus", "nopal", "captus", "plantas", "arbusto"] },
@@ -96,10 +105,10 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
     totalResponses: 92,
     answers: [
       { id: "train_q869_a1", label: "Pez", originalLabelEn: "fish", originalCount: 46, percentage: 50.0, points: 50, rank: 1, synonyms: ["Pez", "peces", "pececito", "pecera", "goldfish", "pez dorado"] },
-      { id: "train_q869_a2", label: "Reptil", originalLabelEn: "reptile", originalCount: 21, percentage: 22.8, points: 23, rank: 2, synonyms: ["Reptil", "lagarto", "lagartija", "tortuga", "iguana", "serpiente", "gecko", "camaleon"] },
+      { id: "train_q869_a2", label: "Reptil", originalLabelEn: "reptile", originalCount: 21, percentage: 22.8, points: 23, rank: 2, synonyms: ["Reptil", "lagarto", "lagartija", "iguana", "serpiente", "gecko", "camaleon"] },
       { id: "train_q869_a3", label: "Pájaro", originalLabelEn: "bird", originalCount: 5, percentage: 5.4, points: 5, rank: 3, synonyms: ["Pájaro", "ave", "canario", "periquito", "loro", "pajarito"] },
       { id: "train_q869_a4", label: "Gato", originalLabelEn: "cat", originalCount: 4, percentage: 4.3, points: 4, rank: 4, synonyms: ["Gato", "gatito", "minino", "michi"] },
-      { id: "train_q869_a5", label: "Rata", originalLabelEn: "rat", originalCount: 4, percentage: 4.3, points: 4, rank: 5, synonyms: ["Rata", "raton", "hamster", "cobaya", "cuyo", "roedor", "gerbo"] },
+      { id: "train_q869_a5", label: "Rata", originalLabelEn: "rat", originalCount: 4, percentage: 4.3, points: 4, rank: 5, synonyms: ["Rata", "raton", "roedor", "gerbo"] },
       { id: "train_q869_a6", label: "Cangrejo ermitaño", originalLabelEn: "hermit crab", originalCount: 4, percentage: 4.3, points: 4, rank: 6, synonyms: ["Cangrejo ermitaño", "cangrejo", "ermitano"] },
       { id: "train_q869_a7", label: "Perro", originalLabelEn: "dog", originalCount: 4, percentage: 4.3, points: 4, rank: 7, synonyms: ["Perro", "perrito", "can", "cachorro"] },
       { id: "train_q869_a8", label: "Roca mascota", originalLabelEn: "pet rock", originalCount: 4, percentage: 4.3, points: 4, rank: 8, synonyms: ["Roca mascota", "piedra", "roca", "piedra mascota"] },
@@ -194,7 +203,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q2159_a1", label: "Honestidad", originalLabelEn: "honesty", originalCount: 52, percentage: 58.4, points: 58, rank: 1, synonyms: ["Honestidad", "sinceridad", "honesto", "sincero", "franqueza", "verdad", "transparencia"] },
       { id: "train_q2159_a2", label: "Sentido del humor", originalLabelEn: "humor", originalCount: 13, percentage: 14.6, points: 15, rank: 2, synonyms: ["Sentido del humor", "buen humor", "gracia", "divertido", "gracioso", "risa"] },
       { id: "train_q2159_a3", label: "Paciencia", originalLabelEn: "patience", originalCount: 6, percentage: 6.7, points: 7, rank: 3, synonyms: ["Paciencia", "paciente", "calma", "serenidad", "tranquilidad"] },
-      { id: "train_q2159_a4", label: "Compasión", originalLabelEn: "compassionate", originalCount: 4, percentage: 4.5, points: 4, rank: 4, synonyms: ["Compasión", "empatia", "amabilidad", "bondad", "generosidad", "buen corazon", "carino"] },
+      { id: "train_q2159_a4", label: "Compasión", originalLabelEn: "compassionate", originalCount: 4, percentage: 4.5, points: 4, rank: 4, synonyms: ["Compasión", "empatia", "amabilidad", "bondad", "buen corazon", "carino"] },
       { id: "train_q2159_a5", label: "Confianza", originalLabelEn: "confidence", originalCount: 4, percentage: 4.5, points: 4, rank: 5, synonyms: ["Confianza", "seguridad", "seguridad en si mismo", "autoestima", "fiable"] },
       { id: "train_q2159_a6", label: "Trabajador", originalLabelEn: "hard working", originalCount: 4, percentage: 4.5, points: 4, rank: 6, synonyms: ["Trabajador", "esfuerzo", "dedicacion", "constancia", "perseverancia", "trabajadora"] },
       { id: "train_q2159_a7", label: "Inteligencia", originalLabelEn: "intelligence", originalCount: 3, percentage: 3.4, points: 3, rank: 7, synonyms: ["Inteligencia", "listo", "inteligente", "sabiduria", "ingenio", "astucia"] },
@@ -269,7 +278,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q2525_a4", label: "Ducharse", originalLabelEn: "take shower", originalCount: 9, percentage: 10.1, points: 10, rank: 4, synonyms: ["Ducharse", "banarse", "ducha", "asearse", "lavarse"] },
       { id: "train_q2525_a5", label: "Respirar", originalLabelEn: "breathe", originalCount: 8, percentage: 9.0, points: 9, rank: 5, synonyms: ["Respirar", "respiracion", "tomar aire"] },
       { id: "train_q2525_a6", label: "Ir al baño", originalLabelEn: "use bathroom", originalCount: 8, percentage: 9.0, points: 9, rank: 6, synonyms: ["Ir al baño", "bano", "usar el bano", "orinar", "hacer pipi", "wc", "inodoro"] },
-      { id: "train_q2525_a7", label: "Vestirse", originalLabelEn: "dress", originalCount: 7, percentage: 7.9, points: 8, rank: 7, synonyms: ["Vestirse", "ponerse ropa", "cambiarse de ropa", "arreglarse"] },
+      { id: "train_q2525_a7", label: "Vestirse", originalLabelEn: "dress", originalCount: 7, percentage: 7.9, points: 8, rank: 7, synonyms: ["Vestirse", "ponerse ropa", "cambiarse de ropa"] },
       { id: "train_q2525_a8", label: "Dormir", originalLabelEn: "sleep", originalCount: 7, percentage: 7.9, points: 8, rank: 8, synonyms: ["Dormir", "descansar", "siesta", "acostarse"] },
     ],
   },
@@ -337,7 +346,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
     totalResponses: 87,
     answers: [
       { id: "train_q2896_a1", label: "Perro", originalLabelEn: "dog", originalCount: 27, percentage: 31.0, points: 31, rank: 1, synonyms: ["Perro", "perrito", "can", "cachorro"] },
-      { id: "train_q2896_a2", label: "Pájaro", originalLabelEn: "bird", originalCount: 18, percentage: 20.7, points: 21, rank: 2, synonyms: ["Pájaro", "ave", "aguila", "halcon", "paloma", "pajarito"] },
+      { id: "train_q2896_a2", label: "Pájaro", originalLabelEn: "bird", originalCount: 18, percentage: 20.7, points: 21, rank: 2, synonyms: ["Pájaro", "ave", "paloma", "pajarito"] },
       { id: "train_q2896_a3", label: "Gato", originalLabelEn: "cat", originalCount: 16, percentage: 18.4, points: 18, rank: 3, synonyms: ["Gato", "gatito", "minino", "michi"] },
       { id: "train_q2896_a4", label: "León", originalLabelEn: "lion", originalCount: 6, percentage: 6.9, points: 7, rank: 4, synonyms: ["León", "leona", "rey de la selva"] },
       { id: "train_q2896_a5", label: "Tigre", originalLabelEn: "tiger", originalCount: 5, percentage: 5.7, points: 6, rank: 5, synonyms: ["Tigre", "tigresa"] },
@@ -362,7 +371,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
     answers: [
       { id: "train_q3330_a1", label: "Pollo", originalLabelEn: "chicken", originalCount: 29, percentage: 31.2, points: 31, rank: 1, synonyms: ["Pollo", "alitas", "pollo frito", "muslo de pollo", "alitas de pollo"] },
       { id: "train_q3330_a2", label: "Salsa", originalLabelEn: "sauce", originalCount: 27, percentage: 29.0, points: 29, rank: 2, synonyms: ["Salsa", "barbacoa", "ketchup", "catsup", "aderezo", "bbq", "salsa bbq", "gravy"] },
-      { id: "train_q3330_a3", label: "Chocolate", originalLabelEn: "chocolate", originalCount: 14, percentage: 15.1, points: 15, rank: 3, synonyms: ["Chocolate", "nutella", "crema de chocolate", "cacao"] },
+      { id: "train_q3330_a3", label: "Chocolate", originalLabelEn: "chocolate", originalCount: 14, percentage: 15.1, points: 15, rank: 3, synonyms: ["Chocolate", "cacao"] },
       { id: "train_q3330_a4", label: "Glaseado", originalLabelEn: "icing", originalCount: 9, percentage: 9.7, points: 10, rank: 4, synonyms: ["Glaseado", "betun", "crema", "cobertura", "nata", "frosting", "merengue"] },
       { id: "train_q3330_a5", label: "Pizza", originalLabelEn: "pizza", originalCount: 5, percentage: 5.4, points: 5, rank: 5, synonyms: ["Pizza", "queso de pizza"] },
       { id: "train_q3330_a6", label: "Helado", originalLabelEn: "ice cream", originalCount: 5, percentage: 5.4, points: 5, rank: 6, synonyms: ["Helado", "nieve", "mantecado", "polo", "paleta"] },
@@ -409,7 +418,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
     totalResponses: 89,
     answers: [
       { id: "train_q3506_a1", label: "Teléfono", originalLabelEn: "telephone", originalCount: 30, percentage: 33.7, points: 34, rank: 1, synonyms: ["Teléfono", "telefono fijo", "movil", "celular", "auricular"] },
-      { id: "train_q3506_a2", label: "Teclado", originalLabelEn: "keyboard", originalCount: 25, percentage: 28.1, points: 28, rank: 2, synonyms: ["Teclado", "teclado del ordenador", "teclado de computadora", "raton", "mouse", "ordenador", "computadora"] },
+      { id: "train_q3506_a2", label: "Teclado", originalLabelEn: "keyboard", originalCount: 25, percentage: 28.1, points: 28, rank: 2, synonyms: ["Teclado", "teclado del ordenador", "teclado de computadora", "ordenador", "computadora"] },
       { id: "train_q3506_a3", label: "Baño", originalLabelEn: "toilet", originalCount: 10, percentage: 11.2, points: 11, rank: 3, synonyms: ["Baño", "inodoro", "retrete", "wc", "taza del bano", "lavabo"] },
       { id: "train_q3506_a4", label: "Pomos de la puerta", originalLabelEn: "doorknobs", originalCount: 8, percentage: 9.0, points: 9, rank: 4, synonyms: ["Pomos de la puerta", "picaporte", "manilla", "manija", "perilla", "puerta", "pomo"] },
       { id: "train_q3506_a5", label: "Escritorio", originalLabelEn: "desk", originalCount: 6, percentage: 6.7, points: 7, rank: 5, synonyms: ["Escritorio", "pupitre", "mesa de oficina"] },
@@ -462,7 +471,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q3625_a4", label: "Mazorca de maíz", originalLabelEn: "corn on the cob", originalCount: 7, percentage: 8.2, points: 8, rank: 4, synonyms: ["Mazorca de maíz", "elote", "choclo", "mazorca", "maiz"] },
       { id: "train_q3625_a5", label: "Helado", originalLabelEn: "ice cream", originalCount: 7, percentage: 8.2, points: 8, rank: 5, synonyms: ["Helado", "nieve", "mantecado"] },
       { id: "train_q3625_a6", label: "Arroz", originalLabelEn: "rice", originalCount: 7, percentage: 8.2, points: 8, rank: 6, synonyms: ["Arroz", "risotto", "arroz blanco"] },
-      { id: "train_q3625_a7", label: "Gachas", originalLabelEn: "porridge", originalCount: 6, percentage: 7.1, points: 7, rank: 7, synonyms: ["Gachas", "avena", "papilla", "pure"] },
+      { id: "train_q3625_a7", label: "Gachas", originalLabelEn: "porridge", originalCount: 6, percentage: 7.1, points: 7, rank: 7, synonyms: ["Gachas", "avena", "papilla"] },
       { id: "train_q3625_a8", label: "Pollo frito", originalLabelEn: "fried chicken", originalCount: 4, percentage: 4.7, points: 5, rank: 8, synonyms: ["Pollo frito", "pollo", "alitas", "muslo"] },
     ],
   },
@@ -482,7 +491,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
     answers: [
       { id: "train_q3844_a1", label: "Policía", originalLabelEn: "police officer", originalCount: 53, percentage: 56.4, points: 56, rank: 1, synonyms: ["Policía", "policia", "agente", "oficial", "guardia civil", "poli"] },
       { id: "train_q3844_a2", label: "Bombero", originalLabelEn: "firefighter", originalCount: 25, percentage: 26.6, points: 27, rank: 2, synonyms: ["Bombero", "bomberos", "apagafuegos"] },
-      { id: "train_q3844_a3", label: "Agente secreto", originalLabelEn: "secret service", originalCount: 4, percentage: 4.3, points: 4, rank: 3, synonyms: ["Agente secreto", "servicio secreto", "espia", "guardaespaldas", "militar", "soldado"] },
+      { id: "train_q3844_a3", label: "Agente secreto", originalLabelEn: "secret service", originalCount: 4, percentage: 4.3, points: 4, rank: 3, synonyms: ["Agente secreto", "servicio secreto", "espia", "guardaespaldas"] },
       { id: "train_q3844_a4", label: "Doble de riesgo", originalLabelEn: "stuntman", originalCount: 4, percentage: 4.3, points: 4, rank: 4, synonyms: ["Doble de riesgo", "especialista", "doble", "acrobata", "stunt"] },
       { id: "train_q3844_a5", label: "Detective", originalLabelEn: "detective", originalCount: 2, percentage: 2.1, points: 2, rank: 5, synonyms: ["Detective", "investigador", "policia secreta"] },
       { id: "train_q3844_a6", label: "Mago", originalLabelEn: "magicians", originalCount: 2, percentage: 2.1, points: 2, rank: 6, synonyms: ["Mago", "ilusionista", "escapista"] },
@@ -512,7 +521,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q3849_a6", label: "Perros grandes", originalLabelEn: "big dogs", originalCount: 3, percentage: 3.6, points: 4, rank: 6, synonyms: ["Perros grandes", "perros", "perro"] },
       { id: "train_q3849_a7", label: "Muerte", originalLabelEn: "death", originalCount: 3, percentage: 3.6, points: 4, rank: 7, synonyms: ["Muerte", "morir", "la muerte", "morirse"] },
       { id: "train_q3849_a8", label: "Murciélagos", originalLabelEn: "bats", originalCount: 2, percentage: 2.4, points: 2, rank: 8, synonyms: ["Murciélagos", "murcielago"] },
-      { id: "train_q3849_a9", label: "Fuego", originalLabelEn: "fire", originalCount: 2, percentage: 2.4, points: 2, rank: 9, synonyms: ["Fuego", "incendios", "incendio", "llamas", "quemarse"] },
+      { id: "train_q3849_a9", label: "Fuego", originalLabelEn: "fire", originalCount: 2, percentage: 2.4, points: 2, rank: 9, synonyms: ["Fuego", "incendios", "incendio", "llamas"] },
     ],
   },
   {
@@ -578,12 +587,12 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
     license: "CC BY 4.0",
     totalResponses: 100,
     answers: [
-      { id: "train_q4082_a1", label: "Cuchara", originalLabelEn: "spoon", originalCount: 27, percentage: 27.0, points: 27, rank: 1, synonyms: ["Cuchara", "cucharita", "cucharon"] },
+      { id: "train_q4082_a1", label: "Cuchara", originalLabelEn: "spoon", originalCount: 27, percentage: 27.0, points: 27, rank: 1, synonyms: ["Cuchara", "cucharita"] },
       { id: "train_q4082_a2", label: "Tenedor", originalLabelEn: "forks", originalCount: 15, percentage: 15.0, points: 15, rank: 2, synonyms: ["Tenedor", "tenedores", "cubierto"] },
       { id: "train_q4082_a3", label: "Bolígrafo", originalLabelEn: "pen", originalCount: 13, percentage: 13.0, points: 13, rank: 3, synonyms: ["Bolígrafo", "lapiz", "boli", "lapicero", "birome"] },
       { id: "train_q4082_a4", label: "Llaves", originalLabelEn: "keys", originalCount: 12, percentage: 12.0, points: 12, rank: 4, synonyms: ["Llaves", "llave", "llavero"] },
       { id: "train_q4082_a5", label: "Zapatos", originalLabelEn: "shoes", originalCount: 11, percentage: 11.0, points: 11, rank: 5, synonyms: ["Zapatos", "zapato", "chancla", "zapatilla", "tenis", "bota"] },
-      { id: "train_q4082_a6", label: "Almohada", originalLabelEn: "pillows", originalCount: 10, percentage: 10.0, points: 10, rank: 6, synonyms: ["Almohada", "almohadas", "cojin", "cojines"] },
+      { id: "train_q4082_a6", label: "Almohada", originalLabelEn: "pillows", originalCount: 10, percentage: 10.0, points: 10, rank: 6, synonyms: ["Almohada", "almohadas"] },
       { id: "train_q4082_a7", label: "Plátano", originalLabelEn: "bananas", originalCount: 7, percentage: 7.0, points: 7, rank: 7, synonyms: ["Plátano", "banana", "bananas", "platanos", "banano"] },
       { id: "train_q4082_a8", label: "Pluma", originalLabelEn: "feathers", originalCount: 5, percentage: 5.0, points: 5, rank: 8, synonyms: ["Pluma", "plumas", "plumero"] },
     ],
@@ -608,7 +617,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q4895_a4", label: "Limpieza", originalLabelEn: "cleaning up", originalCount: 12, percentage: 14.5, points: 14, rank: 4, synonyms: ["Limpieza", "limpiar", "orden", "desorden", "fregar", "platos", "basura", "tareas"] },
       { id: "train_q4895_a5", label: "Comida", originalLabelEn: "food", originalCount: 10, percentage: 12.0, points: 12, rank: 5, synonyms: ["Comida", "nevera", "refrigerador", "heladera", "comerse la comida"] },
       { id: "train_q4895_a6", label: "Televisión", originalLabelEn: "television", originalCount: 8, percentage: 9.6, points: 10, rank: 6, synonyms: ["Televisión", "tele", "tv", "mando", "control remoto", "netflix"] },
-      { id: "train_q4895_a7", label: "Espacio", originalLabelEn: "space", originalCount: 6, percentage: 7.2, points: 7, rank: 7, synonyms: ["Espacio", "habitacion", "cuarto", "armario", "closet", "ruido"] },
+      { id: "train_q4895_a7", label: "Espacio", originalLabelEn: "space", originalCount: 6, percentage: 7.2, points: 7, rank: 7, synonyms: ["Espacio", "habitacion", "cuarto", "armario", "closet"] },
       { id: "train_q4895_a8", label: "Ropa", originalLabelEn: "clothes", originalCount: 5, percentage: 6.0, points: 6, rank: 8, synonyms: ["Ropa", "lavadora", "lavanderia", "prestar ropa"] },
     ],
   },
@@ -629,7 +638,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q4934_a1", label: "Pareja", originalLabelEn: "spouses", originalCount: 31, percentage: 41.3, points: 41, rank: 1, synonyms: ["Pareja", "esposo", "esposa", "marido", "mujer", "novio", "novia", "suegra"] },
       { id: "train_q4934_a2", label: "Mascota", originalLabelEn: "pets", originalCount: 9, percentage: 12.0, points: 12, rank: 2, synonyms: ["Mascota", "perro", "gato", "mascotas", "animales"] },
       { id: "train_q4934_a3", label: "Nariz", originalLabelEn: "noses", originalCount: 8, percentage: 10.7, points: 11, rank: 3, synonyms: ["Nariz", "narices"] },
-      { id: "train_q4934_a4", label: "Casa", originalLabelEn: "homes", originalCount: 7, percentage: 9.3, points: 9, rank: 4, synonyms: ["Casa", "casas", "vivienda", "hipoteca", "hipotecas"] },
+      { id: "train_q4934_a4", label: "Casa", originalLabelEn: "homes", originalCount: 7, percentage: 9.3, points: 9, rank: 4, synonyms: ["Casa", "casas", "vivienda"] },
       { id: "train_q4934_a5", label: "Enfermedad", originalLabelEn: "illness", originalCount: 6, percentage: 8.0, points: 8, rank: 5, synonyms: ["Enfermedad", "enfermedades", "gripe", "dolor", "lesion"] },
       { id: "train_q4934_a6", label: "Hijos", originalLabelEn: "kids", originalCount: 5, percentage: 6.7, points: 7, rank: 6, synonyms: ["Hijos", "hijo", "ninos", "bebes", "bebe"] },
       { id: "train_q4934_a7", label: "Cabeza", originalLabelEn: "heads", originalCount: 5, percentage: 6.7, points: 7, rank: 7, synonyms: ["Cabeza", "cabezas"] },
@@ -657,7 +666,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q5022_a5", label: "Centro comercial", originalLabelEn: "department store", originalCount: 4, percentage: 4.2, points: 4, rank: 5, synonyms: ["Centro comercial", "grandes almacenes", "mall", "shopping", "tienda departamental"] },
       { id: "train_q5022_a6", label: "Cine", originalLabelEn: "movie theater", originalCount: 4, percentage: 4.2, points: 4, rank: 6, synonyms: ["Cine", "sala de cine", "teatro"] },
       { id: "train_q5022_a7", label: "Farmacia", originalLabelEn: "drugstore", originalCount: 3, percentage: 3.1, points: 3, rank: 7, synonyms: ["Farmacia", "drogueria", "botica"] },
-      { id: "train_q5022_a8", label: "Zoológico", originalLabelEn: "zoo", originalCount: 3, percentage: 3.1, points: 3, rank: 8, synonyms: ["Zoológico", "zoo", "acuario", "museo"] },
+      { id: "train_q5022_a8", label: "Zoológico", originalLabelEn: "zoo", originalCount: 3, percentage: 3.1, points: 3, rank: 8, synonyms: ["Zoológico", "zoo", "acuario"] },
     ],
   },
   {
@@ -751,7 +760,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q6484_a3", label: "Sentarse", originalLabelEn: "sit", originalCount: 9, percentage: 11.8, points: 12, rank: 3, synonyms: ["Sentarse", "sentarme", "agacharse", "sentar en el suelo", "relajarse"] },
       { id: "train_q6484_a4", label: "Dormir", originalLabelEn: "sleep", originalCount: 8, percentage: 10.5, points: 11, rank: 4, synonyms: ["Dormir", "echar una siesta", "descansar", "dormirse"] },
       { id: "train_q6484_a5", label: "Entrar en pánico", originalLabelEn: "panic", originalCount: 8, percentage: 10.5, points: 11, rank: 5, synonyms: ["Entrar en pánico", "ponerse nervioso", "asustarse", "desesperarse", "hiperventilar", "ansiedad"] },
-      { id: "train_q6484_a6", label: "Pulsar la alarma", originalLabelEn: "use alarm", originalCount: 7, percentage: 9.2, points: 9, rank: 6, synonyms: ["Pulsar la alarma", "boton de alarma", "alarma", "interfono", "tocar el timbre", "pedir ayuda", "emergencia"] },
+      { id: "train_q6484_a6", label: "Pulsar la alarma", originalLabelEn: "use alarm", originalCount: 7, percentage: 9.2, points: 9, rank: 6, synonyms: ["Pulsar la alarma", "boton de alarma", "alarma", "tocar el timbre", "pedir ayuda", "emergencia"] },
       { id: "train_q6484_a7", label: "Rezar", originalLabelEn: "pray", originalCount: 6, percentage: 7.9, points: 8, rank: 7, synonyms: ["Rezar", "orar", "pedir a dios", "meditar"] },
       { id: "train_q6484_a8", label: "Llorar", originalLabelEn: "cry", originalCount: 6, percentage: 7.9, points: 8, rank: 8, synonyms: ["Llorar", "llanto", "lagrimas"] },
     ],
@@ -795,7 +804,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
     totalResponses: 98,
     answers: [
       { id: "train_q6502_a1", label: "Atención", originalLabelEn: "attention", originalCount: 30, percentage: 30.6, points: 31, rank: 1, synonyms: ["Atención", "tiempo", "vigilancia", "estar pendiente"] },
-      { id: "train_q6502_a2", label: "Leche", originalLabelEn: "milk", originalCount: 22, percentage: 22.4, points: 22, rank: 2, synonyms: ["Leche", "biberon", "mamadera", "pecho", "formula", "teta"] },
+      { id: "train_q6502_a2", label: "Leche", originalLabelEn: "milk", originalCount: 22, percentage: 22.4, points: 22, rank: 2, synonyms: ["Leche", "pecho", "formula", "teta"] },
       { id: "train_q6502_a3", label: "Amor", originalLabelEn: "love", originalCount: 14, percentage: 14.3, points: 14, rank: 3, synonyms: ["Amor", "carino", "afecto", "ternura"] },
       { id: "train_q6502_a4", label: "Sueño", originalLabelEn: "sleep", originalCount: 9, percentage: 9.2, points: 9, rank: 4, synonyms: ["Sueño", "dormir", "siestas", "siesta", "descanso"] },
       { id: "train_q6502_a5", label: "Pañales", originalLabelEn: "nappies", originalCount: 8, percentage: 8.2, points: 8, rank: 5, synonyms: ["Pañales", "panal", "panales", "mudar"] },
@@ -819,7 +828,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
     totalResponses: 98,
     answers: [
       { id: "train_q6551_a1", label: "Tuba", originalLabelEn: "tuba", originalCount: 31, percentage: 31.6, points: 32, rank: 1, synonyms: ["Tuba", "tuba gigante", "bombardino"] },
-      { id: "train_q6551_a2", label: "Piano", originalLabelEn: "piano", originalCount: 28, percentage: 28.6, points: 29, rank: 2, synonyms: ["Piano", "piano de cola", "organo", "teclado grande"] },
+      { id: "train_q6551_a2", label: "Piano", originalLabelEn: "piano", originalCount: 28, percentage: 28.6, points: 29, rank: 2, synonyms: ["Piano", "piano de cola", "teclado grande"] },
       { id: "train_q6551_a3", label: "Violonchelo", originalLabelEn: "cello", originalCount: 10, percentage: 10.2, points: 10, rank: 3, synonyms: ["Violonchelo", "chelo", "cello"] },
       { id: "train_q6551_a4", label: "Arpa", originalLabelEn: "harp", originalCount: 9, percentage: 9.2, points: 9, rank: 4, synonyms: ["Arpa", "arpas"] },
       { id: "train_q6551_a5", label: "Batería", originalLabelEn: "drums", originalCount: 8, percentage: 8.2, points: 8, rank: 5, synonyms: ["Batería", "bateria", "tambor", "tambores", "bombo", "percusion"] },
@@ -849,7 +858,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q6730_a5", label: "Trompeta", originalLabelEn: "trumpet", originalCount: 4, percentage: 4.3, points: 4, rank: 5, synonyms: ["Trompeta", "corneta"] },
       { id: "train_q6730_a6", label: "Violín", originalLabelEn: "violin", originalCount: 4, percentage: 4.3, points: 4, rank: 6, synonyms: ["Violín", "violin"] },
       { id: "train_q6730_a7", label: "Guitarra", originalLabelEn: "guitar", originalCount: 4, percentage: 4.3, points: 4, rank: 7, synonyms: ["Guitarra", "guitarra espanola", "guitarra clasica", "ukelele"] },
-      { id: "train_q6730_a8", label: "Triángulo", originalLabelEn: "triangle", originalCount: 3, percentage: 3.2, points: 3, rank: 8, synonyms: ["Triángulo", "triangulo", "xilofono", "pandereta", "maracas"] },
+      { id: "train_q6730_a8", label: "Triángulo", originalLabelEn: "triangle", originalCount: 3, percentage: 3.2, points: 3, rank: 8, synonyms: ["Triángulo", "triangulo"] },
     ],
   },
   {
@@ -868,12 +877,12 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
     answers: [
       { id: "train_q6779_a1", label: "Dinero", originalLabelEn: "money", originalCount: 47, percentage: 51.6, points: 52, rank: 1, synonyms: ["Dinero", "plata", "ahorros", "sueldo", "billetera", "cartera", "pasta"] },
       { id: "train_q6779_a2", label: "Amor", originalLabelEn: "love", originalCount: 24, percentage: 26.4, points: 26, rank: 2, synonyms: ["Amor", "pareja", "relacion", "ser querido", "familia", "carino"] },
-      { id: "train_q6779_a3", label: "Montaña rusa", originalLabelEn: "roller coaster", originalCount: 6, percentage: 6.6, points: 7, rank: 3, synonyms: ["Montaña rusa", "barra de seguridad", "atraccion", "asiento"] },
+      { id: "train_q6779_a3", label: "Montaña rusa", originalLabelEn: "roller coaster", originalCount: 6, percentage: 6.6, points: 7, rank: 3, synonyms: ["Montaña rusa", "barra de seguridad", "atraccion"] },
       { id: "train_q6779_a4", label: "La mano de alguien", originalLabelEn: "someone's hand", originalCount: 6, percentage: 6.6, points: 7, rank: 4, synonyms: ["La mano de alguien", "mano", "manos", "de la mano"] },
       { id: "train_q6779_a5", label: "La vida", originalLabelEn: "life", originalCount: 2, percentage: 2.2, points: 2, rank: 5, synonyms: ["La vida", "vida", "existencia"] },
       { id: "train_q6779_a6", label: "Recuerdos", originalLabelEn: "memories", originalCount: 2, percentage: 2.2, points: 2, rank: 6, synonyms: ["Recuerdos", "recuerdo", "memorias", "pasado", "nostalgia"] },
-      { id: "train_q6779_a7", label: "Sueños", originalLabelEn: "dreams", originalCount: 2, percentage: 2.2, points: 2, rank: 7, synonyms: ["Sueños", "sueno", "metas", "esperanzas", "ilusiones", "esperanza"] },
-      { id: "train_q6779_a8", label: "Agarraderas", originalLabelEn: "handles", originalCount: 2, percentage: 2.2, points: 2, rank: 8, synonyms: ["Agarraderas", "barandilla", "barra", "asa", "pasamanos"] },
+      { id: "train_q6779_a7", label: "Sueños", originalLabelEn: "dreams", originalCount: 2, percentage: 2.2, points: 2, rank: 7, synonyms: ["Sueños", "sueno", "metas", "ilusiones"] },
+      { id: "train_q6779_a8", label: "Agarraderas", originalLabelEn: "handles", originalCount: 2, percentage: 2.2, points: 2, rank: 8, synonyms: ["Agarraderas", "barandilla", "asa", "pasamanos"] },
     ],
   },
   {
@@ -895,7 +904,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q6785_a3", label: "Rinoceronte", originalLabelEn: "rhino", originalCount: 10, percentage: 10.4, points: 10, rank: 3, synonyms: ["Rinoceronte", "rino", "rinocerontes"] },
       { id: "train_q6785_a4", label: "Toro", originalLabelEn: "bull", originalCount: 5, percentage: 5.2, points: 5, rank: 4, synonyms: ["Toro", "vaca", "toros", "vacas", "buey"] },
       { id: "train_q6785_a5", label: "Ciervo", originalLabelEn: "deer", originalCount: 3, percentage: 3.1, points: 3, rank: 5, synonyms: ["Ciervo", "venado", "alce", "reno"] },
-      { id: "train_q6785_a6", label: "Cabra", originalLabelEn: "goat", originalCount: 2, percentage: 2.1, points: 2, rank: 6, synonyms: ["Cabra", "carnero", "chivo", "cabras"] },
+      { id: "train_q6785_a6", label: "Cabra", originalLabelEn: "goat", originalCount: 2, percentage: 2.1, points: 2, rank: 6, synonyms: ["Cabra", "chivo", "cabras"] },
       { id: "train_q6785_a7", label: "Bicicleta", originalLabelEn: "bicycle", originalCount: 2, percentage: 2.1, points: 2, rank: 7, synonyms: ["Bicicleta", "bici", "timbre", "bocina de bici"] },
       { id: "train_q6785_a8", label: "Barco", originalLabelEn: "ship", originalCount: 2, percentage: 2.1, points: 2, rank: 8, synonyms: ["Barco", "buque", "barco de vapor", "crucero"] },
     ],
@@ -943,7 +952,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q7120_a3", label: "Trabajando", originalLabelEn: "working", originalCount: 9, percentage: 11.7, points: 12, rank: 3, synonyms: ["Trabajando", "trabajar", "nada malo", "currando"] },
       { id: "train_q7120_a4", label: "Metiéndote el dedo en la nariz", originalLabelEn: "picking my nose", originalCount: 9, percentage: 11.7, points: 12, rank: 4, synonyms: ["Metiéndote el dedo en la nariz", "sacarse mocos", "nariz", "urgarse la nariz", "mocos"] },
       { id: "train_q7120_a5", label: "Comiendo", originalLabelEn: "eating", originalCount: 9, percentage: 11.7, points: 12, rank: 5, synonyms: ["Comiendo", "comer", "picando", "tomando cafe", "merendando", "desayunando", "snack"] },
-      { id: "train_q7120_a6", label: "Durmiendo", originalLabelEn: "sleeping", originalCount: 8, percentage: 10.4, points: 10, rank: 6, synonyms: ["Durmiendo", "siesta", "cabezada", "dormido", "bostezando"] },
+      { id: "train_q7120_a6", label: "Durmiendo", originalLabelEn: "sleeping", originalCount: 8, percentage: 10.4, points: 10, rank: 6, synonyms: ["Durmiendo", "siesta", "cabezada", "dormido"] },
       { id: "train_q7120_a7", label: "Jugando", originalLabelEn: "playing games", originalCount: 5, percentage: 6.5, points: 6, rank: 7, synonyms: ["Jugando", "videojuegos", "solitario", "juegos", "jugar en el movil"] },
       { id: "train_q7120_a8", label: "Leyendo", originalLabelEn: "reading", originalCount: 4, percentage: 5.2, points: 5, rank: 8, synonyms: ["Leyendo", "leer", "periodico", "revista", "libro"] },
     ],
@@ -967,7 +976,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q7129_a3", label: "Abrigarse", originalLabelEn: "dress warm", originalCount: 11, percentage: 13.1, points: 13, rank: 3, synonyms: ["Abrigarse", "ponerse abrigo", "ropa de abrigo", "no pasar frio"] },
       { id: "train_q7129_a4", label: "Evitar a gente enferma", originalLabelEn: "avoid sick people", originalCount: 9, percentage: 10.7, points: 11, rank: 4, synonyms: ["Evitar a gente enferma", "alejarse de enfermos", "distancia", "no acercarse a enfermos", "cuarentena"] },
       { id: "train_q7129_a5", label: "Beber líquidos", originalLabelEn: "drink liquids", originalCount: 6, percentage: 7.1, points: 7, rank: 5, synonyms: ["Beber líquidos", "agua", "beber agua", "te", "infusiones", "sopa", "caldo", "hidratarse"] },
-      { id: "train_q7129_a6", label: "Evitar multitudes", originalLabelEn: "avoid crowds", originalCount: 5, percentage: 6.0, points: 6, rank: 6, synonyms: ["Evitar multitudes", "aglomeraciones", "quedarse en casa", "mascarilla", "cubrebocas"] },
+      { id: "train_q7129_a6", label: "Evitar multitudes", originalLabelEn: "avoid crowds", originalCount: 5, percentage: 6.0, points: 6, rank: 6, synonyms: ["Evitar multitudes", "aglomeraciones", "quedarse en casa"] },
       { id: "train_q7129_a7", label: "Tomar infusiones o hierbas", originalLabelEn: "take herbs", originalCount: 3, percentage: 3.6, points: 4, rank: 7, synonyms: ["Tomar infusiones o hierbas", "hierbas", "remedios caseros", "miel", "jengibre", "ajo", "eucalipto"] },
       { id: "train_q7129_a8", label: "Tomar medicamentos", originalLabelEn: "take aspirin", originalCount: 3, percentage: 3.6, points: 4, rank: 8, synonyms: ["Tomar medicamentos", "aspirina", "pastilla", "paracetamol", "ibuprofeno", "remedio", "medicina"] },
     ],
@@ -987,10 +996,10 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
     totalResponses: 78,
     answers: [
       { id: "train_q7138_a1", label: "Pagar deudas y facturas", originalLabelEn: "pay bills", originalCount: 26, percentage: 33.3, points: 33, rank: 1, synonyms: ["Pagar deudas y facturas", "pagar deudas", "pagar facturas", "hipoteca", "cuentas", "pagar prestamos"] },
-      { id: "train_q7138_a2", label: "Mudarme", originalLabelEn: "move", originalCount: 12, percentage: 15.4, points: 15, rank: 2, synonyms: ["Mudarme", "comprar casa", "casa nueva", "cambiar de casa", "viajar", "irme de viaje"] },
+      { id: "train_q7138_a2", label: "Mudarme", originalLabelEn: "move", originalCount: 12, percentage: 15.4, points: 15, rank: 2, synonyms: ["Mudarme", "comprar casa", "casa nueva", "cambiar de casa"] },
       { id: "train_q7138_a3", label: "Dormir hasta tarde", originalLabelEn: "sleep in", originalCount: 9, percentage: 11.5, points: 12, rank: 3, synonyms: ["Dormir hasta tarde", "dormir", "descansar", "quedarme en la cama", "no poner alarma"] },
       { id: "train_q7138_a4", label: "Comprar un coche", originalLabelEn: "buy a car", originalCount: 7, percentage: 9.0, points: 9, rank: 4, synonyms: ["Comprar un coche", "comprar auto", "carro nuevo", "coche nuevo", "coche"] },
-      { id: "train_q7138_a5", label: "Ir al banco", originalLabelEn: "go to bank", originalCount: 7, percentage: 9.0, points: 9, rank: 5, synonyms: ["Ir al banco", "banco", "ingresarlo", "depositar", "invertir", "hablar con asesor"] },
+      { id: "train_q7138_a5", label: "Ir al banco", originalLabelEn: "go to bank", originalCount: 7, percentage: 9.0, points: 9, rank: 5, synonyms: ["Ir al banco", "banco", "ingresarlo", "depositar", "hablar con asesor"] },
       { id: "train_q7138_a6", label: "Ir de compras", originalLabelEn: "go shopping", originalCount: 6, percentage: 7.7, points: 8, rank: 6, synonyms: ["Ir de compras", "comprar", "shopping", "gastar", "darme un capricho"] },
       { id: "train_q7138_a7", label: "Dejar el trabajo", originalLabelEn: "quit my job", originalCount: 6, percentage: 7.7, points: 8, rank: 7, synonyms: ["Dejar el trabajo", "renunciar", "dimitir", "mandar a volar al jefe", "jubilarme"] },
       { id: "train_q7138_a8", label: "Donar a caridad", originalLabelEn: "donate to charity", originalCount: 5, percentage: 6.4, points: 6, rank: 8, synonyms: ["Donar a caridad", "donar", "ayudar a familia", "compartir", "ong", "beneficencia"] },
@@ -1012,7 +1021,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
     answers: [
       { id: "train_q7600_a1", label: "Palomitas", originalLabelEn: "popcorn", originalCount: 34, percentage: 38.6, points: 39, rank: 1, synonyms: ["Palomitas", "pochoclo", "cotufas", "cabritas", "canguil", "rosetas", "pipocas", "crispeta", "palomitas de maiz"] },
       { id: "train_q7600_a2", label: "Pizza", originalLabelEn: "pizza", originalCount: 14, percentage: 15.9, points: 16, rank: 2, synonyms: ["Pizza", "trozo de pizza", "porcion de pizza", "pizza congelada"] },
-      { id: "train_q7600_a3", label: "Comida precocinada", originalLabelEn: "tv dinner", originalCount: 12, percentage: 13.6, points: 14, rank: 3, synonyms: ["Comida precocinada", "plato preparado", "comida congelada", "tupper", "sobras", "lasana"] },
+      { id: "train_q7600_a3", label: "Comida precocinada", originalLabelEn: "tv dinner", originalCount: 12, percentage: 13.6, points: 14, rank: 3, synonyms: ["Comida precocinada", "plato preparado", "comida congelada", "tupper", "sobras"] },
       { id: "train_q7600_a4", label: "Perrito caliente", originalLabelEn: "hot dog", originalCount: 7, percentage: 8.0, points: 8, rank: 4, synonyms: ["Perrito caliente", "pancho", "hot dog", "salchicha", "completo", "jocho"] },
       { id: "train_q7600_a5", label: "Sopa", originalLabelEn: "soup", originalCount: 6, percentage: 6.8, points: 7, rank: 5, synonyms: ["Sopa", "caldo", "crema", "ramen", "fideos instantaneos"] },
       { id: "train_q7600_a6", label: "Patata", originalLabelEn: "potato", originalCount: 6, percentage: 6.8, points: 7, rank: 6, synonyms: ["Patata", "papa", "patata asada", "papa asada", "pure de patatas"] },
@@ -1063,7 +1072,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q8046_a3", label: "Universidad", originalLabelEn: "college", originalCount: 17, percentage: 18.7, points: 19, rank: 3, synonyms: ["Universidad", "estudios", "educacion", "carrera", "colegio"] },
       { id: "train_q8046_a4", label: "Comida", originalLabelEn: "food", originalCount: 6, percentage: 6.6, points: 7, rank: 4, synonyms: ["Comida", "supermercado", "compra", "mercado", "comer"] },
       { id: "train_q8046_a5", label: "Gasolina", originalLabelEn: "gas", originalCount: 6, percentage: 6.6, points: 7, rank: 5, synonyms: ["Gasolina", "nafta", "bencina", "combustible", "diesel", "transporte"] },
-      { id: "train_q8046_a6", label: "Ocio", originalLabelEn: "entertainment", originalCount: 5, percentage: 5.5, points: 5, rank: 6, synonyms: ["Ocio", "vacaciones", "viajes", "salir", "diversion", "entretenimiento"] },
+      { id: "train_q8046_a6", label: "Ocio", originalLabelEn: "entertainment", originalCount: 5, percentage: 5.5, points: 5, rank: 6, synonyms: ["Ocio", "salir", "diversion", "entretenimiento"] },
       { id: "train_q8046_a7", label: "Coche nuevo", originalLabelEn: "new car", originalCount: 4, percentage: 4.4, points: 4, rank: 7, synonyms: ["Coche nuevo", "coche", "auto", "carro", "reparaciones"] },
       { id: "train_q8046_a8", label: "Gastos médicos", originalLabelEn: "medical", originalCount: 3, percentage: 3.3, points: 3, rank: 8, synonyms: ["Gastos médicos", "salud", "medico", "dentista", "hospital", "medicinas", "seguro medico"] },
     ],
@@ -1082,7 +1091,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
     license: "CC BY 4.0",
     totalResponses: 100,
     answers: [
-      { id: "train_q8099_a1", label: "Bolígrafos", originalLabelEn: "pens", originalCount: 56, percentage: 56.0, points: 56, rank: 1, synonyms: ["Bolígrafos", "boli", "boligrafo", "lapicero", "pluma", "lapiz", "rotulador"] },
+      { id: "train_q8099_a1", label: "Bolígrafos", originalLabelEn: "pens", originalCount: 56, percentage: 56.0, points: 56, rank: 1, synonyms: ["Bolígrafos", "boli", "boligrafo", "lapicero", "pluma", "lapiz"] },
       { id: "train_q8099_a2", label: "Clips", originalLabelEn: "paper clips", originalCount: 14, percentage: 14.0, points: 14, rank: 2, synonyms: ["Clips", "clip", "sujetapapeles", "pinzas"] },
       { id: "train_q8099_a3", label: "Papel", originalLabelEn: "paper", originalCount: 11, percentage: 11.0, points: 11, rank: 3, synonyms: ["Papel", "hojas", "folios", "post-its", "libreta", "bloc"] },
       { id: "train_q8099_a4", label: "Sobres", originalLabelEn: "envelopes", originalCount: 10, percentage: 10.0, points: 10, rank: 4, synonyms: ["Sobres", "sobre", "carpetas"] },
@@ -1202,7 +1211,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
     license: "CC BY 4.0",
     totalResponses: 94,
     answers: [
-      { id: "train_q9254_a1", label: "Colegio", originalLabelEn: "school", originalCount: 34, percentage: 36.2, points: 36, rank: 1, synonyms: ["Colegio", "escuela", "instituto", "guarderia", "kinder", "aula", "clase"] },
+      { id: "train_q9254_a1", label: "Colegio", originalLabelEn: "school", originalCount: 34, percentage: 36.2, points: 36, rank: 1, synonyms: ["Colegio", "escuela", "instituto", "kinder", "aula", "clase"] },
       { id: "train_q9254_a2", label: "Parque", originalLabelEn: "park", originalCount: 14, percentage: 14.9, points: 15, rank: 2, synonyms: ["Parque", "parque infantil", "plaza", "columpios", "juegos"] },
       { id: "train_q9254_a3", label: "Salón recreativo", originalLabelEn: "video arcade", originalCount: 13, percentage: 13.8, points: 14, rank: 3, synonyms: ["Salón recreativo", "recreativos", "arcade", "maquinas", "bolera", "juegos electronicos"] },
       { id: "train_q9254_a4", label: "Parque de atracciones", originalLabelEn: "amusement park", originalCount: 11, percentage: 11.7, points: 12, rank: 4, synonyms: ["Parque de atracciones", "feria", "parque tematico", "disney", "chiquipark"] },
@@ -1279,8 +1288,8 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q9421_a2", label: "Pilla-pilla", originalLabelEn: "tag", originalCount: 23, percentage: 26.7, points: 27, rank: 2, synonyms: ["Pilla-pilla", "la mancha", "traes", "la traes", "pilla pilla", "atrapadas", "la pinta", "toca"] },
       { id: "train_q9421_a3", label: "Rayuela", originalLabelEn: "hopscotch", originalCount: 15, percentage: 17.4, points: 17, rank: 3, synonyms: ["Rayuela", "avioncito", "infernáculo", "luche", "mundo", "sambori", "golosa"] },
       { id: "train_q9421_a4", label: "Deporte con pelota", originalLabelEn: "baseball", originalCount: 10, percentage: 11.6, points: 12, rank: 4, synonyms: ["Deporte con pelota", "futbol", "beisbol", "pelota", "balon", "quemados", "balon prisionero"] },
-      { id: "train_q9421_a5", label: "Monopoly", originalLabelEn: "monopoly", originalCount: 8, percentage: 9.3, points: 9, rank: 5, synonyms: ["Monopoly", "monopolio", "parchis", "oca", "juego de mesa"] },
-      { id: "train_q9421_a6", label: "Damas", originalLabelEn: "checkers", originalCount: 2, percentage: 2.3, points: 2, rank: 6, synonyms: ["Damas", "ajedrez", "damas chinas"] },
+      { id: "train_q9421_a5", label: "Monopoly", originalLabelEn: "monopoly", originalCount: 8, percentage: 9.3, points: 9, rank: 5, synonyms: ["Monopoly", "monopolio", "oca", "juego de mesa"] },
+      { id: "train_q9421_a6", label: "Damas", originalLabelEn: "checkers", originalCount: 2, percentage: 2.3, points: 2, rank: 6, synonyms: ["Damas", "damas chinas"] },
       { id: "train_q9421_a7", label: "Comba", originalLabelEn: "jump rope", originalCount: 2, percentage: 2.3, points: 2, rank: 7, synonyms: ["Comba", "saltar a la cuerda", "cuerda", "soga", "saltar la soga"] },
       { id: "train_q9421_a8", label: "Tres en raya", originalLabelEn: "tic tac toe", originalCount: 2, percentage: 2.3, points: 2, rank: 8, synonyms: ["Tres en raya", "gato", "ta te ti", "tateti", "triqui", "vieja", "tres en linea"] },
     ],
@@ -1303,7 +1312,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q9476_a2", label: "Horno", originalLabelEn: "oven", originalCount: 19, percentage: 20.9, points: 21, rank: 2, synonyms: ["Horno", "estufa", "vitroceramica", "horno electrico"] },
       { id: "train_q9476_a3", label: "Suelos", originalLabelEn: "floors", originalCount: 17, percentage: 18.7, points: 19, rank: 3, synonyms: ["Suelos", "suelo", "piso", "pisos", "parquet", "tarima"] },
       { id: "train_q9476_a4", label: "Baño", originalLabelEn: "bathroom", originalCount: 11, percentage: 12.1, points: 12, rank: 4, synonyms: ["Baño", "ducha", "bano", "inodoro", "lavabo", "azulejos"] },
-      { id: "train_q9476_a5", label: "Zapatillas blancas", originalLabelEn: "white shoes", originalCount: 8, percentage: 8.8, points: 9, rank: 5, synonyms: ["Zapatillas blancas", "zapatos blancos", "tenis blancos", "zapatillas", "ropa blanca"] },
+      { id: "train_q9476_a5", label: "Zapatillas blancas", originalLabelEn: "white shoes", originalCount: 8, percentage: 8.8, points: 9, rank: 5, synonyms: ["Zapatillas blancas", "zapatos blancos", "tenis blancos", "zapatillas"] },
       { id: "train_q9476_a6", label: "Alfombra", originalLabelEn: "carpet", originalCount: 7, percentage: 7.7, points: 8, rank: 6, synonyms: ["Alfombra", "moqueta", "tapete", "sofa"] },
       { id: "train_q9476_a7", label: "Ventanas", originalLabelEn: "windows", originalCount: 5, percentage: 5.5, points: 5, rank: 7, synonyms: ["Ventanas", "cristales", "vidrios", "espejos"] },
       { id: "train_q9476_a8", label: "Cocina", originalLabelEn: "kitchen", originalCount: 4, percentage: 4.4, points: 4, rank: 8, synonyms: ["Cocina", "encimera", "mesada", "fregadero", "platos"] },
@@ -1330,7 +1339,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q9482_a5", label: "Murciélagos", originalLabelEn: "bats", originalCount: 7, percentage: 7.0, points: 7, rank: 5, synonyms: ["Murciélagos", "murcielago"] },
       { id: "train_q9482_a6", label: "Guardián de la cripta", originalLabelEn: "crypt keeper", originalCount: 6, percentage: 6.0, points: 6, rank: 6, synonyms: ["Guardián de la cripta", "enterrador", "cuidador", "sepulturero", "guardia"] },
       { id: "train_q9482_a7", label: "Fantasma", originalLabelEn: "ghost", originalCount: 5, percentage: 5.0, points: 5, rank: 7, synonyms: ["Fantasma", "espiritu", "espectro", "fantasmas", "alma"] },
-      { id: "train_q9482_a8", label: "Araña", originalLabelEn: "spider", originalCount: 4, percentage: 4.0, points: 4, rank: 8, synonyms: ["Araña", "aranas", "ratas", "rata", "bichos"] },
+      { id: "train_q9482_a8", label: "Araña", originalLabelEn: "spider", originalCount: 4, percentage: 4.0, points: 4, rank: 8, synonyms: ["Araña", "aranas", "bichos"] },
     ],
   },
   {
@@ -1353,8 +1362,8 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q9559_a4", label: "Carne", originalLabelEn: "meat", originalCount: 9, percentage: 9.6, points: 10, rank: 4, synonyms: ["Carne", "carne picada", "filete", "res", "cerdo"] },
       { id: "train_q9559_a5", label: "Queso", originalLabelEn: "cheese", originalCount: 8, percentage: 8.5, points: 9, rank: 5, synonyms: ["Queso", "queso fresco", "requeson"] },
       { id: "train_q9559_a6", label: "Pan", originalLabelEn: "bread", originalCount: 7, percentage: 7.4, points: 7, rank: 6, synonyms: ["Pan", "bolleria", "tostadas"] },
-      { id: "train_q9559_a7", label: "Plátano", originalLabelEn: "banana", originalCount: 5, percentage: 5.3, points: 5, rank: 7, synonyms: ["Plátano", "banana", "banano", "fruta", "fresas", "aguacate", "palta"] },
-      { id: "train_q9559_a8", label: "Nata", originalLabelEn: "cream", originalCount: 5, percentage: 5.3, points: 5, rank: 8, synonyms: ["Nata", "crema", "yogur", "yogurt", "mantequilla"] },
+      { id: "train_q9559_a7", label: "Plátano", originalLabelEn: "banana", originalCount: 5, percentage: 5.3, points: 5, rank: 7, synonyms: ["Plátano", "banana", "banano", "fruta", "fresas"] },
+      { id: "train_q9559_a8", label: "Nata", originalLabelEn: "cream", originalCount: 5, percentage: 5.3, points: 5, rank: 8, synonyms: ["Nata", "crema", "mantequilla"] },
     ],
   },
   {
@@ -1376,7 +1385,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q9566_a3", label: "Serpientes", originalLabelEn: "snakes", originalCount: 11, percentage: 12.0, points: 12, rank: 3, synonyms: ["Serpientes", "serpiente", "culebras", "vibora"] },
       { id: "train_q9566_a4", label: "Alturas", originalLabelEn: "heights", originalCount: 10, percentage: 10.9, points: 11, rank: 4, synonyms: ["Alturas", "vertigo", "altura", "precipicio"] },
       { id: "train_q9566_a5", label: "Muerte", originalLabelEn: "death", originalCount: 9, percentage: 9.8, points: 10, rank: 5, synonyms: ["Muerte", "morir", "la muerte"] },
-      { id: "train_q9566_a6", label: "Fuego", originalLabelEn: "fire", originalCount: 8, percentage: 8.7, points: 9, rank: 6, synonyms: ["Fuego", "llamas", "quemarse", "incendio"] },
+      { id: "train_q9566_a6", label: "Fuego", originalLabelEn: "fire", originalCount: 8, percentage: 8.7, points: 9, rank: 6, synonyms: ["Fuego", "llamas", "incendio"] },
       { id: "train_q9566_a7", label: "Agua", originalLabelEn: "water", originalCount: 6, percentage: 6.5, points: 7, rank: 7, synonyms: ["Agua", "ahogarse", "mar", "profundidad"] },
       { id: "train_q9566_a8", label: "Ruidos fuertes", originalLabelEn: "loud noise", originalCount: 5, percentage: 5.4, points: 5, rank: 8, synonyms: ["Ruidos fuertes", "ruido", "truenos", "estruendo", "gritos", "explosiones"] },
       { id: "train_q9566_a9", label: "Insectos", originalLabelEn: "bugs", originalCount: 5, percentage: 5.4, points: 5, rank: 9, synonyms: ["Insectos", "bichos", "aranas", "arana", "cucarachas"] },
@@ -1446,7 +1455,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
     totalResponses: 80,
     answers: [
       { id: "train_q9686_a1", label: "Col o repollo", originalLabelEn: "cabbage", originalCount: 20, percentage: 25.0, points: 25, rank: 1, synonyms: ["Col o repollo", "col", "repollo", "coliflor", "brocoli", "berza"] },
-      { id: "train_q9686_a2", label: "Cebolla", originalLabelEn: "onions", originalCount: 15, percentage: 18.8, points: 19, rank: 2, synonyms: ["Cebolla", "cebollas", "ajo", "sofrito"] },
+      { id: "train_q9686_a2", label: "Cebolla", originalLabelEn: "onions", originalCount: 15, percentage: 18.8, points: 19, rank: 2, synonyms: ["Cebolla", "cebollas"] },
       { id: "train_q9686_a3", label: "Pescado", originalLabelEn: "fish", originalCount: 14, percentage: 17.5, points: 18, rank: 3, synonyms: ["Pescado", "sardinas", "bacalao", "marisco", "atun", "pescado frito"] },
       { id: "train_q9686_a4", label: "Pasta con salsa", originalLabelEn: "spaghetti", originalCount: 9, percentage: 11.3, points: 11, rank: 4, synonyms: ["Pasta con salsa", "espaguetis", "salsa", "salsa de tomate", "bolonesa"] },
       { id: "train_q9686_a5", label: "Beicon", originalLabelEn: "bacon", originalCount: 7, percentage: 8.8, points: 9, rank: 5, synonyms: ["Beicon", "tocino", "tocineta", "panceta"] },
@@ -1477,7 +1486,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "dev-scraped_q643_a5", label: "Ducharse", originalLabelEn: "shower", originalCount: 4, percentage: 4.4, points: 4, rank: 5, synonyms: ["Ducharse", "banarse", "ducha", "lavarse"] },
       { id: "dev-scraped_q643_a6", label: "Limpiar", originalLabelEn: "clean", originalCount: 4, percentage: 4.4, points: 4, rank: 6, synonyms: ["Limpiar", "ordenar", "recoger", "fregar"] },
       { id: "dev-scraped_q643_a7", label: "Vestirse", originalLabelEn: "get dressed", originalCount: 3, percentage: 3.3, points: 3, rank: 7, synonyms: ["Vestirse", "cambiarse", "arreglarse", "ponerse ropa"] },
-      { id: "dev-scraped_q643_a8", label: "Hacer ejercicio", originalLabelEn: "exercise", originalCount: 2, percentage: 2.2, points: 2, rank: 8, synonyms: ["Hacer ejercicio", "correr", "entrenar", "gimnasio", "deporte"] },
+      { id: "dev-scraped_q643_a8", label: "Hacer ejercicio", originalLabelEn: "exercise", originalCount: 2, percentage: 2.2, points: 2, rank: 8, synonyms: ["Hacer ejercicio", "entrenar", "gimnasio", "deporte"] },
     ],
   },
   {
@@ -1544,11 +1553,11 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
     answers: [
       { id: "dev-scraped_q3503_a1", label: "Timbre", originalLabelEn: "bell", originalCount: 34, percentage: 37.4, points: 37, rank: 1, synonyms: ["Timbre", "campanilla", "bocina", "claxon"] },
       { id: "dev-scraped_q3503_a2", label: "Sillín", originalLabelEn: "seat", originalCount: 17, percentage: 18.7, points: 19, rank: 2, synonyms: ["Sillín", "asiento", "silla", "montura"] },
-      { id: "dev-scraped_q3503_a3", label: "Pedales", originalLabelEn: "pedals", originalCount: 12, percentage: 13.2, points: 13, rank: 3, synonyms: ["Pedales", "pedal", "cadena"] },
+      { id: "dev-scraped_q3503_a3", label: "Pedales", originalLabelEn: "pedals", originalCount: 12, percentage: 13.2, points: 13, rank: 3, synonyms: ["Pedales", "pedal"] },
       { id: "dev-scraped_q3503_a4", label: "Ruedas", originalLabelEn: "wheels", originalCount: 10, percentage: 11.0, points: 11, rank: 4, synonyms: ["Ruedas", "llantas", "rueda", "neumaticos", "cauchos", "cubiertas"] },
       { id: "dev-scraped_q3503_a5", label: "Ciclista", originalLabelEn: "cyclist", originalCount: 6, percentage: 6.6, points: 7, rank: 5, synonyms: ["Ciclista", "persona", "conductor", "chico", "nino"] },
       { id: "dev-scraped_q3503_a6", label: "Luces", originalLabelEn: "lights", originalCount: 5, percentage: 5.5, points: 5, rank: 6, synonyms: ["Luces", "luz", "faro", "reflectante", "reflector"] },
-      { id: "dev-scraped_q3503_a7", label: "Manillar", originalLabelEn: "handlebars", originalCount: 4, percentage: 4.4, points: 4, rank: 7, synonyms: ["Manillar", "manubrio", "volante", "frenos", "freno"] },
+      { id: "dev-scraped_q3503_a7", label: "Manillar", originalLabelEn: "handlebars", originalCount: 4, percentage: 4.4, points: 4, rank: 7, synonyms: ["Manillar", "manubrio", "volante"] },
       { id: "dev-scraped_q3503_a8", label: "Bomba de aire", originalLabelEn: "pump", originalCount: 3, percentage: 3.3, points: 3, rank: 8, synonyms: ["Bomba de aire", "inflador", "bomba", "botella", "cesta", "canasta"] },
     ],
   },
@@ -1645,7 +1654,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "dev-scraped_q9683_a5", label: "Jugar videojuegos", originalLabelEn: "play videos", originalCount: 9, percentage: 10.3, points: 10, rank: 5, synonyms: ["Jugar videojuegos", "videojuegos", "consola", "play", "ordenador", "recreativos"] },
       { id: "dev-scraped_q9683_a6", label: "Ir al parque", originalLabelEn: "go to park", originalCount: 6, percentage: 6.9, points: 7, rank: 6, synonyms: ["Ir al parque", "parque", "plaza", "calle"] },
       { id: "dev-scraped_q9683_a7", label: "Dar una vuelta en coche", originalLabelEn: "cruise", originalCount: 5, percentage: 5.7, points: 6, rank: 7, synonyms: ["Dar una vuelta en coche", "pasear", "dar vueltas", "vaguear", "salir con amigos"] },
-      { id: "dev-scraped_q9683_a8", label: "Ver la tele", originalLabelEn: "watch tv", originalCount: 4, percentage: 4.6, points: 5, rank: 8, synonyms: ["Ver la tele", "ver television", "quedarse en casa", "dormir", "netflix"] },
+      { id: "dev-scraped_q9683_a8", label: "Ver la tele", originalLabelEn: "watch tv", originalCount: 4, percentage: 4.6, points: 5, rank: 8, synonyms: ["Ver la tele", "ver television", "quedarse en casa", "netflix"] },
     ],
   },
   {
@@ -1667,7 +1676,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q139_a3", label: "Cesta de fruta", originalLabelEn: "fruit basket", originalCount: 15, percentage: 15.0, points: 15, rank: 3, synonyms: ["Cesta de fruta", "canasta de frutas", "comida", "cesta", "dulces", "pan"] },
       { id: "train_q139_a4", label: "Toallas o sábanas", originalLabelEn: "linens", originalCount: 13, percentage: 13.0, points: 13, rank: 4, synonyms: ["Toallas o sábanas", "toallas", "sabanas", "manteles", "ropa de cama", "textiles"] },
       { id: "train_q139_a5", label: "Botella de vino", originalLabelEn: "bottle of wine", originalCount: 11, percentage: 11.0, points: 11, rank: 5, synonyms: ["Botella de vino", "vino", "champan", "cava", "botella"] },
-      { id: "train_q139_a6", label: "Tostadora", originalLabelEn: "toaster", originalCount: 10, percentage: 10.0, points: 10, rank: 6, synonyms: ["Tostadora", "electrodomestico", "cafetera", "batidora", "licuadora"] },
+      { id: "train_q139_a6", label: "Tostadora", originalLabelEn: "toaster", originalCount: 10, percentage: 10.0, points: 10, rank: 6, synonyms: ["Tostadora", "electrodomestico", "batidora", "licuadora"] },
       { id: "train_q139_a7", label: "Vajilla o platos", originalLabelEn: "dishes", originalCount: 5, percentage: 5.0, points: 5, rank: 7, synonyms: ["Vajilla o platos", "platos", "vasos", "copas", "tazas", "vajilla", "utensilios"] },
     ],
   },
@@ -1734,7 +1743,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q205_a1", label: "Mudanza", originalLabelEn: "moving", originalCount: 28, percentage: 28.6, points: 29, rank: 1, synonyms: ["Mudanza", "mudarse", "cambio de casa", "no permiten mascotas"] },
       { id: "train_q205_a2", label: "Es agresiva o muerde", originalLabelEn: "they attack people", originalCount: 21, percentage: 21.4, points: 21, rank: 2, synonyms: ["Es agresiva o muerde", "muerde", "agresivo", "ataca", "peligroso"] },
       { id: "train_q205_a3", label: "No aprende a hacer sus cosas fuera", originalLabelEn: "not housebroken", originalCount: 12, percentage: 12.2, points: 12, rank: 3, synonyms: ["No aprende a hacer sus cosas fuera", "no obedece", "orina dentro", "no esta educado", "hace pis en casa"] },
-      { id: "train_q205_a4", label: "Ensucia mucho", originalLabelEn: "too messy", originalCount: 11, percentage: 11.2, points: 11, rank: 4, synonyms: ["Ensucia mucho", "sucio", "pelo", "desastre", "mucha limpieza", "ensucia"] },
+      { id: "train_q205_a4", label: "Ensucia mucho", originalLabelEn: "too messy", originalCount: 11, percentage: 11.2, points: 11, rank: 4, synonyms: ["Ensucia mucho", "sucio", "pelo", "desastre", "ensucia", "todo sucio"] },
       { id: "train_q205_a5", label: "Destroza los muebles", originalLabelEn: "chew things", originalCount: 10, percentage: 10.2, points: 10, rank: 5, synonyms: ["Destroza los muebles", "muerde muebles", "rompe cosas", "destroza todo", "masticar"] },
       { id: "train_q205_a6", label: "Enfermedad", originalLabelEn: "sickness", originalCount: 8, percentage: 8.2, points: 8, rank: 6, synonyms: ["Enfermedad", "enfermo", "veterinario caro", "gastos", "dinero"] },
       { id: "train_q205_a7", label: "Alergia", originalLabelEn: "they're allergic", originalCount: 8, percentage: 8.2, points: 8, rank: 7, synonyms: ["Alergia", "alergico", "alergias"] },
@@ -1759,7 +1768,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q207_a3", label: "El novio", originalLabelEn: "groom", originalCount: 16, percentage: 16.5, points: 16, rank: 3, synonyms: ["El novio", "novio", "prometido", "esposo"] },
       { id: "train_q207_a4", label: "Anillo", originalLabelEn: "ring", originalCount: 10, percentage: 10.3, points: 10, rank: 4, synonyms: ["Anillo", "anillos", "alianza", "alianzas", "argolla"] },
       { id: "train_q207_a5", label: "Vestido blanco", originalLabelEn: "white dress", originalCount: 8, percentage: 8.2, points: 8, rank: 5, synonyms: ["Vestido blanco", "vestido de novia", "vestido", "velo"] },
-      { id: "train_q207_a6", label: "Familia", originalLabelEn: "family", originalCount: 5, percentage: 5.2, points: 5, rank: 6, synonyms: ["Familia", "invitados", "amigos", "padres", "seres queridos"] },
+      { id: "train_q207_a6", label: "Familia", originalLabelEn: "family", originalCount: 5, percentage: 5.2, points: 5, rank: 6, synonyms: ["Familia", "invitados", "padres", "seres queridos"] },
       { id: "train_q207_a7", label: "Regalos", originalLabelEn: "gifts", originalCount: 3, percentage: 3.1, points: 3, rank: 7, synonyms: ["Regalos", "obsequios", "lista de bodas", "luna de miel", "dinero"] },
     ],
   },
@@ -1805,7 +1814,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q256_a3", label: "Jardinero", originalLabelEn: "landscaper", originalCount: 16, percentage: 16.3, points: 16, rank: 3, synonyms: ["Jardinero", "jardineria", "paisajista", "podador"] },
       { id: "train_q256_a4", label: "Agricultor", originalLabelEn: "farmer", originalCount: 12, percentage: 12.2, points: 12, rank: 4, synonyms: ["Agricultor", "granjero", "campo", "campesino"] },
       { id: "train_q256_a5", label: "Deportista", originalLabelEn: "athlete", originalCount: 5, percentage: 5.1, points: 5, rank: 5, synonyms: ["Deportista", "atleta", "tenista", "futbolista", "arbitro", "beisbolista"] },
-      { id: "train_q256_a6", label: "Cartero", originalLabelEn: "postal worker", originalCount: 3, percentage: 3.1, points: 3, rank: 6, synonyms: ["Cartero", "repartidor", "mensajero", "correo", "delivery"] },
+      { id: "train_q256_a6", label: "Cartero", originalLabelEn: "postal worker", originalCount: 3, percentage: 3.1, points: 3, rank: 6, synonyms: ["Cartero", "repartidor", "correo", "delivery"] },
       { id: "train_q256_a7", label: "Socorrista", originalLabelEn: "lifeguard", originalCount: 3, percentage: 3.1, points: 3, rank: 7, synonyms: ["Socorrista", "salvavidas", "guardavidas", "banero"] },
     ],
   },
@@ -1898,7 +1907,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q317_a4", label: "Guitarra", originalLabelEn: "guitar", originalCount: 11, percentage: 11.5, points: 11, rank: 4, synonyms: ["Guitarra", "guitarra electrica", "guitarra clasica"] },
       { id: "train_q317_a5", label: "Flauta", originalLabelEn: "flute", originalCount: 9, percentage: 9.4, points: 9, rank: 5, synonyms: ["Flauta", "flauta travesera"] },
       { id: "train_q317_a6", label: "Trompeta", originalLabelEn: "trumpet", originalCount: 9, percentage: 9.4, points: 9, rank: 6, synonyms: ["Trompeta", "saxofon", "trombon"] },
-      { id: "train_q317_a7", label: "Oboe", originalLabelEn: "oboe", originalCount: 5, percentage: 5.2, points: 5, rank: 7, synonyms: ["Oboe", "clarinete", "fagot"] },
+      { id: "train_q317_a7", label: "Oboe", originalLabelEn: "oboe", originalCount: 5, percentage: 5.2, points: 5, rank: 7, synonyms: ["Oboe", "fagot"] },
     ],
   },
   {
@@ -1943,7 +1952,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q347_a3", label: "Encender la chimenea", originalLabelEn: "build a fire", originalCount: 25, percentage: 25.3, points: 25, rank: 3, synonyms: ["Encender la chimenea", "chimenea", "fuego", "hoguera", "lena"] },
       { id: "train_q347_a4", label: "Subir la calefacción", originalLabelEn: "turn up heat", originalCount: 7, percentage: 7.1, points: 7, rank: 4, synonyms: ["Subir la calefacción", "calefaccion", "estufa", "radiador", "calefactor"] },
       { id: "train_q347_a5", label: "Abrigarse", originalLabelEn: "wear a coat", originalCount: 7, percentage: 7.1, points: 7, rank: 5, synonyms: ["Abrigarse", "ponerse abrigo", "vestir capas", "ropa de abrigo"] },
-      { id: "train_q347_a6", label: "Hacer ejercicio", originalLabelEn: "exercise", originalCount: 4, percentage: 4.0, points: 4, rank: 6, synonyms: ["Hacer ejercicio", "moverse", "correr", "saltar", "frotarse las manos"] },
+      { id: "train_q347_a6", label: "Hacer ejercicio", originalLabelEn: "exercise", originalCount: 4, percentage: 4.0, points: 4, rank: 6, synonyms: ["Hacer ejercicio", "moverse", "correr", "saltar"] },
       { id: "train_q347_a7", label: "Taparse con una manta", originalLabelEn: "blanket", originalCount: 3, percentage: 3.0, points: 3, rank: 7, synonyms: ["Taparse con una manta", "manta", "cobija", "frazada", "edredon", "cama"] },
     ],
   },
@@ -1967,7 +1976,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q357_a4", label: "Champú", originalLabelEn: "shampoo", originalCount: 5, percentage: 5.1, points: 5, rank: 4, synonyms: ["Champú", "shampoo", "champu"] },
       { id: "train_q357_a5", label: "Enjuague bucal", originalLabelEn: "mouthwash", originalCount: 4, percentage: 4.0, points: 4, rank: 5, synonyms: ["Enjuague bucal", "colutorio", "listerine", "caramelos de menta"] },
       { id: "train_q357_a6", label: "Gel hidroalcohólico", originalLabelEn: "hand sanitizer", originalCount: 4, percentage: 4.0, points: 4, rank: 6, synonyms: ["Gel hidroalcohólico", "gel desinfectante", "alcohol en gel"] },
-      { id: "train_q357_a7", label: "Perfume o colonia", originalLabelEn: "perfume", originalCount: 3, percentage: 3.0, points: 3, rank: 7, synonyms: ["Perfume o colonia", "colonia", "locion", "perfume"] },
+      { id: "train_q357_a7", label: "Perfume o colonia", originalLabelEn: "perfume", originalCount: 3, percentage: 3.0, points: 3, rank: 7, synonyms: ["Perfume o colonia", "colonia", "perfume"] },
     ],
   },
   {
@@ -2128,7 +2137,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q872_a4", label: "La nariz", originalLabelEn: "nose", originalCount: 4, percentage: 4.5, points: 5, rank: 4, synonyms: ["La nariz", "nariz", "forma de la nariz"] },
       { id: "train_q872_a5", label: "Problemas de salud", originalLabelEn: "heart problems", originalCount: 3, percentage: 3.4, points: 3, rank: 5, synonyms: ["Problemas de salud", "enfermedades", "corazon", "diabetes", "genetica"] },
       { id: "train_q872_a6", label: "Calvicie", originalLabelEn: "baldness", originalCount: 2, percentage: 2.3, points: 2, rank: 6, synonyms: ["Calvicie", "quedarse calvo", "entradas", "pelo fino", "calvo"] },
-      { id: "train_q872_a7", label: "Color de piel", originalLabelEn: "skin color", originalCount: 2, percentage: 2.3, points: 2, rank: 7, synonyms: ["Color de piel", "piel", "tono de piel", "pecas"] },
+      { id: "train_q872_a7", label: "Color de piel", originalLabelEn: "skin color", originalCount: 2, percentage: 2.3, points: 2, rank: 7, synonyms: ["Color de piel", "piel", "tono de piel"] },
     ],
   },
   {
@@ -2173,7 +2182,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q1334_a3", label: "Camiseta", originalLabelEn: "t shirt", originalCount: 10, percentage: 10.4, points: 10, rank: 3, synonyms: ["Camiseta", "remera", "playera", "polera"] },
       { id: "train_q1334_a4", label: "Imán", originalLabelEn: "magnet", originalCount: 9, percentage: 9.4, points: 9, rank: 4, synonyms: ["Imán", "imanes", "iman de nevera", "iman de heladera"] },
       { id: "train_q1334_a5", label: "Chupito", originalLabelEn: "shot glass", originalCount: 9, percentage: 9.4, points: 9, rank: 5, synonyms: ["Chupito", "vasito de chupito", "vaso", "tequilero", "caballito"] },
-      { id: "train_q1334_a6", label: "Bolígrafo", originalLabelEn: "pen", originalCount: 4, percentage: 4.2, points: 4, rank: 6, synonyms: ["Bolígrafo", "boli", "lapiz", "lapicero", "pluma"] },
+      { id: "train_q1334_a6", label: "Bolígrafo", originalLabelEn: "pen", originalCount: 4, percentage: 4.2, points: 4, rank: 6, synonyms: ["Bolígrafo", "boli", "pluma"] },
       { id: "train_q1334_a7", label: "Taza", originalLabelEn: "mug", originalCount: 4, percentage: 4.2, points: 4, rank: 7, synonyms: ["Taza", "pocillo", "jarro", "tazon"] },
     ],
   },
@@ -2219,7 +2228,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q1544_a3", label: "Ratón", originalLabelEn: "mouse", originalCount: 4, percentage: 4.4, points: 4, rank: 3, synonyms: ["Ratón", "rata", "ratones"] },
       { id: "train_q1544_a4", label: "Caballo", originalLabelEn: "horse", originalCount: 4, percentage: 4.4, points: 4, rank: 4, synonyms: ["Caballo", "burro", "yegua", "pony"] },
       { id: "train_q1544_a5", label: "Ciervo", originalLabelEn: "deer", originalCount: 3, percentage: 3.3, points: 3, rank: 5, synonyms: ["Ciervo", "venado", "alce"] },
-      { id: "train_q1544_a6", label: "Vaca", originalLabelEn: "cow", originalCount: 3, percentage: 3.3, points: 3, rank: 6, synonyms: ["Vaca", "toro", "ganado", "cerdo", "pollo", "gallina"] },
+      { id: "train_q1544_a6", label: "Vaca", originalLabelEn: "cow", originalCount: 3, percentage: 3.3, points: 3, rank: 6, synonyms: ["Vaca", "toro", "ganado"] },
       { id: "train_q1544_a7", label: "Mono", originalLabelEn: "monkey", originalCount: 3, percentage: 3.3, points: 3, rank: 7, synonyms: ["Mono", "gorila", "chimpance", "simio"] },
     ],
   },
@@ -2238,7 +2247,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
     totalResponses: 95,
     answers: [
       { id: "train_q1576_a1", label: "Helado", originalLabelEn: "ice cream", originalCount: 30, percentage: 31.6, points: 32, rank: 1, synonyms: ["Helado", "nieve", "mantecado", "helados"] },
-      { id: "train_q1576_a2", label: "Golosinas", originalLabelEn: "candy", originalCount: 18, percentage: 18.9, points: 19, rank: 2, synonyms: ["Golosinas", "chuches", "caramelos", "dulces", "chocolate", "chucherias"] },
+      { id: "train_q1576_a2", label: "Golosinas", originalLabelEn: "candy", originalCount: 18, percentage: 18.9, points: 19, rank: 2, synonyms: ["Golosinas", "chuches", "caramelos", "dulces", "chucherias"] },
       { id: "train_q1576_a3", label: "Pizza", originalLabelEn: "pizza", originalCount: 16, percentage: 16.8, points: 17, rank: 3, synonyms: ["Pizza", "pizzas"] },
       { id: "train_q1576_a4", label: "Galletas", originalLabelEn: "cookies", originalCount: 9, percentage: 9.5, points: 9, rank: 4, synonyms: ["Galletas", "galletitas", "oreo", "bizcochos"] },
       { id: "train_q1576_a5", label: "Perrito caliente", originalLabelEn: "hot dog", originalCount: 8, percentage: 8.4, points: 8, rank: 5, synonyms: ["Perrito caliente", "pancho", "hot dog", "completo", "salchicha"] },
@@ -2284,7 +2293,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
     totalResponses: 91,
     answers: [
       { id: "train_q1719_a1", label: "Pasta", originalLabelEn: "pasta", originalCount: 28, percentage: 30.8, points: 31, rank: 1, synonyms: ["Pasta", "espaguetis", "macarrones", "fideos"] },
-      { id: "train_q1719_a2", label: "Pan", originalLabelEn: "bread", originalCount: 25, percentage: 27.5, points: 27, rank: 2, synonyms: ["Pan", "masa", "bizcocho", "pastel", "torta", "levadura"] },
+      { id: "train_q1719_a2", label: "Pan", originalLabelEn: "bread", originalCount: 25, percentage: 27.5, points: 27, rank: 2, synonyms: ["Pan", "masa", "pastel", "torta", "levadura"] },
       { id: "train_q1719_a3", label: "Salchichas", originalLabelEn: "hot dogs", originalCount: 18, percentage: 19.8, points: 20, rank: 3, synonyms: ["Salchichas", "perritos", "hot dog", "salchicha"] },
       { id: "train_q1719_a4", label: "Arroz", originalLabelEn: "rice", originalCount: 8, percentage: 8.8, points: 9, rank: 4, synonyms: ["Arroz", "arroz blanco"] },
       { id: "train_q1719_a5", label: "Palomitas", originalLabelEn: "pop corn", originalCount: 5, percentage: 5.5, points: 5, rank: 5, synonyms: ["Palomitas", "pochoclo", "cotufas", "cabritas", "canguil"] },
@@ -2309,7 +2318,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q1812_a1", label: "Un monstruo", originalLabelEn: "monster", originalCount: 43, percentage: 44.8, points: 45, rank: 1, synonyms: ["Un monstruo", "monstruo", "fantasma", "coco"] },
       { id: "train_q1812_a2", label: "Una serpiente", originalLabelEn: "snake", originalCount: 16, percentage: 16.7, points: 17, rank: 2, synonyms: ["Una serpiente", "serpiente", "culebra", "vibora"] },
       { id: "train_q1812_a3", label: "Comida podrida", originalLabelEn: "rotting food", originalCount: 12, percentage: 12.5, points: 13, rank: 3, synonyms: ["Comida podrida", "comida vieja", "moho", "plato sucio", "basura", "restos"] },
-      { id: "train_q1812_a4", label: "Una araña", originalLabelEn: "spider", originalCount: 10, percentage: 10.4, points: 10, rank: 4, synonyms: ["Una araña", "arana", "cucaracha", "bicho", "insecto"] },
+      { id: "train_q1812_a4", label: "Una araña", originalLabelEn: "spider", originalCount: 10, percentage: 10.4, points: 10, rank: 4, synonyms: ["Una araña", "arana", "bicho", "insecto"] },
       { id: "train_q1812_a5", label: "Un ratón o rata", originalLabelEn: "rodent", originalCount: 8, percentage: 8.3, points: 8, rank: 5, synonyms: ["Un ratón o rata", "raton", "rata", "roedor"] },
       { id: "train_q1812_a6", label: "Polvo y pelusas", originalLabelEn: "dust", originalCount: 4, percentage: 4.2, points: 4, rank: 6, synonyms: ["Polvo y pelusas", "polvo", "pelusa", "suciedad"] },
       { id: "train_q1812_a7", label: "Una persona", originalLabelEn: "person", originalCount: 3, percentage: 3.1, points: 3, rank: 7, synonyms: ["Una persona", "ladron", "desconocido", "intruso", "alguien"] },
@@ -2335,7 +2344,7 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q1827_a4", label: "Coches", originalLabelEn: "cars", originalCount: 10, percentage: 10.0, points: 10, rank: 4, synonyms: ["Coches", "autos", "carros", "camion", "persecucion de coches"] },
       { id: "train_q1827_a5", label: "Los malos", originalLabelEn: "bad guys", originalCount: 9, percentage: 9.0, points: 9, rank: 5, synonyms: ["Los malos", "mafia", "bandidos", "ladrones", "malos"] },
       { id: "train_q1827_a6", label: "Alienígenas", originalLabelEn: "aliens", originalCount: 6, percentage: 6.0, points: 6, rank: 6, synonyms: ["Alienígenas", "extraterrestres", "aliens", "marcianos", "ovnis"] },
-      { id: "train_q1827_a7", label: "Perros", originalLabelEn: "dogs", originalCount: 5, percentage: 5.0, points: 5, rank: 7, synonyms: ["Perros", "perro", "lobos", "animales", "oso"] },
+      { id: "train_q1827_a7", label: "Perros", originalLabelEn: "dogs", originalCount: 5, percentage: 5.0, points: 5, rank: 7, synonyms: ["Perros", "perro", "lobos", "animales"] },
     ],
   },
   {
@@ -2470,10 +2479,10 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q2316_a1", label: "Costillas", originalLabelEn: "ribs", originalCount: 35, percentage: 35.0, points: 35, rank: 1, synonyms: ["Costillas", "costillar", "costillitas", "chuletas"] },
       { id: "train_q2316_a2", label: "Pollo", originalLabelEn: "chicken", originalCount: 18, percentage: 18.0, points: 18, rank: 2, synonyms: ["Pollo", "alitas", "muslos", "pinchos", "brochetas"] },
       { id: "train_q2316_a3", label: "Hamburguesas", originalLabelEn: "hamburgers", originalCount: 14, percentage: 14.0, points: 14, rank: 3, synonyms: ["Hamburguesas", "hamburguesa", "burger"] },
-      { id: "train_q2316_a4", label: "Salchichas / Perritos", originalLabelEn: "hot dog", originalCount: 11, percentage: 11.0, points: 11, rank: 4, synonyms: ["Salchichas / Perritos", "salchicha", "chorizo", "morcilla", "hot dog", "pancho"] },
+      { id: "train_q2316_a4", label: "Salchichas / Perritos", originalLabelEn: "hot dog", originalCount: 11, percentage: 11.0, points: 11, rank: 4, synonyms: ["Salchichas / Perritos", "salchicha", "hot dog", "pancho"] },
       { id: "train_q2316_a5", label: "Ensalada de patata", originalLabelEn: "potato salad", originalCount: 9, percentage: 9.0, points: 9, rank: 5, synonyms: ["Ensalada de patata", "ensaladilla", "ensalada", "ensalada rusa", "patatas"] },
       { id: "train_q2316_a6", label: "Carne o filete", originalLabelEn: "steak", originalCount: 8, percentage: 8.0, points: 8, rank: 6, synonyms: ["Carne o filete", "chuleton", "entrecot", "asado", "carne", "churrasco", "vacio"] },
-      { id: "train_q2316_a7", label: "Legumbres / Frijoles", originalLabelEn: "baked beans", originalCount: 5, percentage: 5.0, points: 5, rank: 7, synonyms: ["Legumbres / Frijoles", "frijoles", "alubias", "maiz", "elote"] },
+      { id: "train_q2316_a7", label: "Legumbres / Frijoles", originalLabelEn: "baked beans", originalCount: 5, percentage: 5.0, points: 5, rank: 7, synonyms: ["Legumbres / Frijoles", "frijoles", "alubias", "maiz"] },
     ],
   },
   {
@@ -2494,9 +2503,9 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
       { id: "train_q2422_a2", label: "El zoológico", originalLabelEn: "zoo", originalCount: 22, percentage: 22.9, points: 23, rank: 2, synonyms: ["El zoológico", "zoo", "granja", "acuario"] },
       { id: "train_q2422_a3", label: "Parque de atracciones", originalLabelEn: "amusement park", originalCount: 13, percentage: 13.5, points: 14, rank: 3, synonyms: ["Parque de atracciones", "disney", "feria", "parque tematico", "acuatico"] },
       { id: "train_q2422_a4", label: "El cine", originalLabelEn: "movie theatre", originalCount: 7, percentage: 7.3, points: 7, rank: 4, synonyms: ["El cine", "cine", "pelicula"] },
-      { id: "train_q2422_a5", label: "Centro comercial", originalLabelEn: "mall", originalCount: 7, percentage: 7.3, points: 7, rank: 5, synonyms: ["Centro comercial", "mall", "shopping", "jugueteria", "tiendas"] },
+      { id: "train_q2422_a5", label: "Centro comercial", originalLabelEn: "mall", originalCount: 7, percentage: 7.3, points: 7, rank: 5, synonyms: ["Centro comercial", "mall", "shopping", "tiendas"] },
       { id: "train_q2422_a6", label: "Hamburguesería", originalLabelEn: "fast food restaurant", originalCount: 7, percentage: 7.3, points: 7, rank: 6, synonyms: ["Hamburguesería", "mcdonalds", "burger king", "comida rapida", "pizzeria"] },
-      { id: "train_q2422_a7", label: "La playa", originalLabelEn: "beach", originalCount: 4, percentage: 4.2, points: 4, rank: 7, synonyms: ["La playa", "playa", "piscina", "alberca"] },
+      { id: "train_q2422_a7", label: "La playa", originalLabelEn: "beach", originalCount: 4, percentage: 4.2, points: 4, rank: 7, synonyms: ["La playa", "playa"] },
     ],
   },
   {
@@ -2653,11 +2662,11 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
     answers: [
       { id: "train_q2340_a1", label: "Grillos", originalLabelEn: "crickets", originalCount: 17, percentage: 23.0, points: 23, rank: 1, synonyms: ["Grillos", "grillo", "insectos", "cigarras"] },
       { id: "train_q2340_a2", label: "Ronquidos", originalLabelEn: "snoring", originalCount: 16, percentage: 21.6, points: 22, rank: 2, synonyms: ["Ronquidos", "roncar", "alguien roncando"] },
-      { id: "train_q2340_a3", label: "Lluvia", originalLabelEn: "falling rain", originalCount: 11, percentage: 14.9, points: 15, rank: 3, synonyms: ["Lluvia", "llover", "llovizna", "tormenta", "viento"] },
+      { id: "train_q2340_a3", label: "Lluvia", originalLabelEn: "falling rain", originalCount: 11, percentage: 14.9, points: 15, rank: 3, synonyms: ["Lluvia", "llover", "llovizna", "tormenta"] },
       { id: "train_q2340_a4", label: "Un grifo goteando", originalLabelEn: "faucet dripping", originalCount: 9, percentage: 12.2, points: 12, rank: 4, synonyms: ["Un grifo goteando", "goteo", "grifo", "canilla", "llave de agua", "gota de agua"] },
       { id: "train_q2340_a5", label: "Un perro ladrando", originalLabelEn: "barking dog", originalCount: 6, percentage: 8.1, points: 8, rank: 5, synonyms: ["Un perro ladrando", "perro", "ladridos", "ladrido"] },
       { id: "train_q2340_a6", label: "Las olas del mar", originalLabelEn: "waves", originalCount: 6, percentage: 8.1, points: 8, rank: 6, synonyms: ["Las olas del mar", "olas", "mar", "playa"] },
-      { id: "train_q2340_a7", label: "Tráfico", originalLabelEn: "traffic", originalCount: 5, percentage: 6.8, points: 7, rank: 7, synonyms: ["Tráfico", "coches", "autos", "carros", "sirenas", "camiones"] },
+      { id: "train_q2340_a7", label: "Tráfico", originalLabelEn: "traffic", originalCount: 5, percentage: 6.8, points: 7, rank: 7, synonyms: ["Tráfico", "coches", "autos", "carros", "camiones"] },
       { id: "train_q2340_a8", label: "El tic-tac del reloj", originalLabelEn: "clock ticking", originalCount: 4, percentage: 5.4, points: 5, rank: 8, synonyms: ["El tic-tac del reloj", "reloj", "tictac", "tic tac", "segundero"] },
     ],
   },
@@ -2700,18 +2709,18 @@ export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = [
     totalResponses: 69,
     answers: [
       { id: "train_q9084_a1", label: "Bombillas", originalLabelEn: "light bulbs", originalCount: 17, percentage: 24.6, points: 25, rank: 1, synonyms: ["Bombillas", "focos", "luces", "bombilla", "foco", "lamparas"] },
-      { id: "train_q9084_a2", label: "Alfombra o moqueta", originalLabelEn: "carpet", originalCount: 13, percentage: 18.8, points: 19, rank: 2, synonyms: ["Alfombra o moqueta", "alfombra", "tapete", "moqueta", "pintura"] },
-      { id: "train_q9084_a3", label: "Muebles", originalLabelEn: "furniture", originalCount: 9, percentage: 13.0, points: 13, rank: 3, synonyms: ["Muebles", "sofa", "sillon", "colchon", "sillas", "mesa"] },
+      { id: "train_q9084_a2", label: "Alfombra o moqueta", originalLabelEn: "carpet", originalCount: 13, percentage: 18.8, points: 19, rank: 2, synonyms: ["Alfombra o moqueta", "alfombra", "tapete", "moqueta"] },
+      { id: "train_q9084_a3", label: "Muebles", originalLabelEn: "furniture", originalCount: 9, percentage: 13.0, points: 13, rank: 3, synonyms: ["Muebles", "sofa", "sillon", "sillas", "mesa"] },
       { id: "train_q9084_a4", label: "Ordenador", originalLabelEn: "computer", originalCount: 8, percentage: 11.6, points: 12, rank: 4, synonyms: ["Ordenador", "computadora", "portatil", "laptop", "pc"] },
       { id: "train_q9084_a5", label: "Cafetera", originalLabelEn: "coffee maker", originalCount: 6, percentage: 8.7, points: 9, rank: 5, synonyms: ["Cafetera", "electrodomestico", "tostadora", "microondas", "lavadora"] },
       { id: "train_q9084_a6", label: "Ropa de cama", originalLabelEn: "bedding", originalCount: 6, percentage: 8.7, points: 9, rank: 6, synonyms: ["Ropa de cama", "sabanas", "almohadas", "almohada", "colchas", "toallas"] },
       { id: "train_q9084_a7", label: "Televisión", originalLabelEn: "television", originalCount: 5, percentage: 7.2, points: 7, rank: 7, synonyms: ["Televisión", "tele", "tv", "televisor", "pantalla"] },
-      { id: "train_q9084_a8", label: "Cortinas", originalLabelEn: "curtains", originalCount: 5, percentage: 7.2, points: 7, rank: 8, synonyms: ["Cortinas", "persianas", "estores", "cortina"] },
+      { id: "train_q9084_a8", label: "Cortinas", originalLabelEn: "curtains", originalCount: 5, percentage: 7.2, points: 7, rank: 8, synonyms: ["Cortinas", "cortina", "visillos"] },
     ],
   },
 ];
 
-export const T5I_EDITORIAL_QUESTIONS: T5iQuestion[] = [
+const RAW_T5I_EDITORIAL_QUESTIONS: T5iQuestion[] = [
   ...T5I_EDITORIAL_ENTERTAINMENT,
   ...T5I_EDITORIAL_SPORTS_GAMES,
   ...T5I_EDITORIAL_FOOD_KITCHEN,
@@ -2720,6 +2729,26 @@ export const T5I_EDITORIAL_QUESTIONS: T5iQuestion[] = [
   ...T5I_EDITORIAL_LIFE_SOCIETY_WORK,
   ...T5I_EXPANSION_PACKS,
 ];
+
+const ALL_EDITORIAL_SUPPLEMENTS = {
+  ...EDITORIAL_SUPPLEMENTS_A,
+  ...EDITORIAL_SUPPLEMENTS_B,
+  ...EDITORIAL_SUPPLEMENTS_C,
+  ...PACK_SUPPLEMENTS_01_04,
+  ...PACK_SUPPLEMENTS_05_08,
+  ...PACK_SUPPLEMENTS_09_12,
+  ...PACK_SUPPLEMENTS_13_16,
+};
+
+export const T5I_PROTOQA_QUESTIONS: T5iQuestion[] = applyTenAnswerSupplements(
+  RAW_T5I_PROTOQA_QUESTIONS,
+  PROTOQA_SUPPLEMENTS
+);
+
+export const T5I_EDITORIAL_QUESTIONS: T5iQuestion[] = applyTenAnswerSupplements(
+  RAW_T5I_EDITORIAL_QUESTIONS,
+  ALL_EDITORIAL_SUPPLEMENTS
+);
 
 export const T5I_QUESTIONS: T5iQuestion[] = [
   ...T5I_PROTOQA_QUESTIONS,

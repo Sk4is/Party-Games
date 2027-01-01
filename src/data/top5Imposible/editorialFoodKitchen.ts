@@ -470,7 +470,7 @@ const SPECS: EditorialQuestionSpec[] = [
     prompt: 'Nombra una bebida refrescante sin alcohol que suele servirse fría.',
     category: 'comida-cocina',
     answers: [
-      ['Agua', ['agua con gas']],
+      ['Agua', ['agua mineral', 'agua fria']],
       ['Cola', ['coca cola', 'refresco de cola']],
       ['Limonada', ['fanta de limon']],
       ['Té helado', ['nestea', 'ice tea']],
@@ -622,7 +622,7 @@ const SPECS: EditorialQuestionSpec[] = [
     answers: [
       ['Naranja', []],
       ['Limón', ['limon']],
-      ['Mandarina', ['clementina', 'tangerina']],
+      ['Mandarina', ['tangerina']],
       ['Lima', []],
       ['Pomelo', ['toronja']],
       ['Kumquat', ['yuzu']],
@@ -757,7 +757,7 @@ const SPECS: EditorialQuestionSpec[] = [
     category: 'comida-cocina',
     answers: [
       ['Plátano', ['banana', 'banano']],
-      ['Naranja', ['mandarina']],
+      ['Naranja', ['naranjas']],
       ['Patata', ['papa']],
       ['Cebolla', []],
       ['Ajo', []],
@@ -822,7 +822,7 @@ const SPECS: EditorialQuestionSpec[] = [
       ['Chuletas de cerdo', ['cerdo', 'lomo']],
       ['Costillas', ['costillar']],
       ['Salchichas', ['chorizo']],
-      ['Pavo', ['cordero']],
+      ['Pavo', ['pechuga de pavo']],
     ],
   },
   {
@@ -951,7 +951,7 @@ const SPECS: EditorialQuestionSpec[] = [
       ['Melón', ['melon']],
       ['Melocotón', ['durazno']],
       ['Cerezas', ['cereza', 'guinda']],
-      ['Nectarina', ['paraguayo']],
+      ['Nectarina', ['peladillo']],
       ['Higo', ['breva']],
       ['Ciruela', ['albaricoque']],
     ],

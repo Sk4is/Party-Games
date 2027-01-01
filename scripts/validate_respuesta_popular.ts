@@ -35,6 +35,8 @@ function main() {
   const aliasCollisions: Array<{ qId: string; term: string; a1: string; a2: string }> = [];
   const matcherFailures: Array<{ qId: string; term: string; expected: string; got: string | null; ambig: boolean }> = [];
 
+  let totalSynonyms = 0;
+
   for (const q of T5I_QUESTIONS) {
     assert.ok(q.id && !seenQIds.has(q.id), `ID de pregunta duplicado o vacío: ${q.id}`);
     seenQIds.add(q.id);
@@ -43,16 +45,28 @@ function main() {
     assert.ok(q.prompt.trim().length >= 10, `Pregunta vacía o demasiado corta: ${q.id}`);
 
     const n = q.answers.length;
-    assert.ok(n >= 6 && n <= 9, `La pregunta ${q.id} tiene ${n} respuestas (debe tener entre 6 y 9)`);
+    assert.equal(n, 10, `La pregunta ${q.id} tiene ${n} respuestas (debe tener exactamente 10)`);
     ansCountDist[n] = (ansCountDist[n] || 0) + 1;
     catDist[q.category] = (catDist[q.category] || 0) + 1;
     totalAnswers += n;
+    for (const a of q.answers) {
+      totalSynonyms += a.synonyms.length;
+    }
 
     // Provenance honesty check
     if (q.verificationStatus === 'verified_protoqa') {
       assert.equal(q.license, 'CC BY 4.0', `Falta licencia CC BY 4.0 en ${q.id}`);
-      const sum = q.answers.reduce((acc, a) => acc + a.originalCount, 0);
+      const origAnswers = q.answers.filter((a) => !a.isEstimatedSupplement);
+      const suppAnswers = q.answers.filter((a) => a.isEstimatedSupplement);
+      const sum = origAnswers.reduce((acc, a) => acc + a.originalCount, 0);
       assert.equal(sum, q.totalResponses, `Suma de originalCount no coincide en ${q.id}`);
+      for (const a of suppAnswers) {
+        assert.equal(a.originalCount, 0, `Suplemento ProtoQA ${a.id} no debe inventar originalCount`);
+        assert.equal(a.percentage, 0, `Suplemento ProtoQA ${a.id} no debe inventar percentage`);
+      }
+      if (suppAnswers.length > 0) {
+        assert.equal(q.hasEstimatedSupplements, true, `Falta hasEstimatedSupplements en ${q.id}`);
+      }
     } else if (q.verificationStatus === 'editorial_ranking') {
       assert.equal(q.totalResponses, 0, `Editorial ${q.id} no debe inventar totalResponses`);
       for (const a of q.answers) {
@@ -179,6 +193,7 @@ function main() {
 
   // 5. Print stats
   console.log(`\nTotal de respuestas puntuables: ${totalAnswers} (media ${(totalAnswers / total).toFixed(2)}/pregunta)`);
+  console.log(`Total de sinónimos/alias registrados: ${totalSynonyms}`);
   console.log('Distribución por número de respuestas:', ansCountDist);
   console.log('Distribución por categoría:');
   for (const cat of T5I_CATEGORIES) {
@@ -209,7 +224,7 @@ function main() {
   assert.equal(res1.submissions.find((s) => s.playerId === 'p2')!.outcome, 'DUPLICATE');
   assert.equal(res1.submissions.find((s) => s.playerId === 'p2')!.pointsAwarded, 0);
   assert.equal(res1.submissions.find((s) => s.playerId === 'p3')!.outcome, 'VALID_UNIQUE');
-  assert.equal(res1.submissions.find((s) => s.playerId === 'p3')!.pointsAwarded, 70);
+  assert.equal(res1.submissions.find((s) => s.playerId === 'p3')!.pointsAwarded, 74);
   assert.equal(res1.submissions.find((s) => s.playerId === 'p4')!.outcome, 'OUTSIDE_RANKING');
   assert.equal(res1.submissions.find((s) => s.playerId === 'p4')!.pointsAwarded, 0);
   console.log('\n✅ Cancelación de duplicados por alias (palomitas/pochoclo) y respuesta fuera de ranking verificadas.');

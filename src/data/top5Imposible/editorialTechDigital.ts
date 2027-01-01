@@ -813,7 +813,7 @@ const SPECS: EditorialQuestionSpec[] = [
       ['Amazon Music', []],
       ['Deezer', []],
       ['SoundCloud', []],
-      ['iVoox', ['tidal', 'pocket casts']],
+      ['iVoox', ['tidal', 'ivoox']],
     ],
   },
   {

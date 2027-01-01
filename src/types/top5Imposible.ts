@@ -89,6 +89,8 @@ export interface T5iRankedAnswer {
   rank: number;
   /** Accepted Spanish & Spain/LatAm regional synonyms */
   synonyms: string[];
+  /** True if this answer was added editorially to reach 10 ranked answers (no survey count/percentage invented) */
+  isEstimatedSupplement?: boolean;
 }
 
 export interface T5iQuestion {
@@ -105,8 +107,10 @@ export interface T5iQuestion {
   license: string;
   /** Sum of originalCount across all included ranked answers (0 for editorial rankings) */
   totalResponses: number;
-  /** Answers ordered from most popular (rank 1) to least popular (strictly 6..9 answers) */
+  /** Answers ordered from most popular (rank 1) to least popular (strictly 10 ranked answers) */
   answers: T5iRankedAnswer[];
+  /** True when a ProtoQA question keeps its original survey clusters plus clearly marked editorial supplements to reach 10 answers */
+  hasEstimatedSupplements?: boolean;
 }
 
 export interface T5iConfig {
@@ -203,6 +207,7 @@ export interface T5iRoundRevealAnswer {
   pickedByPlayerIds: string[];
   status: 'UNPICKED' | 'UNIQUE_VALID' | 'DUPLICATE_CANCELLED';
   isRoundBest: boolean;
+  isEstimatedSupplement?: boolean;
 }
 
 export interface T5iRoundReveal {
@@ -216,6 +221,7 @@ export interface T5iRoundReveal {
   sourceUrl: string;
   license: string;
   verificationStatus: T5iVerificationStatus;
+  hasEstimatedSupplements?: boolean;
   totalResponses: number;
   /** All ranked answers (revealed only during ROUND_REVEAL!) */
   rankedAnswers: T5iRoundRevealAnswer[];

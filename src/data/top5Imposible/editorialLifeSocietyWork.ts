@@ -588,8 +588,8 @@ const SPECS: EditorialQuestionSpec[] = [
       ['Mesilla de noche', ['mesita']],
       ['Lámpara', ['flexo']],
       ['Almohada', ['cojines']],
-      ['Cortinas', ['persiana']],
-      ['Espejo', ['comoda', 'silla']],
+      ['Cortinas', ['visillos']],
+      ['Espejo', ['espejo de cuerpo entero']],
     ],
   },
   {
@@ -669,7 +669,7 @@ const SPECS: EditorialQuestionSpec[] = [
     category: 'situaciones-inesperadas',
     answers: [
       ['Linterna del móvil', ['movil', 'celular']],
-      ['Velas', ['mechero', 'cerillas']],
+      ['Velas', ['cerillas', 'vela']],
       ['Linterna', []],
       ['Cuadro eléctrico', ['automaticos', 'diferencial', 'fusibles']],
       ['Batería externa', ['power bank']],
@@ -688,7 +688,7 @@ const SPECS: EditorialQuestionSpec[] = [
       ['Lámpara', ['luz']],
       ['Cojines', ['manta']],
       ['Estantería', ['mueble de tv']],
-      ['Cuadros', ['cortinas']],
+      ['Cuadros', ['lienzo', 'lamina']],
     ],
   },
   {
@@ -808,8 +808,8 @@ const SPECS: EditorialQuestionSpec[] = [
     category: 'trabajo-estudios',
     answers: [
       ['Estanterías de libros', ['libros']],
-      ['Mesas de estudio', ['escritorios', 'sillas']],
-      ['Ordenadores', ['wifi']],
+      ['Mesas de estudio', ['escritorios', 'pupitres']],
+      ['Ordenadores', ['pc', 'computadoras']],
       ['Carteles de silencio', ['silencio']],
       ['Bibliotecario', ['mostrador']],
       ['Enchufes', ['lamparas']],
@@ -1058,7 +1058,7 @@ const SPECS: EditorialQuestionSpec[] = [
       ['Papelera', ['contenedor']],
       ['Banco', ['asiento']],
       ['Señales de tráfico', ['senales']],
-      ['Parada de autobús', ['marquesina', 'buzon']],
+      ['Parada de autobús', ['marquesina', 'parada']],
       ['Alcantarilla', ['acera', 'arboles']],
     ],
   },

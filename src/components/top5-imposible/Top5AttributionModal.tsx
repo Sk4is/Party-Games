@@ -47,7 +47,7 @@ export const Top5AttributionModal: React.FC<Top5AttributionModalProps> = ({ isOp
             </div>
             <div className="rounded-2xl bg-slate-950/70 border border-white/10 p-3">
               <div className="text-2xl font-black text-emerald-300 tabular-nums">{editorialCount}</div>
-              <div className="text-[11px] font-semibold text-slate-400 mt-0.5">Ranking editorial</div>
+              <div className="text-[11px] font-semibold text-slate-400 mt-0.5">Popularidad estimada</div>
             </div>
             <div className="rounded-2xl bg-slate-950/70 border border-white/10 p-3">
               <div className="text-2xl font-black text-amber-300 tabular-nums">{totalAnswers}</div>
@@ -94,7 +94,7 @@ export const Top5AttributionModal: React.FC<Top5AttributionModalProps> = ({ isOp
               {T5I_DATASET_ATTRIBUTION.scoringFormula}
             </div>
             <p className="text-[11px] text-slate-400 pt-1">
-              {T5I_DATASET_ATTRIBUTION.editorialNote}
+              {T5I_DATASET_ATTRIBUTION.editorialNote} Todas las preguntas jugables contienen exactamente 10 respuestas distintas ordenadas por popularidad estimada o recuento real. Cuando una pregunta de ProtoQA tenía menos de 10 grupos originales, los puestos adicionales se marcan como «est.» sin inventar porcentajes ni encuestas.
             </p>
           </section>
         </div>

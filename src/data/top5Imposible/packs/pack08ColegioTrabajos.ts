@@ -79,7 +79,7 @@ const ROWS: readonly CompactT5iRow[] = [
   ['p8_076', 'trabajo-estudios', '¿Qué cosa es esencial en una tienda de informática?', [['Ordenadores', ['portatiles']], 'Ratones', 'Teclados', 'Cables', 'Pantallas', 'Impresoras', 'Pendrives']],
   ['p8_077', 'trabajo-estudios', '¿Qué haces si llegas muy pronto a una cita?', [['Dar una vuelta', ['pasear']], 'Mirar el móvil', 'Tomar un café', 'Sentarte en un banco', 'Revisar el reloj', 'Escuchar música', 'Entrar a una tienda']],
   ['p8_078', 'trabajo-estudios', '¿Qué figura histórica española conoce todo el mundo?', [['Cervantes', ['miguel de cervantes']], 'Picasso', 'Dalí', 'Goya', 'Isabel la Católica', 'Gaudí', 'Velázquez']],
-  ['p8_079', 'trabajo-estudios', '¿Qué producto suele ponerse cerca de la caja del supermercado?', [['Chicles', ['caramelos']], 'Chocolatinas', 'Pilas', 'Revistas', 'Bolsas', 'Mecheros', 'Agua fría']],
+  ['p8_079', 'trabajo-estudios', '¿Qué producto suele ponerse cerca de la caja del supermercado?', ['Chicles', 'Chocolatinas', 'Pilas', 'Revistas', 'Bolsas', 'Mecheros', 'Agua fría']],
   ['p8_080', 'trabajo-estudios', '¿Qué hace un actor antes de salir a escena?', [['Repasar el texto', ['guion']], 'Maquillarse', 'Vestirse', 'Respirar hondo', 'Beber agua', 'Calentar la voz', 'Desechar nervios']],
   ['p8_081', 'trabajo-estudios', '¿Qué necesitas para abrir una tienda propia?', [['Local', ['sitio']], 'Dinero', 'Idea', 'Licencia', 'Clientes', 'Paciencia', 'Publicidad']],
   ['p8_082', 'trabajo-estudios', '¿Qué objeto de escritorio te calma los nervios?', [['Pelota antiestrés', ['pelota']], 'Clip', 'Bolígrafo con clic', 'Taza de café', 'Planta pequeña', 'Fidget spinner', 'Foto']],

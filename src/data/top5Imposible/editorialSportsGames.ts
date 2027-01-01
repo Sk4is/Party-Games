@@ -898,7 +898,7 @@ const SPECS: EditorialQuestionSpec[] = [
       ['Cerveza', []],
       ['Nachos', ['totopos']],
       ['Pipas', ['semillas de girasol', 'cacahuetes']],
-      ['Bocadillo', ['sandwich', 'hamburguesa']],
+      ['Bocadillo', ['sandwich', 'bocata']],
     ],
   },
   {
@@ -940,7 +940,7 @@ const SPECS: EditorialQuestionSpec[] = [
       ['Toalla', []],
       ['Botella de agua', ['agua', 'bebida']],
       ['Gorra', ['visera']],
-      ['Bolsa o raquetero', ['grip', 'overgrip']],
+      ['Bolsa o raquetero', ['raquetero', 'funda']],
     ],
   },
   {
