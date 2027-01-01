@@ -60,16 +60,17 @@ export const TrivialBattleGame: React.FC<TrivialBattleGameProps> = ({
   };
 
   return (
-    <div className="trivial-arena-bg min-h-screen w-full text-white flex flex-col">
+    <div className="trivial-arena-bg min-h-screen min-h-dvh w-full overflow-x-hidden text-white flex flex-col">
       {/* Compact single-row header */}
-      <header className="sticky top-0 z-20 flex items-center justify-between border-b border-violet-400/20 bg-[#0b0d24]/80 px-3 sm:px-6 py-2.5 backdrop-blur-md">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="trivial-safe-top sticky top-0 z-20 flex items-center justify-between border-b border-violet-400/20 bg-[#0b0d24]/85 px-3 sm:px-6 pb-2 sm:pb-2.5 backdrop-blur-md">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           <button
             type="button"
             onClick={handleBackClick}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-violet-400/25 bg-indigo-950/75 px-3 py-1.5 text-xs sm:text-sm font-bold text-indigo-100 hover:border-cyan-300 hover:text-white transition-colors"
+            aria-label="Volver al menú"
+            className="inline-flex min-h-[44px] min-w-[44px] sm:min-w-0 items-center justify-center gap-1.5 rounded-xl border border-violet-400/25 bg-indigo-950/75 px-2.5 sm:px-3 py-1.5 text-xs sm:text-sm font-bold text-indigo-100 hover:border-cyan-300 hover:text-white transition-colors"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-4 w-4 shrink-0" />
             <span className="hidden sm:inline">Menú</span>
           </button>
           <div className="flex items-center gap-2 min-w-0">
@@ -89,7 +90,7 @@ export const TrivialBattleGame: React.FC<TrivialBattleGameProps> = ({
           type="button"
           onClick={handleToggleMute}
           aria-label={muted ? 'Activar sonido' : 'Silenciar sonido'}
-          className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-violet-400/25 bg-indigo-950/75 text-indigo-100 hover:border-cyan-300 transition-colors"
+          className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-violet-400/25 bg-indigo-950/75 text-indigo-100 hover:border-cyan-300 transition-colors"
         >
           {muted ? <VolumeX className="h-4 w-4 text-slate-400" /> : <Volume2 className="h-4 w-4 text-cyan-300" />}
         </button>
@@ -97,7 +98,7 @@ export const TrivialBattleGame: React.FC<TrivialBattleGameProps> = ({
 
       {/* Inline error / notification banners */}
       {(errorMsg || notification) && (
-        <div className="mx-auto w-full max-w-4xl px-4 pt-3 space-y-2">
+        <div className="mx-auto w-full max-w-4xl px-3 sm:px-4 pt-2.5 space-y-2">
           {errorMsg && (
             <div
               role="alert"
@@ -108,7 +109,7 @@ export const TrivialBattleGame: React.FC<TrivialBattleGameProps> = ({
                 type="button"
                 onClick={clearError}
                 aria-label="Cerrar aviso"
-                className="rounded-lg p-1 hover:bg-white/10"
+                className="rounded-lg p-1.5 hover:bg-white/10"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -126,7 +127,7 @@ export const TrivialBattleGame: React.FC<TrivialBattleGameProps> = ({
       )}
 
       {/* Main phase area */}
-      <main className="flex-1 flex flex-col justify-start pb-8">
+      <main className="trivial-safe-bottom flex-1 flex flex-col justify-start pb-4 sm:pb-8">
         {!roomState ? (
           <TrivialBattleEntryView
             initialRoomCode={initialRoomCode}
@@ -181,14 +182,14 @@ export const TrivialBattleGame: React.FC<TrivialBattleGameProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmLeaveOpen(false)}
-                className="rounded-xl border border-violet-400/30 bg-indigo-950/80 px-4 py-2 text-sm font-bold text-indigo-100 hover:text-white"
+                className="min-h-[44px] rounded-xl border border-violet-400/30 bg-indigo-950/80 px-4 py-2 text-sm font-bold text-indigo-100 hover:text-white"
               >
                 Seguir jugando
               </button>
               <button
                 type="button"
                 onClick={handleConfirmLeave}
-                className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-bold text-white hover:bg-rose-500"
+                className="min-h-[44px] rounded-xl bg-rose-600 px-4 py-2 text-sm font-bold text-white hover:bg-rose-500"
               >
                 Salir
               </button>
