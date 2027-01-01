@@ -2,6 +2,7 @@ export interface LetterSequence {
   sequence: string; // e.g. "TRA", "ADO", "OMN"
   difficulty: 'EASY' | 'NORMAL' | 'HARD';
   wordCount?: number;
+  commonWordCount?: number;
   examples?: string[];
 }
 

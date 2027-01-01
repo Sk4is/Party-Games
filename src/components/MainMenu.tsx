@@ -1119,6 +1119,53 @@ export const MainMenu: React.FC<MainMenuProps> = ({ onSelectGame }) => {
               </div>
             </div>
           </div>
+
+          {/* CARD 21: ¿QUÉ DIRÍAS? */}
+          <div
+            id="card-que-dirias"
+            role="button"
+            tabIndex={0}
+            onClick={() => handleSelectGame('que-dirias')}
+            onKeyDown={(e) => handleKeyDown(e, 'que-dirias')}
+            className="group relative flex flex-col justify-between p-6 sm:p-7 rounded-3xl fam-card-surface border border-[#9333EA]/60 hover:border-[#C4B5FD] shadow-xl hover:shadow-[0_16px_48px_-10px_rgba(147,51,234,0.48)] transition-all duration-300 cursor-pointer transform hover:-translate-y-2 hover:scale-[1.012] active:scale-[0.98] overflow-hidden animate-card-reveal"
+            style={{ animationDelay: '0.8s' }}
+          >
+            <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#A855F7]/85 to-transparent pointer-events-none" />
+            <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(147,51,234,0.28),rgba(79,70,229,0.16)_52%,transparent_76%)] pointer-events-none opacity-85 group-hover:opacity-100 transition-opacity duration-300" />
+            <div className="absolute -bottom-10 -right-10 w-36 h-36 rounded-full pointer-events-none opacity-0 group-hover:opacity-25 bg-[#A855F7] blur-2xl transition-opacity duration-500" />
+
+            <div className="relative z-10">
+              <div className="flex items-center justify-between mb-5">
+                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-[#7C3AED] via-[#A855F7] to-[#D946EF] border border-[#DDD6FE]/70 flex items-center justify-center text-3xl shadow-lg shadow-[#9333EA]/40 group-hover:scale-105 group-hover:-translate-y-1 group-hover:rotate-3 transition-all duration-300">
+                  ⚖️
+                </div>
+                <span className="px-2.5 py-1 rounded-md bg-violet-950/90 border border-violet-400/50 text-violet-200 text-xs font-bold tracking-wide shadow-sm backdrop-blur-sm">
+                  NUEVO
+                </span>
+              </div>
+
+              <h2 className="text-2xl sm:text-3xl font-black font-display text-white tracking-wide mb-2 group-hover:text-[#DDD6FE] transition-colors duration-200">
+                ¿QUÉ DIRÍAS?
+              </h2>
+              <p className="text-slate-300/90 text-sm sm:text-base font-normal leading-snug">
+                SÍ o NO. MAYOR o MENOR. Duelo rápido de dos botones gigantes con explicaciones al instante para jugar solo o en grupo.
+              </p>
+              <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold text-slate-400">
+                <span className="px-2.5 py-1 rounded-lg bg-[#9333EA]/18 border border-[#A855F7]/40 text-[#EDE9FE] font-bold">1–10 Jugadores</span>
+                <span className="px-2.5 py-1 rounded-lg bg-indigo-500/18 border border-indigo-400/35 text-indigo-200">15 Categorías</span>
+                <span className="px-2.5 py-1 rounded-lg bg-fuchsia-500/18 border border-fuchsia-400/35 text-fuchsia-200 font-bold tabular-nums">2.044 Preguntas</span>
+              </div>
+            </div>
+
+            <div className="relative z-10 mt-6 pt-5 border-t border-white/[0.08] flex items-center justify-between">
+              <span className="text-sm font-bold text-[#C4B5FD] group-hover:text-white group-hover:translate-x-1.5 transition-all duration-200 flex items-center gap-1.5">
+                Entrar a jugar <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+              </span>
+              <div className="w-10 h-10 rounded-full bg-gradient-to-r from-[#7C3AED] to-[#D946EF] group-hover:brightness-110 text-white flex items-center justify-center font-black shadow-md shadow-[#9333EA]/45 group-hover:scale-110 transition-all duration-300">
+                <Play className="w-4 h-4 fill-current ml-0.5" />
+              </div>
+            </div>
+          </div>
         </div>
       </main>
 

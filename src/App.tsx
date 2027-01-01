@@ -132,6 +132,7 @@ const RarisimoGame = lazyWithRetry('RarisimoGame', () => import('./components/ra
 const HitOMissGame = lazyWithRetry('HitOMissGame', () => import('./components/hit-o-miss/HitOMissGame').then((m) => ({ default: m.HitOMissGame })));
 const AltoElLapizGame = lazyWithRetry('AltoElLapizGame', () => import('./components/alto-el-lapiz/AltoElLapizGame').then((m) => ({ default: m.AltoElLapizGame })));
 const TrivialBattleGame = lazyWithRetry('TrivialBattleGame', () => import('./components/trivial-battle/TrivialBattleGame').then((m) => ({ default: m.TrivialBattleGame })));
+const QueDiriasGame = lazyWithRetry('QueDiriasGame', () => import('./components/que-dirias/QueDiriasGame').then((m) => ({ default: m.QueDiriasGame })));
 
 const GameLoadingFallback: React.FC = () => (
   <div className="min-h-screen flex flex-col items-center justify-center bg-[#040716] text-slate-200 gap-3 px-6">
@@ -181,6 +182,7 @@ type AppView =
   | 'HIT_O_MISS'
   | 'ALTO_EL_LAPIZ'
   | 'TRIVIAL_BATTLE'
+  | 'QUE_DIRIAS'
   | 'BOMBA_LOCAL_SETUP'
   | 'BOMBA_LOCAL_GAME'
   | 'LPR_LOCAL_SETUP'
@@ -249,6 +251,9 @@ export default function App() {
       if ((activeSession.gameType as string) === 'trivial-battle') {
         return 'TRIVIAL_BATTLE';
       }
+      if ((activeSession.gameType as string) === 'que-dirias') {
+        return 'QUE_DIRIAS';
+      }
     }
 
     if (typeof window !== 'undefined') {
@@ -276,6 +281,7 @@ export default function App() {
       if (game === 'hit-o-miss') return 'HIT_O_MISS';
       if (game === 'alto-el-lapiz') return 'ALTO_EL_LAPIZ';
       if (game === 'trivial-battle') return 'TRIVIAL_BATTLE';
+      if (game === 'que-dirias') return 'QUE_DIRIAS';
       if (room) {
         return 'PINTURILLO';
       }
@@ -336,6 +342,8 @@ export default function App() {
       setCurrentView('ALTO_EL_LAPIZ');
     } else if (gameId === 'trivial-battle') {
       setCurrentView('TRIVIAL_BATTLE');
+    } else if (gameId === 'que-dirias') {
+      setCurrentView('QUE_DIRIAS');
     }
   };
 
@@ -365,7 +373,8 @@ export default function App() {
       | 'rarisimo'
       | 'hit-o-miss'
       | 'alto-el-lapiz'
-      | 'trivial-battle',
+      | 'trivial-battle'
+      | 'que-dirias',
     code: string
   ) => {
     setUrlRoomCode(code);
@@ -388,6 +397,7 @@ export default function App() {
     else if (game === 'hit-o-miss') setCurrentView('HIT_O_MISS');
     else if (game === 'alto-el-lapiz') setCurrentView('ALTO_EL_LAPIZ');
     else if (game === 'trivial-battle') setCurrentView('TRIVIAL_BATTLE');
+    else if (game === 'que-dirias') setCurrentView('QUE_DIRIAS');
   };
 
   return (
@@ -556,6 +566,14 @@ export default function App() {
       {/* 20. TRIVIAL BATTLE (MULTIPLAYER 4-CHOICE TRIVIA GAME) */}
       {currentView === 'TRIVIAL_BATTLE' && (
         <TrivialBattleGame
+          onBackToMenu={handleBackToMenu}
+          initialRoomCode={urlRoomCode}
+        />
+      )}
+
+      {/* 21. ¿QUÉ DIRÍAS? (MULTIPLAYER & SOLO 2-CHOICE TRIVIA GAME) */}
+      {currentView === 'QUE_DIRIAS' && (
+        <QueDiriasGame
           onBackToMenu={handleBackToMenu}
           initialRoomCode={urlRoomCode}
         />

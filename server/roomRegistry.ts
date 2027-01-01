@@ -17,7 +17,8 @@ export type SupportedGameType =
   | 'rarisimo'
   | 'hit-o-miss'
   | 'alto-el-lapiz'
-  | 'trivial-battle';
+  | 'trivial-battle'
+  | 'que-dirias';
 
 interface RoomMeta {
   code: string;
@@ -36,7 +37,8 @@ interface RoomMeta {
     | 'rarisimo'
     | 'hit-o-miss'
     | 'alto-el-lapiz'
-    | 'trivial-battle';
+    | 'trivial-battle'
+    | 'que-dirias';
   createdAt: number;
 }
 
@@ -61,6 +63,7 @@ class RoomRegistry {
       | 'hit-o-miss'
       | 'alto-el-lapiz'
       | 'trivial-battle'
+      | 'que-dirias'
   ) {
     const cleanCode = code.toUpperCase().trim();
     this.rooms.set(cleanCode, {
