@@ -60,9 +60,13 @@ export const TrivialBattleGame: React.FC<TrivialBattleGameProps> = ({
   };
 
   return (
-    <div className="trivial-arena-bg min-h-screen min-h-dvh w-full overflow-x-hidden text-white flex flex-col">
+    <div className="trivial-arena-bg trivial-arena-shell w-full overflow-x-hidden text-white flex flex-col">
       {/* Compact single-row header */}
-      <header className="trivial-safe-top sticky top-0 z-20 flex items-center justify-between border-b border-violet-400/20 bg-[#0b0d24]/85 px-3 sm:px-6 pb-2 sm:pb-2.5 backdrop-blur-md">
+      <header
+        className={`trivial-safe-top sticky top-0 z-20 flex items-center justify-between border-b border-violet-400/20 bg-[#0b0d24]/85 px-3 sm:px-6 pb-2 sm:pb-2.5 backdrop-blur-md ${
+          roomState?.phase === 'QUESTION' ? 'trivial-question-header' : ''
+        }`}
+      >
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           <button
             type="button"
@@ -127,7 +131,11 @@ export const TrivialBattleGame: React.FC<TrivialBattleGameProps> = ({
       )}
 
       {/* Main phase area */}
-      <main className="trivial-safe-bottom flex-1 flex flex-col justify-start pb-4 sm:pb-8">
+      <main
+        className={`trivial-safe-bottom flex-1 min-h-0 flex flex-col justify-start ${
+          roomState?.phase === 'QUESTION' ? '' : 'sm:pb-8'
+        }`}
+      >
         {!roomState ? (
           <TrivialBattleEntryView
             initialRoomCode={initialRoomCode}

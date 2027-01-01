@@ -98,10 +98,18 @@ const OptionShape: React.FC<{ index: number; className?: string }> = ({ index, c
 
 function getQuestionTextClass(text: string): string {
   const len = text.length;
-  if (len <= 55) return 'text-2xl sm:text-4xl lg:text-[2.6rem] leading-tight';
-  if (len <= 95) return 'text-[1.35rem] sm:text-3xl lg:text-4xl leading-snug';
-  if (len <= 140) return 'text-lg sm:text-2xl lg:text-3xl leading-snug';
-  return 'text-base sm:text-xl lg:text-2xl leading-snug';
+  if (len <= 50) return 'text-[clamp(1.6rem,5.8vw,2.85rem)] leading-[1.12]';
+  if (len <= 90) return 'text-[clamp(1.38rem,4.9vw,2.45rem)] leading-[1.18]';
+  if (len <= 135) return 'text-[clamp(1.18rem,4vw,2rem)] leading-[1.22]';
+  return 'text-[clamp(1.02rem,3.3vw,1.6rem)] leading-snug';
+}
+
+function getActiveOptionTextClass(text: string): string {
+  const len = text.length;
+  if (len <= 16) return 'text-[clamp(1.22rem,4.6vw,1.85rem)] leading-[1.14]';
+  if (len <= 32) return 'text-[clamp(1.05rem,3.9vw,1.5rem)] leading-[1.2]';
+  if (len <= 54) return 'text-[clamp(0.95rem,3.3vw,1.28rem)] leading-snug';
+  return 'text-[clamp(0.84rem,2.9vw,1.1rem)] leading-snug';
 }
 
 function getOptionTextClass(text: string): string {
@@ -208,64 +216,65 @@ export const TrivialBattlePlayView: React.FC<TrivialBattlePlayViewProps> = ({
     const hasLocked = effectiveSubmittedChoice !== null;
 
     return (
-      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col justify-start gap-3 sm:gap-4 px-3 sm:px-5 pt-2.5 sm:pt-5 pb-3 overflow-x-hidden trivial-pop-in">
-        {/* Compact Top Meta Strip */}
-        <div className="flex items-center justify-between gap-2 text-xs sm:text-sm font-bold text-indigo-100">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <span className="shrink-0 font-mono tabular-nums text-white text-sm sm:text-base font-extrabold">
-              {roomState.currentRound} / {roomState.totalRounds}
-            </span>
-            <span
-              className="inline-flex min-w-0 items-center gap-1.5 font-semibold truncate"
-              style={{ color: catMeta?.accentColor ?? '#22d3ee' }}
-            >
+      <div className="mx-auto flex w-full max-w-4xl flex-1 min-h-0 flex-col gap-2.5 sm:gap-3.5 px-2.5 sm:px-5 pt-2 sm:pt-3.5 pb-1 sm:pb-2 trivial-pop-in">
+        {/* 1. Compact Top Meta Strip + Countdown Bar */}
+        <div className="shrink-0 space-y-1.5 sm:space-y-2">
+          <div className="flex items-center justify-between gap-2 text-xs sm:text-sm font-bold text-indigo-100">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+              <span className="shrink-0 font-mono tabular-nums text-white text-sm sm:text-base font-extrabold">
+                {roomState.currentRound} / {roomState.totalRounds}
+              </span>
               <span
-                className="h-2 w-2 shrink-0 rounded-full"
-                style={{ backgroundColor: catMeta?.accentColor ?? '#22d3ee' }}
-              />
-              <span className="truncate">{q.categoryLabel}</span>
-            </span>
-            <span className="hidden sm:inline shrink-0 text-indigo-300/75 text-xs">
-              · {TRIVIAL_DIFFICULTY_LABELS[q.difficulty]}
-            </span>
+                className="inline-flex min-w-0 items-center gap-1.5 font-semibold truncate"
+                style={{ color: catMeta?.accentColor ?? '#22d3ee' }}
+              >
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: catMeta?.accentColor ?? '#22d3ee' }}
+                />
+                <span className="truncate">{q.categoryLabel}</span>
+              </span>
+              <span className="hidden sm:inline shrink-0 text-indigo-300/75 text-xs">
+                · {TRIVIAL_DIFFICULTY_LABELS[q.difficulty]}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2.5 sm:gap-4 shrink-0 tabular-nums">
+              {isSolo ? (
+                <span className="text-indigo-200/85 text-xs sm:text-sm">
+                  <strong className="font-mono text-cyan-300">{mePlayer?.score ?? 0}</strong> pts
+                </span>
+              ) : (
+                <span className="text-indigo-200/85 text-xs sm:text-sm">
+                  <strong className="text-cyan-300">{roomState.submittedCount}</strong>/{roomState.players.length}
+                </span>
+              )}
+              <span
+                className={`inline-flex items-center gap-1 font-mono text-lg sm:text-2xl font-black leading-none ${
+                  isUrgent ? 'text-rose-400' : 'text-cyan-300'
+                }`}
+                aria-live="off"
+              >
+                <Clock className="h-4 w-4 sm:h-5 sm:w-5" />
+                {displaySec}s
+              </span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2.5 sm:gap-4 shrink-0 tabular-nums">
-            {isSolo ? (
-              <span className="text-indigo-200/85 text-xs sm:text-sm">
-                <strong className="font-mono text-cyan-300">{mePlayer?.score ?? 0}</strong> pts
-              </span>
-            ) : (
-              <span className="text-indigo-200/85 text-xs sm:text-sm">
-                <strong className="text-cyan-300">{roomState.submittedCount}</strong>/{roomState.players.length}
-              </span>
-            )}
-            <span
-              className={`inline-flex items-center gap-1 font-mono text-lg sm:text-2xl font-black leading-none ${
-                isUrgent ? 'text-rose-400' : 'text-cyan-300'
+          <div className="h-2.5 w-full overflow-hidden rounded-full bg-indigo-950/90 border border-violet-500/20">
+            <div
+              className={`h-full transition-[width] duration-100 ease-linear ${
+                isUrgent
+                  ? 'bg-gradient-to-r from-rose-500 to-orange-400'
+                  : 'bg-gradient-to-r from-cyan-400 via-violet-400 to-fuchsia-400'
               }`}
-              aria-live="off"
-            >
-              <Clock className="h-4 w-4 sm:h-5 sm:w-5" />
-              {displaySec}s
-            </span>
+              style={{ width: `${ratio * 100}%` }}
+            />
           </div>
         </div>
 
-        {/* Sleek Countdown Progress Bar */}
-        <div className="h-2.5 w-full overflow-hidden rounded-full bg-indigo-950/90 border border-violet-500/20">
-          <div
-            className={`h-full transition-[width] duration-100 ease-linear ${
-              isUrgent
-                ? 'bg-gradient-to-r from-rose-500 to-orange-400'
-                : 'bg-gradient-to-r from-cyan-400 via-violet-400 to-fuchsia-400'
-            }`}
-            style={{ width: `${ratio * 100}%` }}
-          />
-        </div>
-
-        {/* Large Prominent Question Card */}
-        <div className="trivial-question-stage flex min-h-[132px] sm:min-h-[176px] items-center justify-center rounded-3xl px-4 py-5 sm:px-8 sm:py-8 text-center">
+        {/* 2. Large Prominent Question Card (~22% of real viewport height, grows naturally for long copy) */}
+        <div className="trivial-question-stage trivial-question-box shrink-0 flex flex-col items-center justify-center rounded-2xl sm:rounded-3xl px-4 py-4 sm:px-8 sm:py-6 text-center">
           <h2
             className={`font-extrabold text-white tracking-tight text-balance break-words [overflow-wrap:anywhere] ${getQuestionTextClass(
               q.question
@@ -279,7 +288,7 @@ export const TrivialBattlePlayView: React.FC<TrivialBattlePlayViewProps> = ({
         {hasLocked && (
           <div
             role="status"
-            className="flex items-center justify-center gap-2 rounded-2xl border border-cyan-300/45 bg-cyan-500/15 px-3.5 py-2 text-xs sm:text-sm font-bold text-cyan-50"
+            className="shrink-0 flex items-center justify-center gap-2 rounded-2xl border border-cyan-300/45 bg-cyan-500/15 px-3.5 py-2 text-xs sm:text-sm font-bold text-cyan-50"
           >
             <Lock className="h-4 w-4 shrink-0 text-cyan-300" />
             <span>
@@ -289,8 +298,12 @@ export const TrivialBattlePlayView: React.FC<TrivialBattlePlayViewProps> = ({
           </div>
         )}
 
-        {/* Permanent 2×2 Colorful Square Answer Grid (mobile & desktop) */}
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-4" role="group" aria-label="Opciones de respuesta">
+        {/* 3. Expanding 2×2 Colorful Answer Grid filling ALL remaining available height */}
+        <div
+          className="trivial-answers-grid grid flex-1 min-h-0 grid-cols-2 gap-2.5 sm:gap-4"
+          role="group"
+          aria-label="Opciones de respuesta"
+        >
           {q.options.map((opt, idx) => {
             const theme = OPTION_THEMES[idx] ?? OPTION_THEMES[0];
             const isSelected = effectiveSubmittedChoice === idx;
@@ -306,7 +319,7 @@ export const TrivialBattlePlayView: React.FC<TrivialBattlePlayViewProps> = ({
                   trivialAudio.playLockIn();
                   onSubmitAnswer(idx);
                 }}
-                className={`trivial-tile relative flex min-h-[132px] sm:min-h-[164px] w-full flex-col items-center justify-between rounded-2xl sm:rounded-3xl border-2 px-3 py-3 sm:px-5 sm:py-4 text-center overflow-hidden ${
+                className={`trivial-tile relative flex h-full min-h-0 w-full flex-col items-center justify-between rounded-2xl sm:rounded-3xl border-2 px-3 py-3 sm:px-5 sm:py-4 text-center overflow-hidden ${
                   theme.gradient
                 } ${theme.border} ${theme.text} ${
                   isSelected
@@ -317,32 +330,32 @@ export const TrivialBattlePlayView: React.FC<TrivialBattlePlayViewProps> = ({
                 }`}
               >
                 {/* Top row: Letter label + distinctive geometric symbol */}
-                <div className="flex w-full items-center justify-between gap-2">
+                <div className="flex w-full shrink-0 items-center justify-between gap-2">
                   <span
-                    className={`flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg font-mono text-sm sm:text-base font-black ${theme.badge}`}
+                    className={`flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-xl font-mono text-sm sm:text-base font-black ${theme.badge}`}
                   >
                     {TRIVIAL_OPTION_LETTERS[idx]}
                   </span>
 
                   {isSelected ? (
                     <span
-                      className={`inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-lg ${theme.badge}`}
+                      className={`inline-flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-xl ${theme.badge}`}
                       aria-label="Respuesta bloqueada"
                     >
-                      <Lock className="h-4 w-4" />
+                      <Lock className="h-4 w-4 sm:h-5 sm:w-5" />
                     </span>
                   ) : (
                     <OptionShape
                       index={idx}
-                      className={`h-5 w-5 sm:h-6 sm:w-6 shrink-0 opacity-90 ${theme.shapeColor}`}
+                      className={`h-6 w-6 sm:h-7 sm:w-7 shrink-0 opacity-95 ${theme.shapeColor}`}
                     />
                   )}
                 </div>
 
                 {/* Centered readable option text */}
-                <div className="flex flex-1 w-full items-center justify-center py-2">
+                <div className="flex flex-1 min-h-0 w-full items-center justify-center px-0.5 py-1.5">
                   <span
-                    className={`font-extrabold tracking-tight text-balance break-words [overflow-wrap:anywhere] ${getOptionTextClass(
+                    className={`font-extrabold tracking-tight text-balance break-words [overflow-wrap:anywhere] ${getActiveOptionTextClass(
                       opt
                     )}`}
                   >
@@ -350,8 +363,8 @@ export const TrivialBattlePlayView: React.FC<TrivialBattlePlayViewProps> = ({
                   </span>
                 </div>
 
-                {/* Spacer keeps text vertically balanced inside square tile */}
-                <div className="h-1.5 sm:h-2 w-full" aria-hidden="true" />
+                {/* Bottom balance spacer keeps copy centered visually in tall tiles */}
+                <div className="h-2 sm:h-3 w-full shrink-0" aria-hidden="true" />
               </button>
             );
           })}
