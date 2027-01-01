@@ -17,6 +17,11 @@ import { CantinaServer } from './server/cantinaGameServer';
 import { AdivinaComoPuedasServer } from './server/adivinaComoPuedasGameServer';
 import { Top5ImposibleServer } from './server/top5ImposibleGameServer';
 import { RarisimoServer } from './server/rarisimoGameServer';
+import { HitOMissServer } from './server/hitOMissGameServer';
+import { AltoElLapizServer } from './server/altoElLapizGameServer';
+import { hitOMissAudioProvider } from './server/hitOMissAudioProvider';
+import { hitOMissItunesMatcher } from './server/hitOMissItunesMatcher';
+import { HOM_METADATA_BY_ID } from './src/data/hitOMiss/catalog';
 import { roomRegistry } from './server/roomRegistry';
 import {
   ALL_CRIPTA_CHARACTER_IDS,
@@ -140,7 +145,12 @@ app.use((req, res, next) => {
   next();
 });
 
-app.use(express.json());
+const defaultJsonParser = express.json();
+const itunesImportJsonParser = express.json({ limit: '15mb' });
+app.use((req, res, next) => {
+  if (req.path === '/api/hit-o-miss/itunes/import') return next();
+  return defaultJsonParser(req, res, next);
+});
 
 // Lazy-initialized Gemini client (only used as optional fallback for rare slang/modern words)
 let aiClient: GoogleGenAI | null = null;
@@ -313,6 +323,171 @@ let elPrecioJustoServer: any = null;
 let adivinaComoPuedasServer: AdivinaComoPuedasServer;
 let top5ImposibleServer: Top5ImposibleServer;
 let rarisimoServer: RarisimoServer;
+let hitOMissServer: HitOMissServer;
+let altoElLapizServer: AltoElLapizServer;
+
+// HIT O MISS catalog transparency & opaque-token authorized audio stream endpoints
+app.get('/api/hit-o-miss/status', async (_req, res) => {
+  await hitOMissAudioProvider.initialize();
+  res.json(hitOMissAudioProvider.getCatalogStatus());
+});
+
+app.get('/api/hit-o-miss/audio/:token', async (req, res) => {
+  await hitOMissAudioProvider.handleAudioStreamRequest(req, res);
+});
+
+// HIT O MISS developer-only Apple iTunes Search API matching diagnostics (NOT enabled for trivia playback)
+app.get('/api/hit-o-miss/itunes/diagnostics', (req, res) => {
+  const filter = typeof req.query.filter === 'string' ? req.query.filter : 'ALL';
+  const search = typeof req.query.search === 'string' ? req.query.search : '';
+  const summary = hitOMissItunesMatcher.getDiagnosticsSummary();
+  const authStatus = hitOMissItunesMatcher.getAuthStatus();
+  const persistenceStatus = hitOMissItunesMatcher.getPersistenceStatus();
+  const records = hitOMissItunesMatcher.getAllRecords(filter, search).slice(0, 600);
+  res.json({ summary, records, authStatus, persistenceStatus });
+});
+
+app.get('/api/hit-o-miss/itunes/persistence-status', (_req, res) => {
+  res.json({ persistenceStatus: hitOMissItunesMatcher.getPersistenceStatus() });
+});
+
+app.get('/api/hit-o-miss/itunes/export', (req, res) => {
+  if (!hitOMissItunesMatcher.requireAdmin(req, res)) return;
+  const payload = hitOMissItunesMatcher.exportStore();
+  res.setHeader('Cache-Control', 'no-store, private');
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="hit_o_miss_itunes_matches_rev${payload.revision}.json"`
+  );
+  res.send(JSON.stringify(payload, null, 2));
+});
+
+app.post(
+  '/api/hit-o-miss/itunes/import',
+  (req, res, next) => {
+    if (!hitOMissItunesMatcher.requireAdmin(req, res)) return;
+    next();
+  },
+  itunesImportJsonParser,
+  (req, res) => {
+    const body = req.body as {
+      payload?: unknown;
+      mode?: string;
+      allowShrink?: boolean;
+    } | null;
+    const rawPayload = body && typeof body === 'object' && 'payload' in body ? body.payload : body;
+    const mode: 'merge' | 'replace' = body?.mode === 'replace' ? 'replace' : 'merge';
+    const allowShrink = Boolean(body?.allowShrink);
+    const outcome = hitOMissItunesMatcher.importStore(rawPayload, { mode, allowShrink });
+    if (!outcome.ok) {
+      res.status(outcome.result.antiRollbackTriggered ? 409 : 400).json(outcome);
+      return;
+    }
+    res.json(outcome);
+  }
+);
+
+app.post('/api/hit-o-miss/itunes/auth', (req, res) => {
+  hitOMissItunesMatcher.handleAdminLogin(req, res);
+});
+
+app.post('/api/hit-o-miss/itunes/job/start', (req, res) => {
+  if (!hitOMissItunesMatcher.requireAdmin(req, res)) return;
+  const rawMode = req.body?.mode;
+  const mode: 'sample' | 'review' | 'all' | 'validate' =
+    rawMode === 'sample' || rawMode === 'review' || rawMode === 'validate' ? rawMode : 'all';
+  const forceRetry = Boolean(req.body?.forceRetry);
+  const rawSampleSize = Number(req.body?.sampleSize);
+  const sampleSize = Number.isFinite(rawSampleSize)
+    ? Math.max(1, Math.min(600, Math.floor(rawSampleSize)))
+    : 25;
+  const job = hitOMissItunesMatcher.startBackgroundJob(mode, forceRetry, sampleSize);
+  res.json({ job });
+});
+
+app.post('/api/hit-o-miss/itunes/validate-previews', (req, res) => {
+  if (!hitOMissItunesMatcher.requireAdmin(req, res)) return;
+  const validateAll = Boolean(req.body?.all);
+  const rawSampleSize = Number(req.body?.sampleSize);
+  const sampleSize = Number.isFinite(rawSampleSize)
+    ? Math.max(1, Math.min(600, Math.floor(rawSampleSize)))
+    : 25;
+  const job = hitOMissItunesMatcher.startBackgroundJob('validate', validateAll, sampleSize);
+  res.json({ job });
+});
+
+app.post('/api/hit-o-miss/itunes/browser-playback-result', (req, res) => {
+  if (!hitOMissItunesMatcher.requireAdmin(req, res)) return;
+  const songId = typeof req.body?.songId === 'string' ? req.body.songId.trim() : '';
+  const status = typeof req.body?.status === 'string' ? req.body.status.trim() : '';
+  const allowed = ['NOT_TESTED', 'SUPPORTED', 'UNSUPPORTED', 'ERROR'];
+  if (!songId || !allowed.includes(status)) {
+    res.status(400).json({ error: 'Parámetros de prueba de navegador inválidos.' });
+    return;
+  }
+  const updated = hitOMissItunesMatcher.recordBrowserPlaybackTest({
+    songId,
+    status: status as any,
+    canPlayType: typeof req.body?.canPlayType === 'string' ? req.body.canPlayType : null,
+    durationSec: typeof req.body?.durationSec === 'number' ? req.body.durationSec : null,
+    mediaErrorCode: typeof req.body?.mediaErrorCode === 'number' ? req.body.mediaErrorCode : null,
+    errorDetail: typeof req.body?.errorDetail === 'string' ? req.body.errorDetail : null,
+    userAgent: typeof req.body?.userAgent === 'string' ? req.body.userAgent : String(req.headers['user-agent'] || ''),
+  });
+  if (!updated) {
+    res.status(404).json({ error: 'Registro no encontrado en el almacén iTunes.' });
+    return;
+  }
+  res.json({ record: updated, summary: hitOMissItunesMatcher.getDiagnosticsSummary() });
+});
+
+app.post('/api/hit-o-miss/itunes/job/stop', (req, res) => {
+  if (!hitOMissItunesMatcher.requireAdmin(req, res)) return;
+  const job = hitOMissItunesMatcher.stopBackgroundJob();
+  res.json({ job });
+});
+
+app.post('/api/hit-o-miss/itunes/search', async (req, res) => {
+  if (!hitOMissItunesMatcher.requireAdmin(req, res)) return;
+  const songId = typeof req.body?.songId === 'string' ? req.body.songId.trim() : '';
+  const customTerm = typeof req.body?.term === 'string' ? req.body.term.trim() : undefined;
+  const song = HOM_METADATA_BY_ID.get(songId);
+  if (!song) {
+    res.status(404).json({ error: 'Canción no encontrada en el catálogo.' });
+    return;
+  }
+  try {
+    const result = await hitOMissItunesMatcher.searchCandidatesForSong(song, customTerm);
+    res.json(result);
+  } catch (err: any) {
+    res.status(502).json({ error: err?.message || 'Error consultando iTunes Search API.' });
+  }
+});
+
+app.post('/api/hit-o-miss/itunes/override', async (req, res) => {
+  if (!hitOMissItunesMatcher.requireAdmin(req, res)) return;
+  const songId = typeof req.body?.songId === 'string' ? req.body.songId.trim() : '';
+  const rawTrackId = req.body?.trackId;
+  const trackId =
+    rawTrackId === null || rawTrackId === undefined || rawTrackId === ''
+      ? null
+      : Number(rawTrackId);
+  if (!songId || (trackId !== null && (!Number.isFinite(trackId) || trackId <= 0))) {
+    res.status(400).json({ error: 'Parámetros de corrección inválidos.' });
+    return;
+  }
+  try {
+    const record = await hitOMissItunesMatcher.applyManualOverride({ songId, trackId });
+    if (!record) {
+      res.status(404).json({ error: 'Canción no encontrada en el catálogo.' });
+      return;
+    }
+    res.json({ record, summary: hitOMissItunesMatcher.getDiagnosticsSummary() });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'No se pudo aplicar la corrección.' });
+  }
+});
 
 // Check room info by code
 app.get(['/api/rooms/:code', '/api/room/:code'], (req, res) => {
@@ -377,11 +552,19 @@ app.get(['/api/rooms/:code', '/api/room/:code'], (req, res) => {
   if (rarisimoInfo) {
     return res.json({ exists: true, room: rarisimoInfo, code: rarisimoInfo.code, gameType: rarisimoInfo.gameType });
   }
+  const hitOMissInfo = hitOMissServer?.getRoomInfo(code);
+  if (hitOMissInfo) {
+    return res.json({ exists: true, room: hitOMissInfo, code: hitOMissInfo.code, gameType: hitOMissInfo.gameType });
+  }
+  const altoElLapizInfo = altoElLapizServer?.getRoomInfo(code);
+  if (altoElLapizInfo) {
+    return res.json({ exists: true, room: altoElLapizInfo, code: altoElLapizInfo.code, gameType: altoElLapizInfo.gameType });
+  }
   return res.status(404).json({ exists: false, message: 'NO SE HA ENCONTRADO ESA SALA' });
 });
 
 // Create room HTTP endpoint (fast deterministic room generation)
-app.post('/api/rooms/create', (req, res) => {
+app.post('/api/rooms/create', async (req, res) => {
   try {
     const { gameType, config } = req.body;
     const hostPlayer = req.body.hostPlayer || req.body.player;
@@ -487,6 +670,39 @@ app.post('/api/rooms/create', (req, res) => {
           isFull: false,
         },
       });
+    } else if (gameType === 'hit-o-miss') {
+      await hitOMissAudioProvider.initialize();
+      const room = hitOMissServer.createRoomDirect(normalizedPlayer, config);
+      return res.json({
+        success: true,
+        room: {
+          roomId: room.code,
+          roomCode: room.code,
+          code: room.code,
+          gameType: 'hit-o-miss',
+          hostId: room.hostId,
+          phase: room.phase,
+          playersCount: room.players.size,
+          maxPlayers: 10,
+          isFull: false,
+        },
+      });
+    } else if (gameType === 'alto-el-lapiz') {
+      const room = altoElLapizServer.createRoomDirect(normalizedPlayer, config);
+      return res.json({
+        success: true,
+        room: {
+          roomId: room.code,
+          roomCode: room.code,
+          code: room.code,
+          gameType: 'alto-el-lapiz',
+          hostId: room.hostId,
+          phase: room.phase,
+          playersCount: room.players.size,
+          maxPlayers: 10,
+          isFull: false,
+        },
+      });
     }
 
     return res.status(400).json({ success: false, message: 'Tipo de juego no soportado' });
@@ -520,6 +736,8 @@ app.post('/api/rooms/validate-join', (req, res) => {
     const adivinaInfo = adivinaComoPuedasServer?.getRoomInfo(code);
     const top5Info = top5ImposibleServer?.getRoomInfo(code);
     const rarisimoInfo = rarisimoServer?.getRoomInfo(code);
+    const hitOMissInfo = hitOMissServer?.getRoomInfo(code);
+    const altoElLapizInfo = altoElLapizServer?.getRoomInfo(code);
     const roomInfo =
       partyInfo ||
       pinturilloInfo ||
@@ -535,7 +753,9 @@ app.post('/api/rooms/validate-join', (req, res) => {
       elPrecioJustoInfo ||
       adivinaInfo ||
       top5Info ||
-      rarisimoInfo;
+      rarisimoInfo ||
+      hitOMissInfo ||
+      altoElLapizInfo;
 
     if (!roomInfo) {
       return res.status(404).json({ valid: false, message: 'NO SE HA ENCONTRADO ESA SALA' });
@@ -573,6 +793,10 @@ app.post('/api/rooms/validate-join', (req, res) => {
           ? 'TOP 5 IMPOSIBLE'
           : roomInfo.gameType === 'rarisimo'
           ? 'RARÍSIMO'
+          : roomInfo.gameType === 'hit-o-miss'
+          ? 'HIT O MISS'
+          : roomInfo.gameType === 'alto-el-lapiz'
+          ? 'ALTO EL LÁPIZ'
           : 'ENTRE TOPOS';
       return res.status(400).json({
         valid: false,
@@ -627,6 +851,10 @@ async function startServer() {
   adivinaComoPuedasServer = new AdivinaComoPuedasServer();
   top5ImposibleServer = new Top5ImposibleServer();
   rarisimoServer = new RarisimoServer();
+  hitOMissServer = new HitOMissServer();
+  altoElLapizServer = new AltoElLapizServer();
+  altoElLapizServer.setSpanishDictionary(spanishDictionarySet);
+  void hitOMissAudioProvider.initialize();
 
   let vite: any = null;
   app.use('/assets', (req, res, next) => {
@@ -765,6 +993,14 @@ async function startServer() {
     } else if (pathname === '/ws/rarisimo') {
       rarisimoServer.wss.handleUpgrade(request, socket, head, (ws) => {
         rarisimoServer.wss.emit('connection', ws, request);
+      });
+    } else if (pathname === '/ws/hit-o-miss') {
+      hitOMissServer.wss.handleUpgrade(request, socket, head, (ws) => {
+        hitOMissServer.wss.emit('connection', ws, request);
+      });
+    } else if (pathname === '/ws/alto-el-lapiz') {
+      altoElLapizServer.wss.handleUpgrade(request, socket, head, (ws) => {
+        altoElLapizServer.wss.emit('connection', ws, request);
       });
     } else if (pathname === '/ws/party' || pathname === '/ws') {
       partyGameServer.wss.handleUpgrade(request, socket, head, (ws) => {

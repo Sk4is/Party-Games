@@ -14,7 +14,9 @@ export type SupportedGameType =
   | 'el-precio-justo'
   | 'adivina-como-puedas'
   | 'top-5-imposible'
-  | 'rarisimo';
+  | 'rarisimo'
+  | 'hit-o-miss'
+  | 'alto-el-lapiz';
 
 interface RoomMeta {
   code: string;
@@ -30,7 +32,9 @@ interface RoomMeta {
     | 'el-precio-justo'
     | 'adivina-como-puedas'
     | 'top-5-imposible'
-    | 'rarisimo';
+    | 'rarisimo'
+    | 'hit-o-miss'
+    | 'alto-el-lapiz';
   createdAt: number;
 }
 
@@ -52,6 +56,8 @@ class RoomRegistry {
       | 'adivina-como-puedas'
       | 'top-5-imposible'
       | 'rarisimo'
+      | 'hit-o-miss'
+      | 'alto-el-lapiz'
   ) {
     const cleanCode = code.toUpperCase().trim();
     this.rooms.set(cleanCode, {

@@ -20,7 +20,9 @@ export type SupportedGameType =
   | 'el-precio-justo'
   | 'adivina-como-puedas'
   | 'top-5-imposible'
-  | 'rarisimo';
+  | 'rarisimo'
+  | 'hit-o-miss'
+  | 'alto-el-lapiz';
 
 export interface ActiveSessionData {
   gameType: SupportedGameType;
@@ -118,9 +120,13 @@ export const sessionRecovery = {
           'adivina-como-puedas',
           'top-5-imposible',
           'rarisimo',
+          'hit-o-miss',
+          'alto-el-lapiz',
         ].includes(urlGame)
       ) {
         const playerId =
+          localStorage.getItem('fam2play_alto_player_id') ||
+          localStorage.getItem('fam2play_hit_o_miss_player_id') ||
           localStorage.getItem('fam2play_rarisimo_player_id') ||
           localStorage.getItem('fam2play_t5i_player_id') ||
           localStorage.getItem('fam2play_acp_player_id') ||

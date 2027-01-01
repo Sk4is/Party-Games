@@ -20,6 +20,7 @@ import { T5I_EDITORIAL_FOOD_KITCHEN } from './editorialFoodKitchen';
 import { T5I_EDITORIAL_TECH_DIGITAL } from './editorialTechDigital';
 import { T5I_EDITORIAL_SCIENCE_NATURE_GEO } from './editorialScienceNatureGeo';
 import { T5I_EDITORIAL_LIFE_SOCIETY_WORK } from './editorialLifeSocietyWork';
+import { T5I_EXPANSION_PACKS } from './packs';
 
 export const T5I_DATASET_ATTRIBUTION = {
   name: "ProtoQA (iesl/protoqa-data — Family Feud / Boratko et al., 2020)",
@@ -2717,6 +2718,7 @@ export const T5I_EDITORIAL_QUESTIONS: T5iQuestion[] = [
   ...T5I_EDITORIAL_TECH_DIGITAL,
   ...T5I_EDITORIAL_SCIENCE_NATURE_GEO,
   ...T5I_EDITORIAL_LIFE_SOCIETY_WORK,
+  ...T5I_EXPANSION_PACKS,
 ];
 
 export const T5I_QUESTIONS: T5iQuestion[] = [

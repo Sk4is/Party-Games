@@ -96,10 +96,14 @@ interface ClientConnection {
 }
 
 export class Top5ImposibleServer {
+  private static readonly HISTORY_SNAPSHOT_NS = 't5i-recent-questions';
+  private static readonly MAX_RECENT_HISTORY = 250;
+
   public readonly wss: WebSocketServer;
   private rooms = new Map<string, ServerRoom>();
   private connections = new Map<WebSocket, ClientConnection>();
   private seqCounter = 0;
+  private globalRecentQuestionIds: string[] = [];
 
   private secureRandom(): number {
     return crypto.randomInt(0, 0x1_0000_0000) / 0x1_0000_0000;
@@ -108,6 +112,29 @@ export class Top5ImposibleServer {
   constructor() {
     this.wss = new WebSocketServer({ noServer: true });
     this.wss.on('connection', (ws) => this.handleConnection(ws));
+    this.loadGlobalHistory();
+  }
+
+  private loadGlobalHistory(): void {
+    const saved = roomSessionStore.loadSnapshot<{ recentIds?: string[] }>(
+      Top5ImposibleServer.HISTORY_SNAPSHOT_NS
+    );
+    if (saved && Array.isArray(saved.recentIds)) {
+      this.globalRecentQuestionIds = saved.recentIds
+        .filter((id): id is string => typeof id === 'string' && id.length > 0)
+        .slice(-Top5ImposibleServer.MAX_RECENT_HISTORY);
+    }
+  }
+
+  private recordGlobalQuestion(questionId: string): void {
+    this.globalRecentQuestionIds = [
+      ...this.globalRecentQuestionIds.filter((id) => id !== questionId),
+      questionId,
+    ].slice(-Top5ImposibleServer.MAX_RECENT_HISTORY);
+    roomSessionStore.saveSnapshot(Top5ImposibleServer.HISTORY_SNAPSHOT_NS, {
+      recentIds: this.globalRecentQuestionIds,
+      updatedAt: Date.now(),
+    });
   }
 
   private nextId(prefix: string): string {
@@ -203,7 +230,7 @@ export class Top5ImposibleServer {
       roundHistory: [],
       finalStandings: null,
       usedQuestionIds: new Set<string>(),
-      crossMatchUsedIds: [],
+      crossMatchUsedIds: [...this.globalRecentQuestionIds],
       recentCategories: [],
       shuffledQuestionBag: createShuffledQuestionBag(eligible, () => this.secureRandom()),
       poolExhausted: false,
@@ -990,12 +1017,16 @@ export class Top5ImposibleServer {
     }
 
     const eligible = getEligibleT5iQuestions(room.config);
+    const combinedRecentIds = new Set<string>([
+      ...this.globalRecentQuestionIds,
+      ...room.crossMatchUsedIds,
+    ]);
     const draw = drawNextQuestion({
       bag: room.shuffledQuestionBag,
       usedQuestionIds: room.usedQuestionIds,
       eligibleQuestions: eligible,
       recentCategories: room.recentCategories,
-      crossMatchUsedIds: new Set(room.crossMatchUsedIds),
+      crossMatchUsedIds: combinedRecentIds,
       rng: () => this.secureRandom(),
     });
     room.shuffledQuestionBag = draw.remainingBag;
@@ -1014,11 +1045,12 @@ export class Top5ImposibleServer {
 
     room.currentRound += 1;
     room.usedQuestionIds.add(draw.question.id);
-    room.recentCategories = [...room.recentCategories.slice(-3), draw.question.category];
+    room.recentCategories = [...room.recentCategories.slice(-4), draw.question.category];
     room.crossMatchUsedIds = [
       ...room.crossMatchUsedIds.filter((id) => id !== draw.question!.id),
       draw.question.id,
-    ].slice(-120);
+    ].slice(-Top5ImposibleServer.MAX_RECENT_HISTORY);
+    this.recordGlobalQuestion(draw.question.id);
     room.lastReveal = null;
 
     const playerIds = Array.from(room.players.keys());

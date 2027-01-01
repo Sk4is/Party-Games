@@ -3002,4 +3002,71 @@ body,
   }
 }
 
+/* =========================================================================
+   ALTO EL LÁPIZ — HANDMADE NOTEBOOK PAPER & PENCIL VISUAL SYSTEM
+   ========================================================================= */
+
+.alto-desk-bg {
+  background-color: #dfd4be;
+  background-image:
+    radial-gradient(circle at 18% 12%, rgba(255, 250, 236, 0.7) 0%, transparent 48%),
+    radial-gradient(circle at 82% 88%, rgba(168, 140, 102, 0.28) 0%, transparent 52%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(92, 68, 42, 0.03) 0px,
+      rgba(92, 68, 42, 0.03) 2px,
+      transparent 2px,
+      transparent 28px
+    );
+}
+
+.alto-paper-sheet {
+  background-color: #fdfaf2;
+  background-image:
+    radial-gradient(rgba(120, 96, 60, 0.05) 1px, transparent 1px),
+    linear-gradient(180deg, #fffdf7 0%, #fbf6ea 100%);
+  background-size: 18px 18px, 100% 100%;
+}
+
+.alto-lined-paper {
+  background-color: #fffdf7;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 35px,
+    rgba(96, 145, 204, 0.22) 35px,
+    rgba(96, 145, 204, 0.22) 36px
+  );
+}
+
+.alto-sticky-note {
+  background-color: #fef08a;
+  background-image: linear-gradient(180deg, #fef9c3 0%, #fde047 100%);
+  box-shadow: 2px 4px 10px rgba(45, 38, 30, 0.18), 0 1px 0 rgba(255, 255, 255, 0.6) inset;
+}
+
+@keyframes alto-draw-stroke {
+  from {
+    stroke-dasharray: 40;
+    stroke-dashoffset: 40;
+  }
+  to {
+    stroke-dasharray: 40;
+    stroke-dashoffset: 0;
+  }
+}
+
+.animate-alto-draw path {
+  stroke-dasharray: 40;
+  animation: alto-draw-stroke 280ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-alto-draw path {
+    animation: none;
+    stroke-dasharray: none;
+  }
+}
+
+
 

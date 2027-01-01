@@ -975,6 +975,102 @@ export const MainMenu: React.FC<MainMenuProps> = ({ onSelectGame }) => {
               </div>
             </div>
           </div>
+
+          {/* CARD 18: HIT O MISS */}
+          <div
+            id="card-hit-o-miss"
+            role="button"
+            tabIndex={0}
+            onClick={() => handleSelectGame('hit-o-miss')}
+            onKeyDown={(e) => handleKeyDown(e, 'hit-o-miss')}
+            className="group relative flex flex-col justify-between p-6 sm:p-7 rounded-3xl fam-card-surface border border-[#22D3EE]/50 hover:border-[#A855F7] shadow-xl hover:shadow-[0_16px_48px_-10px_rgba(34,211,238,0.42)] transition-all duration-300 cursor-pointer transform hover:-translate-y-2 hover:scale-[1.012] active:scale-[0.98] overflow-hidden animate-card-reveal"
+            style={{ animationDelay: '0.68s' }}
+          >
+            <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#22D3EE]/75 to-transparent pointer-events-none" />
+            <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(34,211,238,0.22),rgba(139,92,246,0.18)_50%,transparent_75%)] pointer-events-none opacity-85 group-hover:opacity-100 transition-opacity duration-300" />
+            <div className="absolute -bottom-10 -right-10 w-36 h-36 rounded-full pointer-events-none opacity-0 group-hover:opacity-25 bg-[#22D3EE] blur-2xl transition-opacity duration-500" />
+
+            <div className="relative z-10">
+              <div className="flex items-center justify-between mb-5">
+                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-[#06B6D4] via-[#4F46E5] to-[#9333EA] border border-[#67E8F9]/55 flex items-center justify-center text-3xl shadow-lg shadow-[#22D3EE]/35 group-hover:scale-105 group-hover:-translate-y-1 group-hover:rotate-3 transition-all duration-300">
+                  🎧
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-cyan-950/80 border border-cyan-400/45 text-cyan-200 text-xs font-bold tracking-wide flex items-center gap-1.5 shadow-sm backdrop-blur-sm">
+                  <span className="w-2 h-2 rounded-full bg-cyan-300 animate-status-breathe" />
+                  NUEVO
+                </span>
+              </div>
+
+              <h2 className="text-2xl sm:text-3xl font-black font-display text-white tracking-wide mb-2 group-hover:text-[#67E8F9] transition-colors duration-200">
+                HIT O MISS
+              </h2>
+              <p className="text-slate-300/90 text-sm sm:text-base font-normal leading-snug">
+                &ldquo;¿Reconoces la canción?&rdquo; Escucha 10 segundos y acierta el artista, el título o ambos de 1980 a 2026.
+              </p>
+              <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold text-slate-400">
+                <span className="px-2.5 py-1 rounded-lg bg-[#22D3EE]/15 border border-[#22D3EE]/40 text-[#A5F3FC] font-bold">1–10 Jugadores</span>
+                <span className="px-2.5 py-1 rounded-lg bg-violet-500/20 border border-violet-400/35 text-violet-200">1980–2026</span>
+                <span className="px-2.5 py-1 rounded-lg bg-fuchsia-500/15 border border-fuchsia-400/35 text-fuchsia-200 font-bold">Individual o Equipos</span>
+              </div>
+            </div>
+
+            <div className="relative z-10 mt-6 pt-5 border-t border-white/[0.08] flex items-center justify-between">
+              <span className="text-sm font-bold text-[#22D3EE] group-hover:text-[#A5F3FC] group-hover:translate-x-1.5 transition-all duration-200 flex items-center gap-1.5">
+                Entrar a jugar <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+              </span>
+              <div className="w-10 h-10 rounded-full bg-[#22D3EE] group-hover:bg-[#06B6D4] text-slate-950 flex items-center justify-center font-black shadow-md shadow-[#22D3EE]/40 group-hover:scale-110 transition-all duration-300">
+                <Play className="w-4 h-4 fill-current ml-0.5" />
+              </div>
+            </div>
+          </div>
+
+          {/* CARD 19: ALTO EL LÁPIZ */}
+          <div
+            id="card-alto-el-lapiz"
+            role="button"
+            tabIndex={0}
+            onClick={() => handleSelectGame('alto-el-lapiz')}
+            onKeyDown={(e) => handleKeyDown(e, 'alto-el-lapiz')}
+            className="group relative flex flex-col justify-between p-6 sm:p-7 rounded-3xl fam-card-surface border border-[#F59E0B]/55 hover:border-[#FDE68A] shadow-xl hover:shadow-[0_16px_48px_-10px_rgba(245,158,11,0.40)] transition-all duration-300 cursor-pointer transform hover:-translate-y-2 hover:scale-[1.012] active:scale-[0.98] overflow-hidden animate-card-reveal"
+            style={{ animationDelay: '0.72s' }}
+          >
+            <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#FBBF24]/80 to-transparent pointer-events-none" />
+            <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(251,191,36,0.20),rgba(217,119,6,0.12)_50%,transparent_75%)] pointer-events-none opacity-85 group-hover:opacity-100 transition-opacity duration-300" />
+            <div className="absolute -bottom-10 -right-10 w-36 h-36 rounded-full pointer-events-none opacity-0 group-hover:opacity-25 bg-[#F59E0B] blur-2xl transition-opacity duration-500" />
+
+            <div className="relative z-10">
+              <div className="flex items-center justify-between mb-5">
+                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-[#FEF3C7] via-[#F59E0B] to-[#B45309] border border-[#FDE68A]/70 flex items-center justify-center text-3xl shadow-lg shadow-[#F59E0B]/30 group-hover:scale-105 group-hover:-translate-y-1 group-hover:-rotate-3 transition-all duration-300">
+                  ✏️
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-amber-950/85 border border-amber-400/50 text-amber-200 text-xs font-bold tracking-wide flex items-center gap-1.5 shadow-sm backdrop-blur-sm">
+                  <span className="w-2 h-2 rounded-full bg-amber-300 animate-status-breathe" />
+                  NUEVO
+                </span>
+              </div>
+
+              <h2 className="text-2xl sm:text-3xl font-black font-display text-white tracking-wide mb-2 group-hover:text-[#FDE68A] transition-colors duration-200">
+                ALTO EL LÁPIZ
+              </h2>
+              <p className="text-slate-300/90 text-sm sm:text-base font-normal leading-snug">
+                El clásico juego de papel y boli en mesa. 10 categorías, una letra y el primero en pulsar ¡Alto el lápiz! frena la ronda.
+              </p>
+              <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold text-slate-400">
+                <span className="px-2.5 py-1 rounded-lg bg-[#F59E0B]/15 border border-[#F59E0B]/40 text-[#FDE68A] font-bold">2–10 Jugadores</span>
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-400/35 text-emerald-200">Sin temporizador</span>
+                <span className="px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-400/35 text-rose-200 font-bold">60 Categorías</span>
+              </div>
+            </div>
+
+            <div className="relative z-10 mt-6 pt-5 border-t border-white/[0.08] flex items-center justify-between">
+              <span className="text-sm font-bold text-[#FBBF24] group-hover:text-[#FDE68A] group-hover:translate-x-1.5 transition-all duration-200 flex items-center gap-1.5">
+                Entrar a jugar <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+              </span>
+              <div className="w-10 h-10 rounded-full bg-[#F59E0B] group-hover:bg-[#D97706] text-slate-950 flex items-center justify-center font-black shadow-md shadow-[#F59E0B]/40 group-hover:scale-110 transition-all duration-300">
+                <Play className="w-4 h-4 fill-current ml-0.5" />
+              </div>
+            </div>
+          </div>
         </div>
       </main>
 

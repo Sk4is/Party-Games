@@ -129,6 +129,8 @@ const UnoSobraGame = lazyWithRetry('UnoSobraGame', () => import('./components/un
 const AdivinaComoPuedasGame = lazyWithRetry('AdivinaComoPuedasGame', () => import('./components/adivina-como-puedas/AdivinaComoPuedasGame').then((m) => ({ default: m.AdivinaComoPuedasGame })));
 const Top5ImposibleGame = lazyWithRetry('Top5ImposibleGame', () => import('./components/top5-imposible/Top5ImposibleGame').then((m) => ({ default: m.Top5ImposibleGame })));
 const RarisimoGame = lazyWithRetry('RarisimoGame', () => import('./components/rarisimo/RarisimoGame').then((m) => ({ default: m.RarisimoGame })));
+const HitOMissGame = lazyWithRetry('HitOMissGame', () => import('./components/hit-o-miss/HitOMissGame').then((m) => ({ default: m.HitOMissGame })));
+const AltoElLapizGame = lazyWithRetry('AltoElLapizGame', () => import('./components/alto-el-lapiz/AltoElLapizGame').then((m) => ({ default: m.AltoElLapizGame })));
 
 const GameLoadingFallback: React.FC = () => (
   <div className="min-h-screen flex flex-col items-center justify-center bg-[#040716] text-slate-200 gap-3 px-6">
@@ -175,6 +177,8 @@ type AppView =
   | 'ADIVINA_COMO_PUEDAS'
   | 'TOP_5_IMPOSIBLE'
   | 'RARISIMO'
+  | 'HIT_O_MISS'
+  | 'ALTO_EL_LAPIZ'
   | 'BOMBA_LOCAL_SETUP'
   | 'BOMBA_LOCAL_GAME'
   | 'LPR_LOCAL_SETUP'
@@ -234,6 +238,12 @@ export default function App() {
       if ((activeSession.gameType as string) === 'rarisimo') {
         return 'RARISIMO';
       }
+      if ((activeSession.gameType as string) === 'hit-o-miss') {
+        return 'HIT_O_MISS';
+      }
+      if ((activeSession.gameType as string) === 'alto-el-lapiz') {
+        return 'ALTO_EL_LAPIZ';
+      }
     }
 
     if (typeof window !== 'undefined') {
@@ -258,6 +268,8 @@ export default function App() {
       if (game === 'adivina-como-puedas') return 'ADIVINA_COMO_PUEDAS';
       if (game === 'top-5-imposible') return 'TOP_5_IMPOSIBLE';
       if (game === 'rarisimo') return 'RARISIMO';
+      if (game === 'hit-o-miss') return 'HIT_O_MISS';
+      if (game === 'alto-el-lapiz') return 'ALTO_EL_LAPIZ';
       if (room) {
         return 'PINTURILLO';
       }
@@ -312,6 +324,10 @@ export default function App() {
       setCurrentView('TOP_5_IMPOSIBLE');
     } else if (gameId === 'rarisimo') {
       setCurrentView('RARISIMO');
+    } else if (gameId === 'hit-o-miss') {
+      setCurrentView('HIT_O_MISS');
+    } else if (gameId === 'alto-el-lapiz') {
+      setCurrentView('ALTO_EL_LAPIZ');
     }
   };
 
@@ -338,7 +354,9 @@ export default function App() {
       | 'el-precio-justo'
       | 'adivina-como-puedas'
       | 'top-5-imposible'
-      | 'rarisimo',
+      | 'rarisimo'
+      | 'hit-o-miss'
+      | 'alto-el-lapiz',
     code: string
   ) => {
     setUrlRoomCode(code);
@@ -358,6 +376,8 @@ export default function App() {
     else if (game === 'adivina-como-puedas') setCurrentView('ADIVINA_COMO_PUEDAS');
     else if (game === 'top-5-imposible') setCurrentView('TOP_5_IMPOSIBLE');
     else if (game === 'rarisimo') setCurrentView('RARISIMO');
+    else if (game === 'hit-o-miss') setCurrentView('HIT_O_MISS');
+    else if (game === 'alto-el-lapiz') setCurrentView('ALTO_EL_LAPIZ');
   };
 
   return (
@@ -502,6 +522,22 @@ export default function App() {
       {/* 17. RARÍSIMO (PROCEDURAL RARE-ANSWER MULTIPLAYER GAME) */}
       {currentView === 'RARISIMO' && (
         <RarisimoGame
+          onBackToMenu={handleBackToMenu}
+          initialRoomCode={urlRoomCode}
+        />
+      )}
+
+      {/* 18. HIT O MISS (MULTIPLAYER MUSIC GUESSING GAME) */}
+      {currentView === 'HIT_O_MISS' && (
+        <HitOMissGame
+          onBackToMenu={handleBackToMenu}
+          initialRoomCode={urlRoomCode}
+        />
+      )}
+
+      {/* 19. ALTO EL LÁPIZ (MULTIPLAYER STOP / BASTA WORD GAME) */}
+      {currentView === 'ALTO_EL_LAPIZ' && (
+        <AltoElLapizGame
           onBackToMenu={handleBackToMenu}
           initialRoomCode={urlRoomCode}
         />

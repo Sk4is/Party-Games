@@ -1135,16 +1135,38 @@ export class RarisimoServer {
 
       const task = (async () => {
         let extMatch;
+        let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
         try {
-          extMatch = await validateAnswerHybrid(question, rawText, { playerId: player.id });
+          const timeoutPromise = new Promise<{
+            status: 'UNVERIFIED';
+            autoCorrected: false;
+            reason: string;
+            provisionalAllowed: true;
+          }>((resolve) => {
+            timeoutHandle = setTimeout(
+              () =>
+                resolve({
+                  status: 'UNVERIFIED',
+                  autoCorrected: false,
+                  reason: 'La comprobación tardó demasiado. Puedes enviarla como provisional o probar otra.',
+                  provisionalAllowed: true,
+                }),
+              6500,
+            );
+          });
+          extMatch = await Promise.race([
+            validateAnswerHybrid(question, rawText, { playerId: player.id }),
+            timeoutPromise,
+          ]);
         } catch {
           extMatch = {
             status: 'UNVERIFIED' as const,
             autoCorrected: false,
-            reason: 'Estamos comprobando tu respuesta.',
+            reason: 'Estamos comprobando tu respuesta. Puedes enviarla como provisional o probar otra.',
             provisionalAllowed: true,
           };
         } finally {
+          if (timeoutHandle) clearTimeout(timeoutHandle);
           room.validatingPlayerIds.delete(player.id);
         }
 

@@ -87,6 +87,7 @@ import { CREATIVE_QUESTIONS_9A } from './datasetsExpansion9A';
 import { CREATIVE_QUESTIONS_9B } from './datasetsExpansion9B';
 import { CREATIVE_QUESTIONS_9C } from './datasetsExpansion9C';
 import { CREATIVE_QUESTIONS_9D } from './datasetsExpansion9D';
+import { RARISIMO_CREATIVE_10, RARISIMO_EXPANSION_10_SPECS, RARISIMO_FAMILY_DATASET_CONFIGS } from './packs';
 import { getCanonicalLetter, normalizeRarisimoText, stripLeadingArticle } from './matcher';
 
 const ALL_CREATIVE_9: CreativeRarisimoPromptSpec[] = [
@@ -101,6 +102,7 @@ const ALL_CREATIVE_8: CreativeRarisimoPromptSpec[] = [
   ...CREATIVE_QUESTIONS_8B,
   ...CREATIVE_QUESTIONS_8C,
   ...ALL_CREATIVE_9,
+  ...RARISIMO_EXPANSION_10_SPECS,
 ];
 
 const ALL_CHEMICAL_ELEMENTS = [...SCIENCE_ELEMENTS, ...EXTRA_CHEMICAL_ELEMENTS];
@@ -2743,11 +2745,14 @@ let cachedAllQuestions: RarisimoQuestionRecord[] | null = null;
 export function getAllValidatedConfigurations(): RarisimoQuestionRecord[] {
   if (cachedAllQuestions) return cachedAllQuestions;
   const map = new Map<string, RarisimoQuestionRecord>();
+  const seenPrompts = new Set<string>();
   for (const tpl of QUESTION_TEMPLATES) {
     const generated = tpl.generate();
     for (const q of generated) {
-      if (!map.has(q.configKey) && validateGeneratedQuestion(q)) {
+      const pKey = normalizeRarisimoText(q.prompt);
+      if (!map.has(q.configKey) && !seenPrompts.has(pKey) && validateGeneratedQuestion(q)) {
         map.set(q.configKey, q);
+        seenPrompts.add(pKey);
       }
     }
   }
@@ -3003,8 +3008,10 @@ export function getRarisimoCatalogStats(): RarisimoCatalogStats {
       plantasYArboles: PLANTS_AND_TREES.length,
       ...RARISIMO_EXPANSION_STATS,
       ...RARISIMO_EXPANSION_7_STATS,
-      preguntasCreativas8: ALL_CREATIVE_8.length - ALL_CREATIVE_9.length,
+      preguntasCreativas8: ALL_CREATIVE_8.length - ALL_CREATIVE_9.length - RARISIMO_EXPANSION_10_SPECS.length,
       preguntasCreativas9: ALL_CREATIVE_9.length,
+      preguntasCreativas10: RARISIMO_CREATIVE_10.length,
+      familiasDataset10: RARISIMO_FAMILY_DATASET_CONFIGS.length,
     },
     standardOneRarisimoPerQuestion: all.every((q) => q.rareAnswerCount >= 1 && q.rareAnswerCount <= 3),
   };

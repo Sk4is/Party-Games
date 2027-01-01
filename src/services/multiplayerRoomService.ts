@@ -29,7 +29,9 @@ export type MultiplayerGameType =
   | 'el-precio-justo'
   | 'adivina-como-puedas'
   | 'top-5-imposible'
-  | 'rarisimo';
+  | 'rarisimo'
+  | 'hit-o-miss'
+  | 'alto-el-lapiz';
 
 export interface SharedRoomSummary {
   roomId: string;

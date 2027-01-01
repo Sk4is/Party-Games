@@ -726,6 +726,57 @@ const GAMES: GameGuide[] = [
       },
     ],
   },
+  {
+    id: 'hit-o-miss',
+    name: 'HIT O MISS',
+    icon: '🎧',
+    tagline: '¿Reconoces la canción?',
+    playersBadge: '1–10 Jugadores',
+    typeBadge: 'Individual o Equipos',
+    accent: {
+      primary: '#22D3EE',
+      contrastText: '#050816',
+      borderClass: 'border-[#22D3EE]/45',
+      glowColor: 'rgba(34, 211, 238, 0.22)',
+      titleColor: 'text-[#67E8F9]',
+      iconBg: 'bg-[#22D3EE]/15',
+      iconBorder: 'border-[#67E8F9]/40',
+      numberBg: 'rgba(34, 211, 238, 0.18)',
+      numberColor: '#A5F3FC',
+      tagBg: 'bg-violet-500/15',
+      tagBorder: 'border-violet-400/35',
+      tagText: 'text-violet-200',
+    },
+    rules: [
+      {
+        num: '01',
+        title: 'Fragmentos de hasta 10 segundos (1980–2026)',
+        content: (
+          <p>
+            En cada ronda se reproduce un fragmento de <strong>10 segundos como máximo</strong> (sin poder reiniciarlo) equilibrado entre las épocas activadas por el anfitrión.
+          </p>
+        ),
+      },
+      {
+        num: '02',
+        title: 'Puntuación independiente: Artista, Título o Ambos',
+        content: (
+          <p>
+            Acertar el <strong className="text-violet-300">artista</strong> suma <strong>+1 punto</strong>, acertar el <strong className="text-cyan-300">título</strong> suma <strong>+5 puntos</strong> y acertar ambos otorga <strong>+6 puntos en total</strong> (no se duplica puntuación). Saltar aplica la penalización configurada (-1, -2 o -3) salvo error de audio.
+          </p>
+        ),
+      },
+      {
+        num: '03',
+        title: 'Animaciones privadas y modo compartido',
+        content: (
+          <p>
+            En modo <strong className="text-white">Varios dispositivos</strong>, tus aciertos se celebran en privado sin revelar el título ni la portada al resto hasta el final de la ronda. En modo <strong className="text-white">Un dispositivo</strong>, cada jugador recibe una canción distinta.
+          </p>
+        ),
+      },
+    ],
+  },
 ];
 
 export const HowToPlayModal: React.FC<HowToPlayModalProps> = ({ isOpen, onClose, initialGame }) => {
