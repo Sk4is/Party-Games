@@ -16,6 +16,8 @@ import { HowToPlayModal } from './HowToPlayModal';
 import { AlphabetPanel } from './AlphabetPanel';
 import { AlphabetRewardModal } from './AlphabetRewardModal';
 import { calculateAlphabetProgress } from '../utils/alphabet';
+import { useVisualViewport } from '../hooks/useVisualViewport';
+import { RequiredLettersBanner } from './bomba/RequiredLettersBanner';
 import { HelpCircle, ArrowLeft, AlertTriangle, CheckCircle2, Trophy, ChevronRight } from 'lucide-react';
 
 interface LaBombaGameProps {
@@ -115,8 +117,28 @@ export const LaBombaGame: React.FC<LaBombaGameProps> = ({
 
   const [showHowToPlay, setShowHowToPlay] = useState(false);
   const [confirmExit, setConfirmExit] = useState(false);
+  const [isInputFocused, setIsInputFocused] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+  const vv = useVisualViewport();
+
+  useEffect(() => {
+    const handleResize = () => setIsMobileViewport(window.innerWidth < 768);
+    window.addEventListener('resize', handleResize, { passive: true });
+    window.addEventListener('orientationchange', handleResize, { passive: true });
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('orientationchange', handleResize);
+    };
+  }, []);
 
   const activePlayer = players[activePlayerIndex] || players[0];
+  const isMobileKeyboardActive =
+    isMobileViewport &&
+    phase === 'PLAYING' &&
+    (vv.isKeyboardOpen || (isInputFocused && vv.isCompactViewport));
+  const currentTurnKey = `${roundNumber}-${activePlayerIndex}-${currentSequence.sequence}`;
 
   // Keep activeMultiplierRef in sync with round speedMultiplier
   useEffect(() => {
@@ -824,9 +846,62 @@ export const LaBombaGame: React.FC<LaBombaGameProps> = ({
       {/* 5. Word Input Area (24-32px gap, fixed validation, full-width send)  */}
       {/* 6. Secondary Collapsible Information & Footer                        */}
       {/* ==================================================================== */}
-      <div className="flex md:hidden flex-col w-full max-w-md mx-auto">
-        {/* 1. Compact Top Bar */}
-        <header className="relative z-30 flex items-center justify-between w-full py-1.5 px-1 border-b border-slate-800/60">
+      <div
+        style={
+          isMobileKeyboardActive
+            ? { top: vv.viewportOffsetTop, height: vv.viewportHeight }
+            : undefined
+        }
+        className={
+          isMobileKeyboardActive
+            ? 'fixed inset-x-0 z-40 flex md:hidden flex-col justify-between bg-slate-950/98 backdrop-blur-md bomba-safe-top px-2.5 pb-2 overflow-hidden'
+            : 'flex md:hidden flex-col w-full max-w-md mx-auto bomba-safe-bottom'
+        }
+      >
+        {/* Compact mobile header when virtual keyboard is open */}
+        {isMobileKeyboardActive && (
+          <div className="w-full flex items-center justify-between gap-2 pt-0.5 pb-1 shrink-0 border-b border-amber-500/25">
+            <button
+              type="button"
+              onClick={() => setConfirmExit(true)}
+              aria-label="Menú"
+              className="w-8 h-8 rounded-full bg-slate-900 border border-slate-700 text-slate-300 flex items-center justify-center shrink-0 active:scale-95"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+
+            <div className="flex items-center gap-1.5 min-w-0 px-2.5 py-1 rounded-full bg-amber-400/20 border border-amber-300/70 bomba-turn-banner-in">
+              <span className="text-sm leading-none shrink-0">{activePlayer.avatar}</span>
+              <span className="text-xs font-black tracking-wider text-amber-200 uppercase truncate">
+                ¡TE TOCA! · {activePlayer.name}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="text-[10px] font-bold text-slate-400 uppercase">
+                R{roundNumber}
+              </span>
+              <span
+                className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                  dangerLevel === 'CRITICAL'
+                    ? 'bg-rose-500 animate-pulse'
+                    : dangerLevel === 'DANGER'
+                    ? 'bg-orange-400'
+                    : dangerLevel === 'MIDDLE'
+                    ? 'bg-amber-400'
+                    : 'bg-emerald-400'
+                }`}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* 1. Compact Top Bar (hidden while mobile keyboard is open) */}
+        <header
+          className={`relative z-30 items-center justify-between w-full py-1.5 px-1 border-b border-slate-800/60 bomba-safe-top ${
+            isMobileKeyboardActive ? 'hidden' : 'flex'
+          }`}
+        >
           <button
             id="mobile-pause-menu-button"
             type="button"
@@ -855,8 +930,8 @@ export const LaBombaGame: React.FC<LaBombaGameProps> = ({
           </div>
         </header>
 
-        {/* Reto del Abecedario Mobile Collapsible Trigger (compact & non-intrusive) */}
-        <div className="w-full px-1 mt-2 mb-1">
+        {/* Reto del Abecedario Mobile Collapsible Trigger (hidden while mobile keyboard is open) */}
+        <div className={`w-full px-1 mt-2 mb-1 ${isMobileKeyboardActive ? 'hidden' : ''}`}>
           <button
             type="button"
             onClick={() => setIsMobileAlphabetOpen(true)}
@@ -877,39 +952,64 @@ export const LaBombaGame: React.FC<LaBombaGameProps> = ({
           </button>
         </div>
 
-        {/* 2. Required Letters: HUGE, centered, 20-28px margins */}
+        {/* Prominent active-turn banner (mobile normal view) */}
+        {phase === 'PLAYING' && !isMobileKeyboardActive && (
+          <div className="w-full px-1 mt-2">
+            <div className="relative rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-500 px-3.5 py-2 shadow-lg shadow-amber-500/35 flex items-center justify-center gap-2.5 bomba-turn-banner-in">
+              <div className="absolute -inset-0.5 rounded-2xl border-2 border-amber-200/80 pointer-events-none bomba-turn-halo" />
+              <span className="w-7 h-7 rounded-lg flex items-center justify-center text-base bg-slate-950/25 ring-2 ring-amber-100 shrink-0">
+                {activePlayer.avatar}
+              </span>
+              <div className="min-w-0 flex items-center gap-1.5">
+                <span className="font-display font-black text-base tracking-wider text-slate-950 uppercase leading-none">
+                  ¡TE TOCA!
+                </span>
+                <span className="text-xs font-extrabold text-slate-950/80 truncate max-w-[140px]">
+                  · {activePlayer.name}
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 2. Required Letters: ALWAYS visible above mobile keyboard with active glow */}
         <section
           aria-label="Letras obligatorias"
-          className="relative z-30 flex flex-col items-center justify-center my-6 select-none"
+          className={`relative z-30 flex flex-col items-center justify-center select-none shrink-0 ${
+            isMobileKeyboardActive ? 'my-auto py-1.5 w-full' : 'my-3'
+          }`}
         >
-          <div className="w-full px-6 py-4 rounded-3xl bg-slate-900/90 border-2 border-amber-400/80 shadow-[0_0_30px_rgba(245,158,11,0.22)] flex flex-col items-center backdrop-blur-md">
-            <span className="text-xs font-black tracking-[0.25em] text-amber-300 uppercase mb-0.5">
-              PALABRAS CON
-            </span>
-
-            <div className="relative overflow-hidden flex items-center justify-center min-h-[72px] w-full">
-              <AnimatePresence mode="popLayout" initial={false}>
-                <motion.div
-                  key={currentSequence.sequence}
-                  initial={{ y: 30, opacity: 0, scale: 0.85 }}
-                  animate={{ y: 0, opacity: 1, scale: 1 }}
-                  exit={{ y: -30, opacity: 0, scale: 0.85 }}
-                  transition={{ duration: 0.22, ease: 'easeOut' }}
-                  className="text-6xl sm:text-7xl font-black font-display tracking-widest text-transparent bg-clip-text bg-gradient-to-b from-amber-100 via-amber-300 to-orange-500 drop-shadow-[0_0_20px_rgba(245,158,11,0.6)]"
-                >
-                  {currentSequence.sequence}
-                </motion.div>
-              </AnimatePresence>
-            </div>
+          <div
+            className={`relative w-full backdrop-blur-md transition-colors ${
+              isMobileKeyboardActive
+                ? 'px-3 py-2.5 rounded-2xl bg-slate-900/95 border-2 border-amber-300 bomba-active-glow'
+                : 'px-4 py-3 rounded-3xl bg-slate-900/90 border-2 border-amber-300/90 bomba-active-glow'
+            }`}
+          >
+            {phase === 'PLAYING' && (
+              <div
+                className={`absolute -inset-0.5 border border-amber-200/70 pointer-events-none bomba-turn-halo ${
+                  isMobileKeyboardActive ? 'rounded-2xl' : 'rounded-3xl'
+                }`}
+              />
+            )}
+            <RequiredLettersBanner
+              sequence={currentSequence.sequence}
+              compact={isMobileKeyboardActive}
+              isMyTurn={phase === 'PLAYING'}
+              showInstruction={phase === 'PLAYING'}
+            />
           </div>
         </section>
 
-        {/* 3. Animated Bomb in its OWN Dedicated Section (ABOVE all player cards) */}
+        {/* 3. Animated Bomb in its OWN Dedicated Section (hidden while mobile keyboard is open) */}
         <section
           aria-label="Bomba activa"
-          className="relative w-full flex items-center justify-center my-4 min-h-[120px] pointer-events-none select-none"
+          className={`relative w-full items-center justify-center my-2 min-h-[112px] pointer-events-none select-none ${
+            isMobileKeyboardActive ? 'hidden' : 'flex'
+          }`}
         >
-          <div className="scale-95 flex items-center justify-center">
+          <div className="scale-90 flex items-center justify-center">
             <BombVisual
               progress={progress}
               dangerLevel={dangerLevel}
@@ -918,22 +1018,27 @@ export const LaBombaGame: React.FC<LaBombaGameProps> = ({
           </div>
         </section>
 
-        {/* 4. Player Grid in Normal Document Flow (2 columns, highlighted active card) */}
+        {/* 4. Player Grid in Normal Document Flow (hidden while mobile keyboard is open) */}
         <section
           aria-label="Jugadores"
-          className="relative w-full mt-3 mb-6"
+          className={`relative w-full mt-2 mb-4 ${isMobileKeyboardActive ? 'hidden' : ''}`}
         >
           <MobilePlayerGrid
             players={players}
             activePlayerIndex={activePlayerIndex}
             currentTypingWord={currentTypingWord}
+            progress={progress}
+            dangerLevel={dangerLevel}
+            speedMultiplier={speedMultiplier}
+            isMeActive={phase === 'PLAYING'}
+            hideBomb
           />
         </section>
 
-        {/* 5. Word Input Section (24-32px gap after players, full-width send) */}
+        {/* 5. Word Input Section (single mounted instance so focus never drops on keyboard open/close) */}
         <section
           aria-label="Entrada de palabra"
-          className="relative w-full mb-4"
+          className={`relative w-full shrink-0 ${isMobileKeyboardActive ? 'pb-0.5 pt-0.5' : 'mb-3'}`}
         >
           <WordInput
             onWordSubmit={handleWordSubmit}
@@ -945,12 +1050,19 @@ export const LaBombaGame: React.FC<LaBombaGameProps> = ({
             usedWords={usedWords}
             currentTypingWord={currentTypingWord}
             onTypingChange={setCurrentTypingWord}
+            turnKey={currentTurnKey}
+            isKeyboardOpen={isMobileKeyboardActive}
+            onInputFocusChange={setIsInputFocused}
           />
         </section>
       </div>
 
-      {/* Bottom status line */}
-      <footer className="relative z-20 text-center text-xs text-slate-500 py-1 flex items-center justify-center gap-4">
+      {/* Bottom status line (hidden while mobile keyboard is open) */}
+      <footer
+        className={`relative z-20 text-center text-xs text-slate-500 py-1 items-center justify-center gap-4 ${
+          isMobileKeyboardActive ? 'hidden md:flex' : 'flex'
+        }`}
+      >
         <span>Ronda {roundNumber}</span>
         <span>&bull;</span>
         <span>{alivePlayers.length} en pie</span>

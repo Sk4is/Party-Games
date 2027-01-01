@@ -3115,3 +3115,60 @@ body,
     animation: none;
   }
 }
+
+/* =====================================================================
+ * LA BOMBA — Mobile Turn Visibility & Keyboard-Safe Active Area
+ * Compositor-only (transform / opacity) for 60fps on mobile devices.
+ * ===================================================================== */
+@keyframes bomba-turn-pulse {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.015);
+  }
+}
+
+@keyframes bomba-banner-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.bomba-turn-halo {
+  animation: bomba-turn-pulse 1.5s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.bomba-turn-banner-in {
+  animation: bomba-banner-pop 200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.bomba-active-glow {
+  box-shadow:
+    0 0 0 2px rgba(251, 191, 36, 0.75),
+    0 0 28px -4px rgba(245, 158, 11, 0.5),
+    inset 0 1px 0 rgba(254, 243, 199, 0.25);
+}
+
+.bomba-safe-top {
+  padding-top: max(0.35rem, env(safe-area-inset-top));
+}
+
+.bomba-safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bomba-turn-halo,
+  .bomba-turn-banner-in {
+    animation: none;
+  }
+}

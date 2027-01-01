@@ -22,6 +22,7 @@ import { AlphabetRewardModal } from '../AlphabetRewardModal';
 import { AbandonConfirmationModal } from '../common/AbandonConfirmationModal';
 import { MatchAbortedModal } from '../common/MatchAbortedModal';
 import { BombaLobby } from './BombaLobby';
+import { useVisualViewport } from '../../hooks/useVisualViewport';
 import {
   HelpCircle,
   ArrowLeft,
@@ -84,7 +85,22 @@ export const BombaOnlineGame: React.FC<BombaOnlineGameProps> = ({
   // Local typing buffer for active player
   const [localTypingWord, setLocalTypingWord] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isInputFocused, setIsInputFocused] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
   const lastTypingSentRef = useRef<number>(0);
+  const vv = useVisualViewport();
+
+  useEffect(() => {
+    const handleResize = () => setIsMobileViewport(window.innerWidth < 768);
+    window.addEventListener('resize', handleResize, { passive: true });
+    window.addEventListener('orientationchange', handleResize, { passive: true });
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      window.removeEventListener('orientationchange', handleResize);
+    };
+  }, []);
 
   // Local feedback state
   const [feedback, setFeedback] = useState<{
@@ -208,6 +224,18 @@ export const BombaOnlineGame: React.FC<BombaOnlineGameProps> = ({
   const isMeActive = activePlayer?.id === currentUserId;
   const me = roomState.players.find((p) => p.id === currentUserId) || roomState.players[0];
 
+  // Keyboard-safe compact mobile active-turn mode (never activates on desktop >= md)
+  const isMobileKeyboardActive =
+    isMobileViewport &&
+    roomState.phase === 'PLAYING' &&
+    isMeActive &&
+    !me?.isEliminated &&
+    (vv.isKeyboardOpen || (isInputFocused && vv.isCompactViewport));
+
+  const currentTurnKey =
+    roomState.currentTurnId ||
+    `${roomState.roundNumber}-${roomState.activePlayerId || roomState.activePlayerIndex}`;
+
   // Fuse progress 0.0 to 1.0
   const progress = Math.min(1.0, Math.max(0, 1 - roomState.bombRemainingMs / roomState.bombDurationMs));
 
@@ -291,7 +319,11 @@ export const BombaOnlineGame: React.FC<BombaOnlineGameProps> = ({
       <div className="absolute inset-0 bg-radial from-slate-900/60 via-slate-950 to-slate-950 pointer-events-none" />
 
       {/* TOP HEADER / STATS BAR */}
-      <header className="relative z-30 w-full px-3 sm:px-6 py-2 sm:py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-md">
+      <header
+        className={`relative z-30 w-full px-3 sm:px-6 py-2 sm:py-3 flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-md bomba-safe-top ${
+          isMobileKeyboardActive ? 'hidden md:flex' : 'flex'
+        }`}
+      >
         {/* Row 1 on mobile: Navigation + Room Code & Action Controls */}
         <div className="flex items-center justify-between w-full sm:w-auto gap-2">
           {/* Left: Back / Abandon Button */}
@@ -427,19 +459,117 @@ export const BombaOnlineGame: React.FC<BombaOnlineGameProps> = ({
           onCloseMobileDrawer={() => setIsMobileAlphabetOpen(false)}
         />
 
-        {/* 2. MAIN GAME AREA (True 50vw viewport center on desktop; mobile flow unchanged) */}
+        {/* 2. MAIN GAME AREA (True 50vw viewport center on desktop; pinned above keyboard on mobile when active) */}
         <main
           id="main-game-area"
-          className="desktop-game-stage relative flex-1 flex flex-col items-center justify-between md:justify-center md:gap-5 lg:gap-7 xl:gap-8 w-full h-full min-w-0 px-2 sm:px-4 lg:px-6 py-1 sm:py-2 md:pt-4 lg:pt-6 xl:pt-7 md:pb-6 lg:pb-10 xl:pb-12 overflow-y-auto overflow-x-hidden"
+          style={
+            isMobileKeyboardActive
+              ? { top: vv.viewportOffsetTop, height: vv.viewportHeight }
+              : undefined
+          }
+          className={
+            isMobileKeyboardActive
+              ? 'fixed inset-x-0 z-40 flex flex-col justify-between bg-slate-950/98 backdrop-blur-md bomba-safe-top px-2.5 pb-2 overflow-hidden'
+              : 'desktop-game-stage relative flex-1 flex flex-col items-center justify-between md:justify-center md:gap-5 lg:gap-7 xl:gap-8 w-full h-full min-w-0 px-2 sm:px-4 lg:px-6 py-1 sm:py-2 md:pt-4 lg:pt-6 xl:pt-7 md:pb-6 lg:pb-10 xl:pb-12 overflow-y-auto overflow-x-hidden'
+          }
         >
-          {/* TOP: REQUIRED LETTERS BANNER */}
-          <div className="w-full shrink-0 z-20">
-            <RequiredLettersBanner sequence={roomState.currentSequence?.sequence || ''} />
+          {/* COMPACT MOBILE TOP BAR (only shown while virtual keyboard is open during my turn) */}
+          {isMobileKeyboardActive && (
+            <div className="w-full flex items-center justify-between gap-2 pt-0.5 pb-1 shrink-0 border-b border-amber-500/25">
+              <button
+                type="button"
+                onClick={() => setIsAbandonModalOpen(true)}
+                aria-label="Volver al menú"
+                className="w-8 h-8 rounded-full bg-slate-900 border border-slate-700 text-slate-300 flex items-center justify-center shrink-0 active:scale-95"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+
+              <div className="flex items-center gap-1.5 min-w-0 px-2.5 py-1 rounded-full bg-amber-400/20 border border-amber-300/70 bomba-turn-banner-in">
+                <span className="text-sm leading-none shrink-0">{castActivePlayer.avatar}</span>
+                <span className="text-xs font-black tracking-wider text-amber-200 uppercase truncate">
+                  ¡TE TOCA!
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="text-[10px] font-bold text-slate-400 uppercase">
+                  R{roomState.roundNumber}
+                </span>
+                <span
+                  className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                    roomState.dangerLevel === 'CRITICAL'
+                      ? 'bg-rose-500 animate-pulse'
+                      : roomState.dangerLevel === 'DANGER'
+                      ? 'bg-orange-400'
+                      : roomState.dangerLevel === 'MIDDLE'
+                      ? 'bg-amber-400'
+                      : 'bg-emerald-400'
+                  }`}
+                  aria-label={`Estado de mecha: ${roomState.dangerLevel}`}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* ACTIVE TURN BANNER (mobile normal view & subtle desktop cue when it's my turn) */}
+          {isMeActive && roomState.phase === 'PLAYING' && !isMobileKeyboardActive && (
+            <div className="w-full max-w-md md:max-w-lg mx-auto px-2 pt-1 shrink-0 z-20">
+              <div className="relative rounded-2xl bg-gradient-to-r from-amber-500 via-orange-500 to-amber-500 px-3.5 py-2 shadow-lg shadow-amber-500/35 flex items-center justify-center gap-2.5 bomba-turn-banner-in">
+                <div className="absolute -inset-0.5 rounded-2xl border-2 border-amber-200/80 pointer-events-none bomba-turn-halo" />
+                <span
+                  className="w-7 h-7 rounded-lg flex items-center justify-center text-base bg-slate-950/25 ring-2 ring-amber-100 shrink-0"
+                >
+                  {castActivePlayer.avatar}
+                </span>
+                <div className="min-w-0 flex items-center gap-1.5">
+                  <span className="font-display font-black text-base sm:text-lg tracking-wider text-slate-950 uppercase leading-none">
+                    ¡TE TOCA!
+                  </span>
+                  <span className="text-xs font-extrabold text-slate-950/80 truncate max-w-[140px]">
+                    · {castActivePlayer.name}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TOP: REQUIRED LETTERS BANNER (always visible — highlighted with active glow when it's my turn) */}
+          <div
+            className={`w-full shrink-0 z-20 ${
+              isMobileKeyboardActive ? 'my-auto py-1.5' : ''
+            }`}
+          >
+            <div
+              className={`relative mx-auto transition-colors ${
+                isMeActive && roomState.phase === 'PLAYING'
+                  ? isMobileKeyboardActive
+                    ? 'max-w-md rounded-2xl border-2 border-amber-300 bg-slate-900/95 px-3 py-2.5 bomba-active-glow'
+                    : 'max-w-md md:max-w-xl rounded-3xl border-2 border-amber-300/90 bg-slate-900/75 px-2 py-1.5 md:px-4 md:py-2 bomba-active-glow'
+                  : ''
+              }`}
+            >
+              {isMeActive && roomState.phase === 'PLAYING' && (
+                <div
+                  className={`absolute -inset-0.5 border border-amber-200/70 pointer-events-none bomba-turn-halo ${
+                    isMobileKeyboardActive ? 'rounded-2xl' : 'rounded-3xl'
+                  }`}
+                />
+              )}
+              <RequiredLettersBanner
+                sequence={roomState.currentSequence?.sequence || ''}
+                compact={isMobileKeyboardActive}
+                isMyTurn={isMeActive && roomState.phase === 'PLAYING'}
+                showInstruction={isMeActive && roomState.phase === 'PLAYING'}
+              />
+            </div>
           </div>
 
           {/* DESKTOP/TABLET: CENTRAL RADIAL ARENA (BOMB + ORBITING PLAYERS, CENTERED AT 50VW) */}
           <div
-            className={`hidden md:flex relative w-full max-w-[1280px] 2xl:max-w-[1400px] mx-auto items-center justify-center shrink-0 ${
+            className={`${
+              isMobileKeyboardActive ? 'hidden' : 'hidden md:flex'
+            } relative w-full max-w-[1280px] 2xl:max-w-[1400px] mx-auto items-center justify-center shrink-0 ${
               castPlayers.length <= 2
                 ? 'md:h-[265px] lg:h-[300px] xl:h-[330px] 2xl:h-[360px]'
                 : 'md:h-[400px] lg:h-[450px] xl:h-[500px] 2xl:h-[540px]'
@@ -481,8 +611,12 @@ export const BombaOnlineGame: React.FC<BombaOnlineGameProps> = ({
             </div>
           </div>
 
-          {/* MOBILE: DEDICATED STRUCTURED COMPOSITION (< md) — UNCHANGED */}
-          <div className="md:hidden w-full max-w-md my-0.5 shrink-0">
+          {/* MOBILE: DEDICATED STRUCTURED COMPOSITION (< md) — temporarily hidden while virtual keyboard is open */}
+          <div
+            className={`${
+              isMobileKeyboardActive ? 'hidden' : 'md:hidden'
+            } w-full max-w-md my-0.5 shrink-0`}
+          >
             <MobilePlayerGrid
               players={castPlayers}
               activePlayerIndex={roomState.activePlayerIndex}
@@ -507,15 +641,20 @@ export const BombaOnlineGame: React.FC<BombaOnlineGameProps> = ({
               dangerLevel={roomState.dangerLevel}
               speedMultiplier={roomState.speedMultiplier || castActivePlayer.multiplier || 1.0}
               usedWords={roomState.usedWords.map((u) => u.word)}
+              isMeActive={isMeActive && roomState.phase === 'PLAYING'}
             />
           </div>
 
-          {/* BOTTOM: ACTION BAR / WORD INPUT */}
-          <footer className="relative z-30 w-full pb-2 sm:pb-3 md:pb-0 pt-1 shrink-0">
+          {/* BOTTOM: ACTION BAR / WORD INPUT (single mounted instance so focus never drops on keyboard open/close) */}
+          <footer
+            className={`relative z-30 w-full shrink-0 ${
+              isMobileKeyboardActive ? 'pb-0.5 pt-0.5' : 'pb-2 sm:pb-3 md:pb-0 pt-1 bomba-safe-bottom'
+            }`}
+          >
             {isMeActive ? (
               <WordInput
                 onWordSubmit={handleWordSubmit}
-                disabled={!isMeActive || castActivePlayer.isEliminated}
+                disabled={!isMeActive || castActivePlayer.isEliminated || roomState.phase !== 'PLAYING'}
                 isValidating={false}
                 activePlayerName={castActivePlayer.name}
                 requiredSequence={roomState.currentSequence?.sequence || ''}
@@ -523,13 +662,21 @@ export const BombaOnlineGame: React.FC<BombaOnlineGameProps> = ({
                 usedWords={roomState.usedWords}
                 currentTypingWord={localTypingWord}
                 onTypingChange={handleTypingChange}
+                turnKey={currentTurnKey}
+                isKeyboardOpen={isMobileKeyboardActive}
+                onInputFocusChange={setIsInputFocused}
               />
             ) : (
               <div className="w-full max-w-md md:max-w-xl xl:max-w-2xl mx-auto px-4 text-center">
-                <div className="p-3 md:p-4 xl:p-5 rounded-2xl bg-slate-900/90 border border-slate-800 shadow-xl backdrop-blur-md">
-                  <div className="flex items-center justify-center gap-2 mb-1">
-                    <span className="text-lg md:text-xl">{castActivePlayer.avatar}</span>
-                    <span className="text-sm md:text-base xl:text-lg font-bold text-white">
+                <div className="p-3 md:p-4 xl:p-5 rounded-2xl bg-slate-900/90 border border-slate-700/80 shadow-xl backdrop-blur-md">
+                  <div className="flex items-center justify-center gap-2.5 mb-1">
+                    <span
+                      className="w-7 h-7 md:w-8 md:h-8 rounded-lg flex items-center justify-center text-base md:text-lg shrink-0 ring-1 ring-white/20"
+                      style={{ backgroundColor: castActivePlayer.color }}
+                    >
+                      {castActivePlayer.avatar}
+                    </span>
+                    <span className="text-sm md:text-base xl:text-lg font-extrabold text-white">
                       Turno de <span style={{ color: castActivePlayer.color }}>{castActivePlayer.name}</span>
                     </span>
                   </div>
