@@ -1071,6 +1071,54 @@ export const MainMenu: React.FC<MainMenuProps> = ({ onSelectGame }) => {
               </div>
             </div>
           </div>
+
+          {/* CARD 20: TRIVIAL BATTLE */}
+          <div
+            id="card-trivial-battle"
+            role="button"
+            tabIndex={0}
+            onClick={() => handleSelectGame('trivial-battle')}
+            onKeyDown={(e) => handleKeyDown(e, 'trivial-battle')}
+            className="group relative flex flex-col justify-between p-6 sm:p-7 rounded-3xl fam-card-surface border border-[#A855F7]/55 hover:border-[#67E8F9] shadow-xl hover:shadow-[0_16px_48px_-10px_rgba(168,85,247,0.45)] transition-all duration-300 cursor-pointer transform hover:-translate-y-2 hover:scale-[1.012] active:scale-[0.98] overflow-hidden animate-card-reveal"
+            style={{ animationDelay: '0.76s' }}
+          >
+            <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#22D3EE]/80 to-transparent pointer-events-none" />
+            <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(168,85,247,0.24),rgba(34,211,238,0.12)_52%,transparent_76%)] pointer-events-none opacity-85 group-hover:opacity-100 transition-opacity duration-300" />
+            <div className="absolute -bottom-10 -right-10 w-36 h-36 rounded-full pointer-events-none opacity-0 group-hover:opacity-25 bg-[#EC4899] blur-2xl transition-opacity duration-500" />
+
+            <div className="relative z-10">
+              <div className="flex items-center justify-between mb-5">
+                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-[#22D3EE] via-[#A855F7] to-[#EC4899] border border-[#C4B5FD]/70 flex items-center justify-center text-3xl shadow-lg shadow-[#A855F7]/35 group-hover:scale-105 group-hover:-translate-y-1 group-hover:rotate-3 transition-all duration-300">
+                  ⚡
+                </div>
+                <span className="px-2.5 py-1 rounded-full bg-violet-950/85 border border-cyan-400/50 text-cyan-200 text-xs font-bold tracking-wide flex items-center gap-1.5 shadow-sm backdrop-blur-sm">
+                  <span className="w-2 h-2 rounded-full bg-cyan-300 animate-status-breathe" />
+                  NUEVO
+                </span>
+              </div>
+
+              <h2 className="text-2xl sm:text-3xl font-black font-display text-white tracking-wide mb-2 group-hover:text-[#67E8F9] transition-colors duration-200">
+                TRIVIAL BATTLE
+              </h2>
+              <p className="text-slate-300/90 text-sm sm:text-base font-normal leading-snug">
+                Cuatro respuestas, un mismo reloj y duelo de rapidez. Más de 1.500 preguntas en 13 categorías con revelación en vivo.
+              </p>
+              <div className="mt-4 flex flex-wrap gap-2 text-xs font-semibold text-slate-400">
+                <span className="px-2.5 py-1 rounded-lg bg-[#A855F7]/15 border border-[#A855F7]/40 text-[#E9D5FF] font-bold">2–10 Jugadores</span>
+                <span className="px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-400/35 text-cyan-200">13 Categorías</span>
+                <span className="px-2.5 py-1 rounded-lg bg-fuchsia-500/15 border border-fuchsia-400/35 text-fuchsia-200 font-bold">1.560 Preguntas</span>
+              </div>
+            </div>
+
+            <div className="relative z-10 mt-6 pt-5 border-t border-white/[0.08] flex items-center justify-between">
+              <span className="text-sm font-bold text-[#67E8F9] group-hover:text-white group-hover:translate-x-1.5 transition-all duration-200 flex items-center gap-1.5">
+                Entrar a jugar <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
+              </span>
+              <div className="w-10 h-10 rounded-full bg-gradient-to-r from-[#A855F7] to-[#EC4899] group-hover:brightness-110 text-white flex items-center justify-center font-black shadow-md shadow-[#A855F7]/40 group-hover:scale-110 transition-all duration-300">
+                <Play className="w-4 h-4 fill-current ml-0.5" />
+              </div>
+            </div>
+          </div>
         </div>
       </main>
 

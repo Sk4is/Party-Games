@@ -22,7 +22,8 @@ export type SupportedGameType =
   | 'top-5-imposible'
   | 'rarisimo'
   | 'hit-o-miss'
-  | 'alto-el-lapiz';
+  | 'alto-el-lapiz'
+  | 'trivial-battle';
 
 export interface ActiveSessionData {
   gameType: SupportedGameType;
@@ -122,9 +123,11 @@ export const sessionRecovery = {
           'rarisimo',
           'hit-o-miss',
           'alto-el-lapiz',
+          'trivial-battle',
         ].includes(urlGame)
       ) {
         const playerId =
+          localStorage.getItem('fam2play_trivial_player_id') ||
           localStorage.getItem('fam2play_alto_player_id') ||
           localStorage.getItem('fam2play_hit_o_miss_player_id') ||
           localStorage.getItem('fam2play_rarisimo_player_id') ||

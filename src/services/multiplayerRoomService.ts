@@ -31,7 +31,8 @@ export type MultiplayerGameType =
   | 'top-5-imposible'
   | 'rarisimo'
   | 'hit-o-miss'
-  | 'alto-el-lapiz';
+  | 'alto-el-lapiz'
+  | 'trivial-battle';
 
 export interface SharedRoomSummary {
   roomId: string;

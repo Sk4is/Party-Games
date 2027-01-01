@@ -131,6 +131,7 @@ const Top5ImposibleGame = lazyWithRetry('Top5ImposibleGame', () => import('./com
 const RarisimoGame = lazyWithRetry('RarisimoGame', () => import('./components/rarisimo/RarisimoGame').then((m) => ({ default: m.RarisimoGame })));
 const HitOMissGame = lazyWithRetry('HitOMissGame', () => import('./components/hit-o-miss/HitOMissGame').then((m) => ({ default: m.HitOMissGame })));
 const AltoElLapizGame = lazyWithRetry('AltoElLapizGame', () => import('./components/alto-el-lapiz/AltoElLapizGame').then((m) => ({ default: m.AltoElLapizGame })));
+const TrivialBattleGame = lazyWithRetry('TrivialBattleGame', () => import('./components/trivial-battle/TrivialBattleGame').then((m) => ({ default: m.TrivialBattleGame })));
 
 const GameLoadingFallback: React.FC = () => (
   <div className="min-h-screen flex flex-col items-center justify-center bg-[#040716] text-slate-200 gap-3 px-6">
@@ -179,6 +180,7 @@ type AppView =
   | 'RARISIMO'
   | 'HIT_O_MISS'
   | 'ALTO_EL_LAPIZ'
+  | 'TRIVIAL_BATTLE'
   | 'BOMBA_LOCAL_SETUP'
   | 'BOMBA_LOCAL_GAME'
   | 'LPR_LOCAL_SETUP'
@@ -244,6 +246,9 @@ export default function App() {
       if ((activeSession.gameType as string) === 'alto-el-lapiz') {
         return 'ALTO_EL_LAPIZ';
       }
+      if ((activeSession.gameType as string) === 'trivial-battle') {
+        return 'TRIVIAL_BATTLE';
+      }
     }
 
     if (typeof window !== 'undefined') {
@@ -270,6 +275,7 @@ export default function App() {
       if (game === 'rarisimo') return 'RARISIMO';
       if (game === 'hit-o-miss') return 'HIT_O_MISS';
       if (game === 'alto-el-lapiz') return 'ALTO_EL_LAPIZ';
+      if (game === 'trivial-battle') return 'TRIVIAL_BATTLE';
       if (room) {
         return 'PINTURILLO';
       }
@@ -328,6 +334,8 @@ export default function App() {
       setCurrentView('HIT_O_MISS');
     } else if (gameId === 'alto-el-lapiz') {
       setCurrentView('ALTO_EL_LAPIZ');
+    } else if (gameId === 'trivial-battle') {
+      setCurrentView('TRIVIAL_BATTLE');
     }
   };
 
@@ -356,7 +364,8 @@ export default function App() {
       | 'top-5-imposible'
       | 'rarisimo'
       | 'hit-o-miss'
-      | 'alto-el-lapiz',
+      | 'alto-el-lapiz'
+      | 'trivial-battle',
     code: string
   ) => {
     setUrlRoomCode(code);
@@ -378,6 +387,7 @@ export default function App() {
     else if (game === 'rarisimo') setCurrentView('RARISIMO');
     else if (game === 'hit-o-miss') setCurrentView('HIT_O_MISS');
     else if (game === 'alto-el-lapiz') setCurrentView('ALTO_EL_LAPIZ');
+    else if (game === 'trivial-battle') setCurrentView('TRIVIAL_BATTLE');
   };
 
   return (
@@ -538,6 +548,14 @@ export default function App() {
       {/* 19. ALTO EL LÁPIZ (MULTIPLAYER STOP / BASTA WORD GAME) */}
       {currentView === 'ALTO_EL_LAPIZ' && (
         <AltoElLapizGame
+          onBackToMenu={handleBackToMenu}
+          initialRoomCode={urlRoomCode}
+        />
+      )}
+
+      {/* 20. TRIVIAL BATTLE (MULTIPLAYER 4-CHOICE TRIVIA GAME) */}
+      {currentView === 'TRIVIAL_BATTLE' && (
+        <TrivialBattleGame
           onBackToMenu={handleBackToMenu}
           initialRoomCode={urlRoomCode}
         />

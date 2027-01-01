@@ -19,6 +19,7 @@ import { Top5ImposibleServer } from './server/top5ImposibleGameServer';
 import { RarisimoServer } from './server/rarisimoGameServer';
 import { HitOMissServer } from './server/hitOMissGameServer';
 import { AltoElLapizServer } from './server/altoElLapizGameServer';
+import { TrivialBattleServer } from './server/trivialBattleGameServer';
 import { hitOMissAudioProvider } from './server/hitOMissAudioProvider';
 import { hitOMissItunesMatcher } from './server/hitOMissItunesMatcher';
 import { HOM_METADATA_BY_ID } from './src/data/hitOMiss/catalog';
@@ -325,6 +326,7 @@ let top5ImposibleServer: Top5ImposibleServer;
 let rarisimoServer: RarisimoServer;
 let hitOMissServer: HitOMissServer;
 let altoElLapizServer: AltoElLapizServer;
+let trivialBattleServer: TrivialBattleServer;
 
 // HIT O MISS catalog transparency & opaque-token authorized audio stream endpoints
 app.get('/api/hit-o-miss/status', async (_req, res) => {
@@ -560,6 +562,10 @@ app.get(['/api/rooms/:code', '/api/room/:code'], (req, res) => {
   if (altoElLapizInfo) {
     return res.json({ exists: true, room: altoElLapizInfo, code: altoElLapizInfo.code, gameType: altoElLapizInfo.gameType });
   }
+  const trivialBattleInfo = trivialBattleServer?.getRoomInfo(code);
+  if (trivialBattleInfo) {
+    return res.json({ exists: true, room: trivialBattleInfo, code: trivialBattleInfo.code, gameType: trivialBattleInfo.gameType });
+  }
   return res.status(404).json({ exists: false, message: 'NO SE HA ENCONTRADO ESA SALA' });
 });
 
@@ -703,6 +709,22 @@ app.post('/api/rooms/create', async (req, res) => {
           isFull: false,
         },
       });
+    } else if (gameType === 'trivial-battle') {
+      const room = trivialBattleServer.createRoomDirect(normalizedPlayer, config);
+      return res.json({
+        success: true,
+        room: {
+          roomId: room.code,
+          roomCode: room.code,
+          code: room.code,
+          gameType: 'trivial-battle',
+          hostId: room.hostId,
+          phase: room.phase,
+          playersCount: room.players.size,
+          maxPlayers: 10,
+          isFull: false,
+        },
+      });
     }
 
     return res.status(400).json({ success: false, message: 'Tipo de juego no soportado' });
@@ -738,6 +760,7 @@ app.post('/api/rooms/validate-join', (req, res) => {
     const rarisimoInfo = rarisimoServer?.getRoomInfo(code);
     const hitOMissInfo = hitOMissServer?.getRoomInfo(code);
     const altoElLapizInfo = altoElLapizServer?.getRoomInfo(code);
+    const trivialBattleInfo = trivialBattleServer?.getRoomInfo(code);
     const roomInfo =
       partyInfo ||
       pinturilloInfo ||
@@ -755,7 +778,8 @@ app.post('/api/rooms/validate-join', (req, res) => {
       top5Info ||
       rarisimoInfo ||
       hitOMissInfo ||
-      altoElLapizInfo;
+      altoElLapizInfo ||
+      trivialBattleInfo;
 
     if (!roomInfo) {
       return res.status(404).json({ valid: false, message: 'NO SE HA ENCONTRADO ESA SALA' });
@@ -797,6 +821,8 @@ app.post('/api/rooms/validate-join', (req, res) => {
           ? 'HIT O MISS'
           : roomInfo.gameType === 'alto-el-lapiz'
           ? 'ALTO EL LÁPIZ'
+          : roomInfo.gameType === 'trivial-battle'
+          ? 'TRIVIAL BATTLE'
           : 'ENTRE TOPOS';
       return res.status(400).json({
         valid: false,
@@ -854,6 +880,7 @@ async function startServer() {
   hitOMissServer = new HitOMissServer();
   altoElLapizServer = new AltoElLapizServer();
   altoElLapizServer.setSpanishDictionary(spanishDictionarySet);
+  trivialBattleServer = new TrivialBattleServer();
   void hitOMissAudioProvider.initialize();
 
   let vite: any = null;
@@ -1001,6 +1028,10 @@ async function startServer() {
     } else if (pathname === '/ws/alto-el-lapiz') {
       altoElLapizServer.wss.handleUpgrade(request, socket, head, (ws) => {
         altoElLapizServer.wss.emit('connection', ws, request);
+      });
+    } else if (pathname === '/ws/trivial-battle') {
+      trivialBattleServer.wss.handleUpgrade(request, socket, head, (ws) => {
+        trivialBattleServer.wss.emit('connection', ws, request);
       });
     } else if (pathname === '/ws/party' || pathname === '/ws') {
       partyGameServer.wss.handleUpgrade(request, socket, head, (ws) => {
